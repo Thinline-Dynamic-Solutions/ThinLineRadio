@@ -1,5 +1,32 @@
 # Change log
 
+## Version 26.12.03 - Released November 29, 2026
+
+Contributed by [@msullivan1993](https://github.com/msullivan1993) ([#342](https://github.com/Thinline-Dynamic-Solutions/ThinLineRadio/pull/342), [#344](https://github.com/Thinline-Dynamic-Solutions/ThinLineRadio/pull/344), [#346](https://github.com/Thinline-Dynamic-Solutions/ThinLineRadio/pull/346), [#348](https://github.com/Thinline-Dynamic-Solutions/ThinLineRadio/pull/348), [#350](https://github.com/Thinline-Dynamic-Solutions/ThinLineRadio/pull/350)).
+
+### Added
+
+- **"Replaced by paid tiers" fallback groups** ([#343](https://github.com/Thinline-Dynamic-Solutions/ThinLineRadio/issues/343))
+  - A free user group can now be marked **Replaced by paid tiers**. Users leave it while they hold any paid tier and are put back in it when their last paid tier ends, after checkout, subscription changes, bundle changes and cancellations.
+  - While a paid tier is held, fallback groups are hidden from the add-plan list and can't be re-added.
+- **Optional promotion codes at checkout** ([#349](https://github.com/Thinline-Dynamic-Solutions/ThinLineRadio/issues/349))
+  - A new option lets users enter Stripe promotion codes on the checkout page. It's off by default. Bundle checkouts now list the bundle first.
+
+### Changed
+
+- **Removing the last paid tier cancels at the end of the billing period** ([#345](https://github.com/Thinline-Dynamic-Solutions/ThinLineRadio/issues/345))
+  - Users are warned first and keep access until the period ends. Trials still end right away. The last paid tier can also be removed when a fallback group will take its place, and tiers left on an ended subscription can be removed.
+  - When a canceled user goes back to a fallback group, their PIN expiry is cleared.
+- **Account page shows each bundle as one plan** ([#347](https://github.com/Thinline-Dynamic-Solutions/ThinLineRadio/issues/347))
+  - A bundle is one row with a single Remove button. The page reloads after plan changes so access and PIN state are current, but not when only the counties inside a bundle change.
+- **Mobile app support for bundles and subscription status** ([#351](https://github.com/Thinline-Dynamic-Solutions/ThinLineRadio/issues/351))
+  - The account details sent to the mobile app now include the subscription end date, trial and pending-cancel state, the fallback tier, and which bundle each membership belongs to, so the app can pick and change bundle plans.
+
+### Fixed
+
+- **Live groups no longer pick up a delayed group's delay** ([#341](https://github.com/Thinline-Dynamic-Solutions/ThinLineRadio/issues/341))
+  - When a user is in a live group and a delayed group that cover the same system, calls the live group allows are no longer delayed.
+
 ## Version 26.12.02 - Released November 28, 2026
 
 ### Changed
