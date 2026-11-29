@@ -546,6 +546,7 @@ export interface Options {
     publicRegistrationMode?: string;
     emailVerificationRequired?: boolean;
     stripePaywallEnabled?: boolean;
+    stripeAllowPromotionCodes?: boolean;
     emailServiceEnabled?: boolean;
     emailProvider?: string;
     emailSmtpFromEmail?: string;
@@ -2669,6 +2670,7 @@ export class RdioScannerAdminService implements OnDestroy {
             publicRegistrationMode: this.ngFormBuilder.control(options?.publicRegistrationMode || 'both'),
             emailVerificationRequired: this.ngFormBuilder.control(options?.emailVerificationRequired ?? false),
             stripePaywallEnabled: this.ngFormBuilder.control(options?.stripePaywallEnabled),
+            stripeAllowPromotionCodes: this.ngFormBuilder.control(!!options?.stripeAllowPromotionCodes),
             emailServiceEnabled: this.ngFormBuilder.control(options?.emailServiceEnabled),
             emailProvider: this.ngFormBuilder.control(options?.emailProvider || 'sendgrid'),
             emailSmtpFromEmail: this.ngFormBuilder.control(options?.emailSmtpFromEmail || ''),

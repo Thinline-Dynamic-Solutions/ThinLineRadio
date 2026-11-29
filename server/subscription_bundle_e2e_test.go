@@ -663,3 +663,31 @@ func TestBundleE2EClearingAllAccessDropsCeiling(t *testing.T) {
 	expectPrices(t, e.fake.priceSummary("sub_1"), map[string]int64{"price_other_m": 1})
 	expectMembers(t, e.user, 200)
 }
+
+func TestBundleE2ECheckoutPromotionCodesAndLineOrder(t *testing.T) {
+	checkout := func(allow bool) url.Values {
+		e := setupBundleE2E(t)
+		e.api.Controller.Options.StripeAllowPromotionCodes = allow
+		u := &User{Id: 3, Email: "new@example.com", Verified: true, Pin: "9999", UserGroupId: 1, StripeCustomerId: "cus_3"}
+		u.SetGroupIds([]uint64{1})
+		e.api.Controller.Users.Add(u)
+		code, res := e.post(t, e.api.CreateCheckoutSessionHandler, "/api/stripe/create-checkout-session", map[string]any{
+			"email": "new@example.com", "successUrl": "https://x/ok", "cancelUrl": "https://x/cancel",
+			"items": []map[string]any{{"groupId": 1, "priceId": "price_c1_m"}, {"groupId": 2, "priceId": "price_c2_m"}},
+		})
+		if code != 200 {
+			t.Fatalf("checkout: %d %v", code, res)
+		}
+		return e.fake.lastCheckout
+	}
+	off := checkout(false)
+	if off.Get("allow_promotion_codes") != "" {
+		t.Fatalf("promotion codes must stay off by default, got %q", off.Get("allow_promotion_codes"))
+	}
+	if off.Get("line_items[0][price]") != "price_bundle_m" {
+		t.Fatalf("bundle line should lead the checkout, first line is %q", off.Get("line_items[0][price]"))
+	}
+	if on := checkout(true); on.Get("allow_promotion_codes") != "true" {
+		t.Fatalf("promotion codes option not applied, got %q", on.Get("allow_promotion_codes"))
+	}
+}

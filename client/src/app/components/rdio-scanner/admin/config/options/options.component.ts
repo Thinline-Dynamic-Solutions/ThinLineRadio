@@ -200,6 +200,7 @@ const OPTIONS_PANEL_DEFS: Record<OptionsPanelId, OptionsPanelDef> = {
         keys: [
             'stripePaywallEnabled', 'stripePublishableKey', 'stripeSecretKey',
             'stripeWebhookSecret', 'stripeBillingPortalConfigurationId', 'stripeGracePeriodDays',
+            'stripeAllowPromotionCodes',
         ],
     },
     transcription: {
@@ -359,6 +360,7 @@ const OPTIONS_FIELD_LABELS: Record<string, string> = {
     'audioStorage.s3PathStyle': 'S3 path-style URLs',
     'audioStorage.s3CacheMB': 'S3 memory cache',
     stripePaywallEnabled: 'Stripe paywall',
+    stripeAllowPromotionCodes: 'Promotion codes at checkout',
     stripePublishableKey: 'Stripe publishable key',
     stripeSecretKey: 'Stripe secret key',
     stripeWebhookSecret: 'Stripe webhook secret',
@@ -1511,7 +1513,7 @@ export class RdioScannerAdminOptionsComponent implements OnInit, AfterViewInit, 
         'noAudioAlertsEnabled', 'disableDuplicateDetection', 'audioEncryptionEnabled', 'rateLimitingEnabled',
         'time12hFormat', 'autoPopulate', 'playbackGoesLive', 'showListenersCount', 'sortTalkgroups',
         'emailServiceEnabled', 'emailSmtpUseTLS', 'emailSmtpSkipVerify',
-        'stripePaywallEnabled', 'transcriptionEnabled', 'requireListenerSignIn', 'recordListenerVisits', 'userRegistrationEnabled',
+        'stripePaywallEnabled', 'stripeAllowPromotionCodes', 'transcriptionEnabled', 'requireListenerSignIn', 'recordListenerVisits', 'userRegistrationEnabled',
         'publicRegistrationEnabled', 'emailVerificationRequired', 'turnstileEnabled', 'configSyncEnabled',
         'adminLocalhostOnly', 'adminPasswordLoginDisabled',
     ];

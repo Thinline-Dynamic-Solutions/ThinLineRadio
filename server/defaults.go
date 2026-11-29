@@ -71,6 +71,7 @@ type DefaultOptions struct {
 	publicRegistrationMode      string
 	emailVerificationRequired   bool
 	stripePaywallEnabled        bool
+	stripeAllowPromotionCodes   bool
 	emailServiceEnabled         bool
 	emailServiceApiKey          string
 	emailServiceDomain          string
@@ -192,6 +193,7 @@ var defaults = Defaults{
 		publicRegistrationMode:      "both",
 		emailVerificationRequired:   false, // Default to not requiring email verification
 		stripePaywallEnabled:        false,
+		stripeAllowPromotionCodes:   false,
 		emailServiceEnabled:         false,
 		emailServiceApiKey:          "",
 		emailServiceDomain:          "",
