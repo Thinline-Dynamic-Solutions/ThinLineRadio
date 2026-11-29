@@ -82,7 +82,7 @@ func (f *fakeStripe) subJSON(s *fakeSub) map[string]any {
 		"id": s.id, "object": "subscription", "status": s.status, "customer": "cus_1",
 		"current_period_start": now, "current_period_end": now + 30*86400,
 		"cancel_at_period_end": s.cancelAtPeriodEnd,
-		"items": map[string]any{"object": "list", "data": data, "has_more": false},
+		"items":                map[string]any{"object": "list", "data": data, "has_more": false},
 	}
 }
 
