@@ -438,6 +438,8 @@ type bundleChange struct {
 	// ProrationDate, when set, bills the change as of the moment the listener
 	// reviewed it, so the confirmed amount is the amount charged.
 	ProrationDate int64
+	// AutomaticTax is set for bundles that collect tax with Stripe Tax.
+	AutomaticTax bool
 }
 
 // planBundleChange turns a desired selection for one bundle into a single
@@ -449,7 +451,7 @@ func (env bundleEnv) planBundleChange(b *SubscriptionBundle, lines []subLine, wa
 	}
 	interval := lines[0].Interval
 	st := env.stateOf(b, lines)
-	ch := &bundleChange{}
+	ch := &bundleChange{AutomaticTax: b.TaxMode == "automatic"}
 	deleted := 0
 	del := func(id string) {
 		ch.Items = append(ch.Items, &stripe.SubscriptionItemsParams{ID: stripe.String(id), Deleted: stripe.Bool(true)})
@@ -737,13 +739,29 @@ func (api *Api) applyBundleChange(user *User, sub *stripe.Subscription, ch *bund
 		}
 		return true, nil
 	}
-	params := &stripe.SubscriptionParams{Items: ch.Items}
-	applyChangeBilling(sub, params)
-	if pd := reviewedProrationDate(ch.ProrationDate, sub); pd > 0 {
-		params.ProrationDate = stripe.Int64(pd)
+	build := func(items []*stripe.SubscriptionItemsParams, enableTax bool) *stripe.SubscriptionParams {
+		params := &stripe.SubscriptionParams{Items: items}
+		if enableTax {
+			params.AutomaticTax = &stripe.SubscriptionAutomaticTaxParams{Enabled: stripe.Bool(true)}
+			params.DefaultTaxRates = []*string{}
+		}
+		applyChangeBilling(sub, params)
+		if pd := reviewedProrationDate(ch.ProrationDate, sub); pd > 0 {
+			params.ProrationDate = stripe.Int64(pd)
+		}
+		resumeIfCanceling(sub, params)
+		return params
 	}
-	resumeIfCanceling(sub, params)
-	if _, err := subscription.Update(sub.ID, params); err != nil {
+	if taxItems, ok := automaticTaxItems(sub, ch); ok {
+		_, err = subscription.Update(sub.ID, build(taxItems, true))
+		if isTaxLocationError(err) {
+			log.Printf("Subscription %s: customer has no tax location, keeping its existing tax settings", sub.ID)
+			_, err = subscription.Update(sub.ID, build(ch.Items, false))
+		}
+	} else {
+		_, err = subscription.Update(sub.ID, build(ch.Items, false))
+	}
+	if err != nil {
 		return false, err
 	}
 	updated, err := subscription.Get(sub.ID, nil)
@@ -873,7 +891,7 @@ func (api *Api) SubscriptionBundleSetHandler(w http.ResponseWriter, r *http.Requ
 				json.NewEncoder(w).Encode(map[string]interface{}{"cancels": true})
 				return
 			}
-			preview, err := api.previewPlanChange(sub, ch.Items)
+			preview, err := api.previewPlanChange(sub, ch)
 			if err != nil {
 				msg, status := planChangeError("Could not preview the change", err)
 				api.exitWithJSONError(w, status, msg)

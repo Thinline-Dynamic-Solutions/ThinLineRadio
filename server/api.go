@@ -5264,7 +5264,7 @@ func (api *Api) SubscriptionGroupAddHandler(w http.ResponseWriter, r *http.Reque
 					return
 				}
 				if request.Preview {
-					preview, err := api.previewPlanChange(sub, ch.Items)
+					preview, err := api.previewPlanChange(sub, ch)
 					if err != nil {
 						msg, status := planChangeError("Could not preview the change", err)
 						api.exitWithJSONError(w, status, msg)
@@ -5286,9 +5286,9 @@ func (api *Api) SubscriptionGroupAddHandler(w http.ResponseWriter, r *http.Reque
 				return
 			}
 			if request.Preview {
-				preview, err := api.previewPlanChange(sub, []*stripe.SubscriptionItemsParams{
+				preview, err := api.previewPlanChange(sub, &bundleChange{Items: []*stripe.SubscriptionItemsParams{
 					{Price: stripe.String(request.PriceId), Quantity: stripe.Int64(1)},
-				})
+				}})
 				if err != nil {
 					msg, status := planChangeError("Could not preview the change", err)
 					api.exitWithJSONError(w, status, msg)

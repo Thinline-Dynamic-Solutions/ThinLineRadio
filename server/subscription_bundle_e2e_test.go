@@ -29,6 +29,7 @@ type fakeStripe struct {
 	declineCharges   bool // reject immediately-billed changes like a declined card
 	lastPreview      url.Values
 	upcomingOverride map[string]any
+	noTaxLocation    bool // refuse automatic tax like a customer with no address
 	nextItem         int
 }
 
@@ -77,8 +78,12 @@ func (f *fakeStripe) addSub(id string, items ...[2]any) {
 func (f *fakeStripe) subJSON(s *fakeSub) map[string]any {
 	data := []any{}
 	for _, it := range s.items {
+		rates := []any{}
+		for _, r := range it.taxRates {
+			rates = append(rates, map[string]any{"id": r, "object": "tax_rate"})
+		}
 		data = append(data, map[string]any{
-			"id": it.id, "object": "subscription_item", "quantity": it.qty, "price": f.prices[it.price],
+			"id": it.id, "object": "subscription_item", "quantity": it.qty, "price": f.prices[it.price], "tax_rates": rates,
 		})
 	}
 	now := time.Now().Unix()
@@ -139,6 +144,10 @@ func (f *fakeStripe) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, 200, f.subJSON(s))
 		case http.MethodPost:
 			f.lastUpdate = r.Form
+			if f.noTaxLocation && r.Form.Get("automatic_tax[enabled]") == "true" {
+				writeJSON(w, 400, map[string]any{"error": map[string]any{"type": "invalid_request_error", "code": "customer_tax_location_invalid", "message": "The customer's location isn't recognized."}})
+				return
+			}
 			if f.declineCharges && r.Form.Get("proration_behavior") == "always_invoice" && r.Form.Get("payment_behavior") == "error_if_incomplete" {
 				writeJSON(w, 402, map[string]any{"error": map[string]any{"type": "card_error", "code": "card_declined", "decline_code": "generic_decline", "message": "Your card was declined."}})
 				return
@@ -830,4 +839,50 @@ func TestPreviewUsesInvoiceTaxWhenLinesDontItemizeIt(t *testing.T) {
 	if p == nil || p["renewal"] != float64(1589) || p["dueNow"] != float64(0) {
 		t.Fatalf("renewal should be net of discounts plus the invoice's tax, got %v", res)
 	}
+}
+func TestBundleE2EAutomaticTaxBundleMovesSubscriptionToStripeTax(t *testing.T) {
+	e := setupBundleE2E(t)
+	e.api.Controller.Options.SubscriptionBundles[0].TaxMode = "automatic"
+	e.api.Controller.Options.SubscriptionBundles[0].StripeTaxRateId = ""
+	// The regular tier carries a fixed rate from an older checkout.
+	for _, it := range e.fake.subs["sub_1"].items {
+		if it.price == "price_other_m" {
+			it.taxRates = []string{"txr_old"}
+		}
+	}
+	code, res := e.post(t, e.api.SubscriptionBundleSetHandler, "/api/subscription/bundle", map[string]any{"bundleId": "counties", "ceiling": true})
+	if code != 200 {
+		t.Fatalf("switch: %d %v", code, res)
+	}
+	f := e.fake.lastUpdate
+	if f.Get("automatic_tax[enabled]") != "true" {
+		t.Fatalf("adding an automatic-tax bundle should turn on Stripe Tax, form=%v", f)
+	}
+	if _, ok := f["default_tax_rates"]; !ok {
+		t.Fatalf("default tax rates should be cleared, form=%v", f)
+	}
+	cleared := false
+	for i := 0; f.Get(fmt.Sprintf("items[%d][id]", i)) != "" || f.Get(fmt.Sprintf("items[%d][price]", i)) != ""; i++ {
+		if _, ok := f[fmt.Sprintf("items[%d][tax_rates]", i)]; ok && f.Get(fmt.Sprintf("items[%d][id]", i)) != "" {
+			cleared = true
+		}
+	}
+	if !cleared {
+		t.Fatalf("fixed tax rates on remaining items should be cleared, form=%v", f)
+	}
+}
+
+func TestBundleE2EAutomaticTaxFallsBackWithoutCustomerAddress(t *testing.T) {
+	e := setupBundleE2E(t)
+	e.api.Controller.Options.SubscriptionBundles[0].TaxMode = "automatic"
+	e.api.Controller.Options.SubscriptionBundles[0].StripeTaxRateId = ""
+	e.fake.noTaxLocation = true
+	code, res := e.post(t, e.api.SubscriptionBundleSetHandler, "/api/subscription/bundle", map[string]any{"bundleId": "counties", "ceiling": true})
+	if code != 200 {
+		t.Fatalf("a customer without an address should still be able to change plans: %d %v", code, res)
+	}
+	if e.fake.lastUpdate.Get("automatic_tax[enabled]") != "" {
+		t.Fatalf("the retry should keep the existing tax settings, form=%v", e.fake.lastUpdate)
+	}
+	expectPrices(t, e.fake.priceSummary("sub_1"), map[string]int64{"price_other_m": 1, "price_all_m": 1})
 }

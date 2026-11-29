@@ -6,6 +6,7 @@ package main
 // paying for both.
 
 import (
+	"errors"
 	"fmt"
 	"time"
 
@@ -42,20 +43,36 @@ type planChangePreviewLine struct {
 
 // previewPlanChange asks Stripe what the subscription's invoices look like
 // with items applied, without changing anything.
-func (api *Api) previewPlanChange(sub *stripe.Subscription, items []*stripe.SubscriptionItemsParams) (*planChangePreview, error) {
+func (api *Api) previewPlanChange(sub *stripe.Subscription, ch *bundleChange) (*planChangePreview, error) {
 	now := time.Now().Unix()
-	params := &stripe.InvoiceUpcomingParams{
-		Customer:                      stripe.String(sub.Customer.ID),
-		Subscription:                  stripe.String(sub.ID),
-		SubscriptionItems:             items,
-		SubscriptionProrationBehavior: stripe.String(prorationDeferred),
-		SubscriptionProrationDate:     stripe.Int64(now),
+	build := func(items []*stripe.SubscriptionItemsParams, enableTax bool) *stripe.InvoiceUpcomingParams {
+		params := &stripe.InvoiceUpcomingParams{
+			Customer:                      stripe.String(sub.Customer.ID),
+			Subscription:                  stripe.String(sub.ID),
+			SubscriptionItems:             items,
+			SubscriptionProrationBehavior: stripe.String(prorationDeferred),
+			SubscriptionProrationDate:     stripe.Int64(now),
+		}
+		if enableTax {
+			params.AutomaticTax = &stripe.InvoiceAutomaticTaxParams{Enabled: stripe.Bool(true)}
+			params.SubscriptionDefaultTaxRates = []*string{}
+		}
+		if sub.CancelAtPeriodEnd {
+			// Confirming a change resumes a subscription that was set to cancel.
+			params.SubscriptionCancelAtPeriodEnd = stripe.Bool(false)
+		}
+		return params
 	}
-	if sub.CancelAtPeriodEnd {
-		// Confirming a change resumes a subscription that was set to cancel.
-		params.SubscriptionCancelAtPeriodEnd = stripe.Bool(false)
+	var inv *stripe.Invoice
+	var err error
+	if taxItems, ok := automaticTaxItems(sub, ch); ok {
+		inv, err = invoice.Upcoming(build(taxItems, true))
+		if isTaxLocationError(err) {
+			inv, err = invoice.Upcoming(build(ch.Items, false))
+		}
+	} else {
+		inv, err = invoice.Upcoming(build(ch.Items, false))
 	}
-	inv, err := invoice.Upcoming(params)
 	if err != nil {
 		return nil, err
 	}
@@ -199,4 +216,45 @@ func reviewedProrationDate(pd int64, sub *stripe.Subscription) int64 {
 		return 0
 	}
 	return pd
+}
+
+// automaticTaxItems moves a subscription onto Stripe Tax when a change adds
+// a bundle that collects tax automatically. Without it, a bundle added to a
+// subscription that started on a plan without automatic tax (or with a fixed
+// tax rate) would be billed with no tax at all. Stripe doesn't allow fixed
+// tax rates on an automatic-tax subscription, so the returned items also
+// clear every remaining item's rates. ok is false when nothing needs to
+// change; ch is never modified, so the caller can fall back to ch.Items.
+func automaticTaxItems(sub *stripe.Subscription, ch *bundleChange) (items []*stripe.SubscriptionItemsParams, ok bool) {
+	if !ch.AutomaticTax || sub == nil || (sub.AutomaticTax != nil && sub.AutomaticTax.Enabled) {
+		return nil, false
+	}
+	touched := map[string]bool{}
+	for _, it := range ch.Items {
+		cp := *it
+		if cp.ID != nil {
+			touched[*cp.ID] = true
+		}
+		if cp.Deleted == nil || !*cp.Deleted {
+			cp.TaxRates = []*string{}
+		}
+		items = append(items, &cp)
+	}
+	if sub.Items != nil {
+		for _, it := range sub.Items.Data {
+			if it == nil || touched[it.ID] || len(it.TaxRates) == 0 {
+				continue
+			}
+			items = append(items, &stripe.SubscriptionItemsParams{ID: stripe.String(it.ID), TaxRates: []*string{}})
+		}
+	}
+	return items, true
+}
+
+// isTaxLocationError reports whether Stripe refused automatic tax because the
+// customer has no usable address. Such a change goes ahead on the
+// subscription's existing tax settings instead of failing.
+func isTaxLocationError(err error) bool {
+	var se *stripe.Error
+	return errors.As(err, &se) && se.Code == stripe.ErrorCodeCustomerTaxLocationInvalid
 }
