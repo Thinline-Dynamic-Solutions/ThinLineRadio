@@ -70,6 +70,14 @@ func applyFallbackGroups(user *User, groups []*UserGroup, lookup func(uint64) *U
 			changed = true
 		}
 	}
+	// Fallback tiers are free, so they carry no PIN expiration (matching how
+	// non-billing groups are assigned in admin). Without this, the canceled
+	// subscription's expiry would lock the user out of the tier they were
+	// just returned to.
+	if user.PinExpiresAt != 0 {
+		user.PinExpiresAt = 0
+		changed = true
+	}
 	return changed
 }
 

@@ -72,3 +72,19 @@ func TestFallbackFlagIgnoredOnBillingGroups(t *testing.T) {
 }
 
 // A live paid tier must win over a delayed free tier on a shared system.
+func TestFallbackRestoreClearsPinExpiry(t *testing.T) {
+	c, free, paid, _ := fallbackFixture()
+	// Canceled subscriber: paid tier already dropped, PIN expired by the webhook.
+	u := &User{PinExpiresAt: 1}
+	applyFallbackGroups(u, c.UserGroups.GetAll(), c.UserGroups.Get)
+	if !u.IsMemberOf(free) || u.PinExpired() {
+		t.Fatalf("restored free user must not be PIN-expired, got groups=%v pinExpiresAt=%d", u.GroupIds(), u.PinExpiresAt)
+	}
+	// A paid subscriber keeps whatever expiry billing set.
+	p := &User{PinExpiresAt: 4102444800}
+	p.SetGroupIds([]uint64{paid})
+	applyFallbackGroups(p, c.UserGroups.GetAll(), c.UserGroups.Get)
+	if p.PinExpiresAt != 4102444800 {
+		t.Fatalf("paid user's PIN expiry must be untouched, got %d", p.PinExpiresAt)
+	}
+}
