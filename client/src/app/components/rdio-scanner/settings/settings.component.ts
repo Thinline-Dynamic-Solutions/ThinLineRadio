@@ -20,7 +20,8 @@
 import { Component, OnDestroy, OnInit, ChangeDetectionStrategy, ChangeDetectorRef } from '@angular/core';
 import { FormBuilder, FormGroup, Validators } from '@angular/forms';
 import { MatSnackBar } from '@angular/material/snack-bar';
-import { Subscription } from 'rxjs';
+import { Subscription, concat } from 'rxjs';
+import { toArray } from 'rxjs/operators';
 import { HttpClient, HttpHeaders } from '@angular/common/http';
 import { RdioScannerService } from '../rdio-scanner.service';
 import { SettingsService } from './settings.service';
@@ -1096,6 +1097,95 @@ export class RdioScannerSettingsComponent implements OnDestroy, OnInit {
     selectedAvailableTierId: number | null = null;
 
     /** Public tiers not sold through a bundle (bundle tiers have their own picker). */
+    /** Memberships shown one per row: everything not held through a bundle. */
+    get plainMemberships(): any[] {
+        return (this.accountInfo?.memberships || []).filter((m: any) => !m.bundleId);
+    }
+
+    /**
+     * Bundle memberships collapsed to one row per bundle, so a listener sees
+     * "Custom Coverage" once instead of every county. Counties are edited in
+     * the bundle picker; the row only offers removing the whole plan.
+     */
+    get bundleRows(): any[] {
+        const memberships = this.accountInfo?.memberships || [];
+        return (this.accountInfo?.bundles || [])
+            .map((b: any) => {
+                const held = memberships.filter((m: any) => m.bundleId === b.id);
+                if (!held.length) {
+                    return null;
+                }
+                const members = held.filter((m: any) => m.bundleRole !== 'ceiling');
+                const detail = b.hasCeiling
+                    ? (b.ceiling?.name || 'All Access')
+                    : `${members.length} selected`;
+                return {
+                    bundle: b,
+                    id: b.id,
+                    name: b.name,
+                    detail,
+                    groupIds: held.map((m: any) => m.groupId),
+                    isPrimary: held.some((m: any) => m.isPrimary),
+                    paid: held.some((m: any) => m.paid),
+                    unpaid: held.some((m: any) => m.billingEnabled && !m.paid),
+                    removable: held.some((m: any) => m.selfBillable),
+                };
+            })
+            .filter((r: any) => !!r);
+    }
+
+    /** Remove an entire bundle plan; ending the last paid plan shows the cancel warning. */
+    removeBundle(row: any): void {
+        if (this.isSubscribed && this.bundleHoldsAllPaid(row.id)) {
+            this.openCancelWarning(() => this.doRemoveBundle(row));
+            return;
+        }
+        if (!confirm(`Remove ${row.name}? You will lose access to its channels.`)) {
+            return;
+        }
+        this.doRemoveBundle(row);
+    }
+
+    private doRemoveBundle(row: any): void {
+        const pin = this.getPin();
+        if (!pin) {
+            return;
+        }
+        const headers = this.getAuthHeaders();
+        const done = (canceled: boolean) => {
+            this.snackBar.open(canceled ? 'Subscription canceled' : `${row.name} removed`, 'Close', { duration: 3000 });
+            this.refreshAfterPlanChange(true);
+        };
+        const fail = (error: any) => {
+            this.snackBar.open(serverErrorText(error) || `Failed to remove ${row.name}`, 'Close', { duration: 5000 });
+            this.loadAccountInfo();
+        };
+        if (this.isSubscribed) {
+            // Clearing the selection drops the bundle from the subscription
+            // (and cancels it when nothing else is left).
+            this.http.post<any>('/api/subscription/bundle', {
+                bundleId: row.id,
+                groupIds: [],
+                ceiling: false,
+                interval: row.bundle?.interval || '',
+            }, { headers }).subscribe({
+                next: (res: any) => done(!!res?.canceled),
+                error: fail,
+            });
+            return;
+        }
+        // No live subscription: these memberships are unbilled, drop each one.
+        concat(...row.groupIds.map((groupId: number) =>
+            this.http.post<any>('/api/subscription/groups/remove', { groupId }, {
+                headers,
+                params: { pin: encodeURIComponent(pin) },
+            }),
+        )).pipe(toArray()).subscribe({
+            next: () => done(false),
+            error: fail,
+        });
+    }
+
     get plainAvailableTiers(): any[] {
         return (this.accountInfo?.availableTiers || []).filter((t: any) => !t.bundleId);
     }

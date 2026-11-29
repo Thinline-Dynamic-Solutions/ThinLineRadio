@@ -487,7 +487,9 @@ func (env bundleEnv) planBundleChange(b *SubscriptionBundle, lines []subLine, wa
 	}
 
 	added := 0
-	if st.ceiling != nil && len(wantSet) > 0 {
+	// Not asking for the ceiling means not holding it: swapping to picked
+	// members, or clearing the bundle entirely, both drop All Access.
+	if st.ceiling != nil {
 		del(st.ceiling.ID)
 	}
 	for _, gid := range sortedGroupIds(st.members) {

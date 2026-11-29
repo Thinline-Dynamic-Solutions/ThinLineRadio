@@ -649,3 +649,17 @@ func TestBundleE2ERemoveTierLeftOnEndedSubscription(t *testing.T) {
 	}
 	expectMembers(t, u, 1)
 }
+
+func TestBundleE2EClearingAllAccessDropsCeiling(t *testing.T) {
+	e := setupBundleE2E(t)
+	if code, res := e.post(t, e.api.SubscriptionBundleSetHandler, "/api/subscription/bundle", map[string]any{"bundleId": "counties", "ceiling": true}); code != 200 {
+		t.Fatalf("ceiling: %d %v", code, res)
+	}
+	code, res := e.post(t, e.api.SubscriptionBundleSetHandler, "/api/subscription/bundle", map[string]any{"bundleId": "counties", "groupIds": []int{}})
+	if code != 200 || res["updated"] != true {
+		t.Fatalf("clear: %d %v", code, res)
+	}
+	// Other tier stays; All Access is gone.
+	expectPrices(t, e.fake.priceSummary("sub_1"), map[string]int64{"price_other_m": 1})
+	expectMembers(t, e.user, 200)
+}

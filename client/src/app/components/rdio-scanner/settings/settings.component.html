@@ -585,7 +585,29 @@
 
           @if (accountInfo.memberships?.length) {
             <div class="tier-list">
-              @for (m of accountInfo.memberships; track m.groupId) {
+              @for (r of bundleRows; track r.id) {
+                <div class="tier-row">
+                  <mat-icon class="tier-row__icon">verified</mat-icon>
+                  <span class="tier-name">{{ r.name }}</span>
+                  <span class="tier-detail">{{ r.detail }}</span>
+                  @if (r.isPrimary) {
+                    <span class="badge badge--accent">Current</span>
+                  }
+                  @if (r.paid) {
+                    <span class="badge badge--ok">Paid</span>
+                  }
+                  @if (r.unpaid && !r.paid) {
+                    <span class="badge badge--warn">Unpaid</span>
+                  }
+                  @if (r.removable) {
+                    <button type="button" class="ghost-btn ghost-btn--danger tier-row__end" (click)="removeBundle(r)">
+                      <mat-icon>remove_circle_outline</mat-icon>
+                      Remove
+                    </button>
+                  }
+                </div>
+              }
+              @for (m of plainMemberships; track m.groupId) {
                 <div class="tier-row">
                   <mat-icon class="tier-row__icon">verified</mat-icon>
                   <span class="tier-name">{{ m.name }}</span>
