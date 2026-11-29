@@ -629,3 +629,23 @@ func TestBundleE2EAdminValidation(t *testing.T) {
 		t.Fatalf("unexpected warnings %v", warnings)
 	}
 }
+
+func TestBundleE2ERemoveTierLeftOnEndedSubscription(t *testing.T) {
+	e := setupBundleE2E(t)
+	// Subscription already over; the tiers were granted by hand afterwards.
+	e.fake.addSub("sub_3", [2]any{"price_bundle_m", 1})
+	e.fake.subs["sub_3"].status = "canceled"
+	u := &User{Id: 3, Email: "ended@example.com", Verified: true, Pin: "9999", UserGroupId: 1,
+		StripeCustomerId: "cus_3", StripeSubscriptionId: "sub_3", SubscriptionStatus: "canceled"}
+	u.SetGroupIds([]uint64{1, 2})
+	e.api.Controller.Users.Add(u)
+	raw, _ := json.Marshal(map[string]any{"groupId": 2})
+	req := httptest.NewRequest(http.MethodPost, "/api/subscription/groups/remove?pin=9999", bytes.NewReader(raw))
+	req.Header.Set("Authorization", "Bearer 9999")
+	rec := httptest.NewRecorder()
+	e.api.SubscriptionGroupRemoveHandler(rec, req)
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"removed":true`) {
+		t.Fatalf("tier on an ended subscription should be removable: %d %s", rec.Code, rec.Body.String())
+	}
+	expectMembers(t, u, 1)
+}

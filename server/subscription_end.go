@@ -59,3 +59,16 @@ func resumeIfCanceling(sub *stripe.Subscription, params *stripe.SubscriptionPara
 		params.CancelAtPeriodEnd = stripe.Bool(false)
 	}
 }
+
+// subscriptionEnded reports whether a subscription can no longer bill, so any
+// tier still attached to the user through it is unbilled.
+func subscriptionEnded(sub *stripe.Subscription) bool {
+	if sub == nil {
+		return true
+	}
+	switch sub.Status {
+	case stripe.SubscriptionStatusCanceled, stripe.SubscriptionStatusIncompleteExpired:
+		return true
+	}
+	return false
+}

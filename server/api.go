@@ -5371,15 +5371,22 @@ func (api *Api) SubscriptionGroupRemoveHandler(w http.ResponseWriter, r *http.Re
 		api.exitWithJSONError(w, http.StatusBadRequest, "Tier cannot be self-removed")
 		return
 	}
-	if user.StripeSubscriptionId == "" || api.Controller.Options.StripeSecretKey == "" {
-		// No active subscription — just drop the (unbilled) membership.
+	// dropUnbilled removes a membership nothing is paying for (admin-granted,
+	// or left over after the subscription ended) and returns the user to any
+	// fallback tier if that was their last paid one.
+	dropUnbilled := func() {
 		user.RemoveGroup(request.GroupId)
+		api.applyFallbackGroups(user)
 		if err := api.persistTierMembership(user); err != nil {
 			api.exitWithJSONError(w, http.StatusInternalServerError, fmt.Sprintf("Failed to save membership: %v", err))
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(map[string]interface{}{"removed": true, "groupIds": user.GroupIds()})
+	}
+	if user.StripeSubscriptionId == "" || api.Controller.Options.StripeSecretKey == "" {
+		// No active subscription — just drop the (unbilled) membership.
+		dropUnbilled()
 		return
 	}
 
@@ -5387,6 +5394,11 @@ func (api *Api) SubscriptionGroupRemoveHandler(w http.ResponseWriter, r *http.Re
 	sub, err := subscription.Get(user.StripeSubscriptionId, nil)
 	if err != nil || sub.Items == nil {
 		api.exitWithJSONError(w, http.StatusBadRequest, "Could not load subscription")
+		return
+	}
+	if subscriptionEnded(sub) {
+		// The stored subscription is over, so this tier isn't billed anywhere.
+		dropUnbilled()
 		return
 	}
 	// Find the subscription item whose price belongs to the group.
