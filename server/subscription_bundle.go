@@ -734,13 +734,11 @@ func (api *Api) applyBundleChange(user *User, sub *stripe.Subscription, ch *bund
 		}
 		return true, nil
 	}
-	params := &stripe.SubscriptionParams{
-		Items:             ch.Items,
-		ProrationBehavior: stripe.String("create_prorations"),
-	}
+	params := &stripe.SubscriptionParams{Items: ch.Items}
+	applyChangeBilling(sub, params)
 	resumeIfCanceling(sub, params)
 	if _, err := subscription.Update(sub.ID, params); err != nil {
-		return false, fmt.Errorf("Failed to update subscription: %v", err)
+		return false, err
 	}
 	updated, err := subscription.Get(sub.ID, nil)
 	if err != nil {
@@ -848,7 +846,8 @@ func (api *Api) SubscriptionBundleSetHandler(w http.ResponseWriter, r *http.Requ
 		}
 		canceled, err := api.applyBundleChange(user, sub, ch)
 		if err != nil {
-			api.exitWithJSONError(w, http.StatusInternalServerError, err.Error())
+			msg, status := planChangeError("Failed to update subscription", err)
+			api.exitWithJSONError(w, status, msg)
 			return
 		}
 		log.Printf("Bundle %q updated for user %s: members=%v ceiling=%v canceled=%v", b.Name, user.Email, want, request.Ceiling, canceled)

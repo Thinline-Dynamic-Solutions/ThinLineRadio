@@ -2335,8 +2335,13 @@ func (api *Api) handleInvoicePaymentSucceeded(rawData []byte) {
 
 	log.Printf("Found user: %s (ID: %d)", user.Email, user.Id)
 
-	// Update subscription status to active
-	user.SubscriptionStatus = "active"
+	// A paid plan-change invoice (an upgrade billed mid-cycle) doesn't settle
+	// the subscription's standing: a past_due renewal is still past_due. Take
+	// the status from the subscription below instead of forcing active.
+	planChange := isPlanChangeInvoice(&invoice)
+	if !planChange {
+		user.SubscriptionStatus = "active"
+	}
 
 	// Always update PIN expiration - fetch subscription to get period end date
 	if invoice.Subscription != nil && invoice.Subscription.ID != "" {
@@ -2345,6 +2350,9 @@ func (api *Api) handleInvoicePaymentSucceeded(rawData []byte) {
 		if stripe.Key != "" {
 			sub, err := subscription.Get(invoice.Subscription.ID, nil)
 			if err == nil {
+				if planChange {
+					user.SubscriptionStatus = string(sub.Status)
+				}
 				user.PinExpiresAt = api.calculatePinExpiration(sub, false)
 				if user.PinExpiresAt > 0 {
 					log.Printf("Set PIN expiration to %d (Unix timestamp) from successful invoice payment", user.PinExpiresAt)
@@ -2392,6 +2400,15 @@ func (api *Api) handleInvoicePaymentFailed(rawData []byte) {
 	}
 	log.Printf("DEBUG: Invoice Amount: %d", invoice.AmountDue)
 	log.Printf("DEBUG: Invoice Status: %s", invoice.Status)
+
+	// A failed plan-change charge (an upgrade billed mid-cycle) is rejected
+	// without changing the plan, so the subscription is still in good standing.
+	// Marking the user past_due here would put everything they already paid
+	// for into the grace period over an upgrade that never happened.
+	if isPlanChangeInvoice(&invoice) {
+		log.Printf("Ignoring failed plan-change invoice %s: the change was not applied and the subscription is unaffected", invoice.ID)
+		return
+	}
 
 	invoiceSubscriptionID := ""
 	if invoice.Subscription != nil {
@@ -5237,7 +5254,8 @@ func (api *Api) SubscriptionGroupAddHandler(w http.ResponseWriter, r *http.Reque
 					return
 				}
 				if _, err := api.applyBundleChange(user, sub, ch); err != nil {
-					api.exitWithJSONError(w, http.StatusInternalServerError, err.Error())
+					msg, status := planChangeError("Failed to update subscription", err)
+					api.exitWithJSONError(w, status, msg)
 					return
 				}
 				log.Printf("Added tier %q to user %s through bundle %q", group.Name, user.Email, b.Name)
@@ -5245,13 +5263,16 @@ func (api *Api) SubscriptionGroupAddHandler(w http.ResponseWriter, r *http.Reque
 				json.NewEncoder(w).Encode(map[string]interface{}{"added": true, "groupIds": user.GroupIds()})
 				return
 			}
+			proration, payment := changeBilling(sub)
 			if _, err := subscriptionitem.New(&stripe.SubscriptionItemParams{
 				Subscription:      stripe.String(sub.ID),
 				Price:             stripe.String(request.PriceId),
 				Quantity:          stripe.Int64(1),
-				ProrationBehavior: stripe.String("create_prorations"),
+				ProrationBehavior: stripe.String(proration),
+				PaymentBehavior:   payment,
 			}); err != nil {
-				api.exitWithJSONError(w, http.StatusInternalServerError, fmt.Sprintf("Failed to add tier: %v", err))
+				msg, status := planChangeError("Failed to add tier", err)
+				api.exitWithJSONError(w, status, msg)
 				return
 			}
 			// Adding a tier while a cancellation is scheduled keeps the subscription.
@@ -5442,7 +5463,8 @@ func (api *Api) SubscriptionGroupRemoveHandler(w http.ResponseWriter, r *http.Re
 		}
 		canceled, err := api.applyBundleChange(user, sub, ch)
 		if err != nil {
-			api.exitWithJSONError(w, http.StatusInternalServerError, err.Error())
+			msg, status := planChangeError("Failed to update subscription", err)
+			api.exitWithJSONError(w, status, msg)
 			return
 		}
 		log.Printf("Removed tier %q from user %s through bundle %q (canceled=%v)", group.Name, user.Email, b.Name, canceled)
@@ -5470,10 +5492,13 @@ func (api *Api) SubscriptionGroupRemoveHandler(w http.ResponseWriter, r *http.Re
 	}
 
 	// Not the last item → delete just this item with proration.
+	// A removal only ever produces a credit, so it needs no payment behavior.
+	proration, _ := changeBilling(sub)
 	if _, err := subscriptionitem.Del(itemId, &stripe.SubscriptionItemParams{
-		ProrationBehavior: stripe.String("create_prorations"),
+		ProrationBehavior: stripe.String(proration),
 	}); err != nil {
-		api.exitWithJSONError(w, http.StatusInternalServerError, fmt.Sprintf("Failed to remove tier: %v", err))
+		msg, status := planChangeError("Failed to remove tier", err)
+		api.exitWithJSONError(w, status, msg)
 		return
 	}
 	// Re-read so membership reflects the post-deletion line items; reconciling

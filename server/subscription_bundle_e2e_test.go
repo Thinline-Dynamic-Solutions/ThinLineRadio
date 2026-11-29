@@ -20,12 +20,14 @@ import (
 // and bundle handlers use. It enforces Stripe's rules that a subscription
 // can't hold the same price twice and that every item shares one interval.
 type fakeStripe struct {
-	mu           sync.Mutex
-	prices       map[string]map[string]any
-	subs         map[string]*fakeSub
-	updates      int
-	lastCheckout url.Values
-	nextItem     int
+	mu             sync.Mutex
+	prices         map[string]map[string]any
+	subs           map[string]*fakeSub
+	updates        int
+	lastCheckout   url.Values
+	lastUpdate     url.Values
+	declineCharges bool // reject immediately-billed changes like a declined card
+	nextItem       int
 }
 
 type fakeSub struct {
@@ -134,6 +136,11 @@ func (f *fakeStripe) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			s.status = "canceled"
 			writeJSON(w, 200, f.subJSON(s))
 		case http.MethodPost:
+			f.lastUpdate = r.Form
+			if f.declineCharges && r.Form.Get("proration_behavior") == "always_invoice" && r.Form.Get("payment_behavior") == "error_if_incomplete" {
+				writeJSON(w, 402, map[string]any{"error": map[string]any{"type": "card_error", "code": "card_declined", "decline_code": "generic_decline", "message": "Your card was declined."}})
+				return
+			}
 			if v := r.Form.Get("cancel_at_period_end"); v != "" {
 				s.cancelAtPeriodEnd = v == "true"
 			}
@@ -689,5 +696,66 @@ func TestBundleE2ECheckoutPromotionCodesAndLineOrder(t *testing.T) {
 	}
 	if on := checkout(true); on.Get("allow_promotion_codes") != "true" {
 		t.Fatalf("promotion codes option not applied, got %q", on.Get("allow_promotion_codes"))
+	}
+}
+
+func TestBundleE2EChangesBillImmediatelyAndAllOrNothing(t *testing.T) {
+	e := setupBundleE2E(t)
+	code, res := e.post(t, e.api.SubscriptionBundleSetHandler, "/api/subscription/bundle", map[string]any{"bundleId": "counties", "groupIds": []int{2, 3}})
+	if code != 200 {
+		t.Fatalf("add county: %d %v", code, res)
+	}
+	if got := e.fake.lastUpdate.Get("proration_behavior"); got != "always_invoice" {
+		t.Fatalf("paid change should bill now, proration_behavior=%q", got)
+	}
+	if got := e.fake.lastUpdate.Get("payment_behavior"); got != "error_if_incomplete" {
+		t.Fatalf("paid change must be all-or-nothing, payment_behavior=%q", got)
+	}
+}
+
+func TestBundleE2ETrialChangesStayDeferred(t *testing.T) {
+	e := setupBundleE2E(t)
+	e.fake.subs["sub_1"].status = "trialing"
+	code, res := e.post(t, e.api.SubscriptionBundleSetHandler, "/api/subscription/bundle", map[string]any{"bundleId": "counties", "groupIds": []int{2, 3}})
+	if code != 200 {
+		t.Fatalf("add county: %d %v", code, res)
+	}
+	if got := e.fake.lastUpdate.Get("proration_behavior"); got != "create_prorations" {
+		t.Fatalf("trial change should not invoice, proration_behavior=%q", got)
+	}
+	if got := e.fake.lastUpdate.Get("payment_behavior"); got != "" {
+		t.Fatalf("trial change needs no payment behavior, got %q", got)
+	}
+}
+
+func TestBundleE2EDeclinedUpgradeChangesNothing(t *testing.T) {
+	e := setupBundleE2E(t)
+	before := e.fake.priceSummary("sub_1")
+	groupsBefore := e.user.GroupIds()
+	e.fake.declineCharges = true
+	code, res := e.post(t, e.api.SubscriptionBundleSetHandler, "/api/subscription/bundle", map[string]any{"bundleId": "counties", "ceiling": true})
+	if code != http.StatusPaymentRequired {
+		t.Fatalf("declined upgrade should return 402, got %d %v", code, res)
+	}
+	if msg, _ := res["error"].(string); !strings.Contains(msg, "nothing was changed") {
+		t.Fatalf("listener should be told nothing changed, got %q", msg)
+	}
+	if after := e.fake.priceSummary("sub_1"); fmt.Sprint(after) != fmt.Sprint(before) {
+		t.Fatalf("subscription changed after a declined charge: %v -> %v", before, after)
+	}
+	if fmt.Sprint(e.user.GroupIds()) != fmt.Sprint(groupsBefore) {
+		t.Fatalf("memberships changed after a declined charge: %v -> %v", groupsBefore, e.user.GroupIds())
+	}
+}
+
+func TestFailedPlanChangeInvoiceKeepsStanding(t *testing.T) {
+	e := setupBundleE2E(t)
+	e.user.StripeCustomerId = "cus_1"
+	e.user.SubscriptionStatus = "active"
+	e.user.PinExpiresAt = 4102444800
+	raw := []byte(`{"id":"in_change","object":"invoice","customer":"cus_1","subscription":"sub_1","billing_reason":"subscription_update","status":"open","amount_due":1355}`)
+	e.api.handleInvoicePaymentFailed(raw)
+	if e.user.SubscriptionStatus != "active" || e.user.PinExpiresAt != 4102444800 {
+		t.Fatalf("a failed upgrade charge must not touch standing, got status=%q pinExpiresAt=%d", e.user.SubscriptionStatus, e.user.PinExpiresAt)
 	}
 }
