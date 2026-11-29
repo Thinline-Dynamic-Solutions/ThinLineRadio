@@ -126,6 +126,7 @@ type Options struct {
 	PublicRegistrationMode      string `json:"publicRegistrationMode"` // "codes", "email", "both"
 	EmailVerificationRequired   bool   `json:"emailVerificationRequired"`
 	StripePaywallEnabled        bool   `json:"stripePaywallEnabled"`
+	StripeAllowPromotionCodes   bool   `json:"stripeAllowPromotionCodes"` // promotion code box on Stripe Checkout
 	EmailServiceEnabled         bool   `json:"emailServiceEnabled"`
 	EmailServiceType            string `json:"emailServiceType"` // "emailjs" or "smtp"
 	EmailServiceApiKey          string `json:"emailServiceApiKey"`
@@ -615,6 +616,13 @@ func (options *Options) FromMap(m map[string]any) *Options {
 		options.StripePaywallEnabled = v
 	default:
 		options.StripePaywallEnabled = defaults.options.stripePaywallEnabled
+	}
+
+	switch v := m["stripeAllowPromotionCodes"].(type) {
+	case bool:
+		options.StripeAllowPromotionCodes = v
+	default:
+		options.StripeAllowPromotionCodes = defaults.options.stripeAllowPromotionCodes
 	}
 
 	switch v := m["emailServiceEnabled"].(type) {
@@ -1786,6 +1794,13 @@ func (options *Options) Read(db *Database) error {
 					options.StripePaywallEnabled = v
 				}
 			}
+		case "stripeAllowPromotionCodes":
+			if err = json.Unmarshal([]byte(value.String), &f); err == nil {
+				switch v := f.(type) {
+				case bool:
+					options.StripeAllowPromotionCodes = v
+				}
+			}
 		case "emailServiceEnabled":
 			if err = json.Unmarshal([]byte(value.String), &f); err == nil {
 				switch v := f.(type) {
@@ -2474,6 +2489,7 @@ func (options *Options) Write(db *Database) error {
 	set("centralManagementServerName", options.CentralManagementServerName)
 	set("centralManagementServerID", options.CentralManagementServerID)
 	set("stripePaywallEnabled", options.StripePaywallEnabled)
+	set("stripeAllowPromotionCodes", options.StripeAllowPromotionCodes)
 	set("emailServiceEnabled", options.EmailServiceEnabled)
 	set("emailServiceApiKey", options.EmailServiceApiKey)
 	set("emailServiceDomain", options.EmailServiceDomain)

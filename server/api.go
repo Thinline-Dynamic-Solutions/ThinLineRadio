@@ -3035,6 +3035,18 @@ func (api *Api) CreateCheckoutSessionHandler(w http.ResponseWriter, r *http.Requ
 		}
 	}
 
+	// Bundle lines go first: Stripe Checkout headlines the first line item, and
+	// for a bundle that should be the plan ("Custom Coverage"), not a $0 member.
+	for _, bl := range bundleLines {
+		li := &stripe.CheckoutSessionLineItemParams{
+			Price:    stripe.String(bl.PriceId),
+			Quantity: stripe.Int64(bl.Quantity),
+		}
+		if !anyAutomaticTax && bl.Bundle.TaxMode == "fixed" && bl.Bundle.StripeTaxRateId != "" {
+			li.TaxRates = stripe.StringSlice([]string{bl.Bundle.StripeTaxRateId})
+		}
+		lineItems = append(lineItems, li)
+	}
 	for _, rl := range resolved {
 		li := &stripe.CheckoutSessionLineItemParams{
 			Price:    stripe.String(rl.priceId),
@@ -3044,16 +3056,6 @@ func (api *Api) CreateCheckoutSessionHandler(w http.ResponseWriter, r *http.Requ
 		// fixed rates (Stripe cannot mix automatic and manual tax on one sub).
 		if !anyAutomaticTax && rl.taxMode == "fixed" && rl.group.StripeTaxRateId != "" {
 			li.TaxRates = stripe.StringSlice([]string{rl.group.StripeTaxRateId})
-		}
-		lineItems = append(lineItems, li)
-	}
-	for _, bl := range bundleLines {
-		li := &stripe.CheckoutSessionLineItemParams{
-			Price:    stripe.String(bl.PriceId),
-			Quantity: stripe.Int64(bl.Quantity),
-		}
-		if !anyAutomaticTax && bl.Bundle.TaxMode == "fixed" && bl.Bundle.StripeTaxRateId != "" {
-			li.TaxRates = stripe.StringSlice([]string{bl.Bundle.StripeTaxRateId})
 		}
 		lineItems = append(lineItems, li)
 	}
@@ -3116,6 +3118,12 @@ func (api *Api) CreateCheckoutSessionHandler(w http.ResponseWriter, r *http.Requ
 		AutomaticTax: &stripe.CheckoutSessionAutomaticTaxParams{
 			Enabled: stripe.Bool(anyAutomaticTax),
 		},
+	}
+	// Promotion codes are created in the Stripe dashboard; Checkout validates
+	// them (expiry, redemption limits, first-time-only, minimum amount) and the
+	// discount carries onto the subscription.
+	if api.Controller.Options.StripeAllowPromotionCodes {
+		params.AllowPromotionCodes = stripe.Bool(true)
 	}
 	params.ClientReferenceID = stripe.String(fmt.Sprintf("%d", user.Id))
 	params.Metadata = map[string]string{

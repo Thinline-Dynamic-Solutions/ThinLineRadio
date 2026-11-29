@@ -1774,6 +1774,15 @@
               <input type="number" min="0" max="30" step="1" matInput formControlName="stripeGracePeriodDays" placeholder="3" autocomplete="off">
             </mat-form-field>
           </div>
+          <div class="row">
+            <p>
+              <span class="mat-body">Allow Promotion Codes</span><br>
+              <span class="mat-caption">Show a promotion code box on Stripe Checkout. Create the coupons and customer-facing codes in your Stripe dashboard.</span>
+            </p>
+            <div>
+              <mat-slide-toggle color="primary" formControlName="stripeAllowPromotionCodes"></mat-slide-toggle>
+            </div>
+          </div>
         }
       </div>
         </section>
