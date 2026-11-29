@@ -5299,10 +5299,15 @@ func (api *Api) SubscriptionGroupRemoveHandler(w http.ResponseWriter, r *http.Re
 		api.exitWithJSONError(w, http.StatusBadRequest, "You are not a member of this tier")
 		return
 	}
-	// The primary/home group cannot be self-removed if it is the user's only tier.
+	// The primary/home group cannot be self-removed if it is the user's only
+	// tier, unless it is a paid tier and a fallback tier exists: dropping the
+	// last paid tier cancels the subscription and returns the user to the
+	// fallback tier, so they are never left without a group.
 	if user.UserGroupId == request.GroupId && len(user.GroupIds()) <= 1 {
-		api.exitWithJSONError(w, http.StatusBadRequest, "You cannot leave your only tier")
-		return
+		if !group.BillingEnabled || len(fallbackGroupIds(api.Controller.UserGroups.GetAll())) == 0 {
+			api.exitWithJSONError(w, http.StatusBadRequest, "You cannot leave your only tier")
+			return
+		}
 	}
 
 	// Free tier: membership-only removal, no Stripe.
