@@ -5155,6 +5155,10 @@ func (api *Api) SubscriptionGroupAddHandler(w http.ResponseWriter, r *http.Reque
 	var request struct {
 		GroupId uint64 `json:"groupId"`
 		PriceId string `json:"priceId"`
+		// Preview returns what adding the tier would cost without adding it.
+		Preview bool `json:"preview"`
+		// ProrationDate echoes the reviewed preview so the charge matches it.
+		ProrationDate int64 `json:"prorationDate"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
 		api.exitWithJSONError(w, http.StatusBadRequest, "Invalid JSON")
@@ -5179,6 +5183,12 @@ func (api *Api) SubscriptionGroupAddHandler(w http.ResponseWriter, r *http.Reque
 		}
 		if group.MaxUsers > 0 && api.Controller.UserGroups.GetUserCount(group.Id, api.Controller.Users) >= group.MaxUsers {
 			api.exitWithJSONError(w, http.StatusForbidden, "This tier is full")
+			return
+		}
+		if request.Preview {
+			// Nothing to bill: a free tier is added as soon as it's confirmed.
+			w.Header().Set("Content-Type", "application/json")
+			json.NewEncoder(w).Encode(map[string]interface{}{"free": true})
 			return
 		}
 		user.AddGroup(request.GroupId)
@@ -5253,6 +5263,18 @@ func (api *Api) SubscriptionGroupAddHandler(w http.ResponseWriter, r *http.Reque
 					api.exitWithJSONError(w, http.StatusBadRequest, err.Error())
 					return
 				}
+				if request.Preview {
+					preview, err := api.previewPlanChange(sub, ch.Items)
+					if err != nil {
+						msg, status := planChangeError("Could not preview the change", err)
+						api.exitWithJSONError(w, status, msg)
+						return
+					}
+					w.Header().Set("Content-Type", "application/json")
+					json.NewEncoder(w).Encode(map[string]interface{}{"preview": preview})
+					return
+				}
+				ch.ProrationDate = request.ProrationDate
 				if _, err := api.applyBundleChange(user, sub, ch); err != nil {
 					msg, status := planChangeError("Failed to update subscription", err)
 					api.exitWithJSONError(w, status, msg)
@@ -5263,14 +5285,31 @@ func (api *Api) SubscriptionGroupAddHandler(w http.ResponseWriter, r *http.Reque
 				json.NewEncoder(w).Encode(map[string]interface{}{"added": true, "groupIds": user.GroupIds()})
 				return
 			}
+			if request.Preview {
+				preview, err := api.previewPlanChange(sub, []*stripe.SubscriptionItemsParams{
+					{Price: stripe.String(request.PriceId), Quantity: stripe.Int64(1)},
+				})
+				if err != nil {
+					msg, status := planChangeError("Could not preview the change", err)
+					api.exitWithJSONError(w, status, msg)
+					return
+				}
+				w.Header().Set("Content-Type", "application/json")
+				json.NewEncoder(w).Encode(map[string]interface{}{"preview": preview})
+				return
+			}
 			proration, payment := changeBilling(sub)
-			if _, err := subscriptionitem.New(&stripe.SubscriptionItemParams{
+			itemParams := &stripe.SubscriptionItemParams{
 				Subscription:      stripe.String(sub.ID),
 				Price:             stripe.String(request.PriceId),
 				Quantity:          stripe.Int64(1),
 				ProrationBehavior: stripe.String(proration),
 				PaymentBehavior:   payment,
-			}); err != nil {
+			}
+			if pd := reviewedProrationDate(request.ProrationDate, sub); pd > 0 {
+				itemParams.ProrationDate = stripe.Int64(pd)
+			}
+			if _, err := subscriptionitem.New(itemParams); err != nil {
 				msg, status := planChangeError("Failed to add tier", err)
 				api.exitWithJSONError(w, status, msg)
 				return

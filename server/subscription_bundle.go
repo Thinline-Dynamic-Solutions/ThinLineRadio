@@ -435,6 +435,9 @@ func (env bundleEnv) capError(b *SubscriptionBundle) error {
 type bundleChange struct {
 	Items     []*stripe.SubscriptionItemsParams
 	Remaining int // line items left on the subscription afterwards
+	// ProrationDate, when set, bills the change as of the moment the listener
+	// reviewed it, so the confirmed amount is the amount charged.
+	ProrationDate int64
 }
 
 // planBundleChange turns a desired selection for one bundle into a single
@@ -736,6 +739,9 @@ func (api *Api) applyBundleChange(user *User, sub *stripe.Subscription, ch *bund
 	}
 	params := &stripe.SubscriptionParams{Items: ch.Items}
 	applyChangeBilling(sub, params)
+	if pd := reviewedProrationDate(ch.ProrationDate, sub); pd > 0 {
+		params.ProrationDate = stripe.Int64(pd)
+	}
 	resumeIfCanceling(sub, params)
 	if _, err := subscription.Update(sub.ID, params); err != nil {
 		return false, err
@@ -791,6 +797,12 @@ func (api *Api) SubscriptionBundleSetHandler(w http.ResponseWriter, r *http.Requ
 		GroupIds []uint64 `json:"groupIds"`
 		Ceiling  bool     `json:"ceiling"`
 		Interval string   `json:"interval"`
+		// Preview returns what the change would cost without applying it.
+		Preview bool `json:"preview"`
+		// ReplaceGroupIds are regular paid tiers to drop in the same update.
+		ReplaceGroupIds []uint64 `json:"replaceGroupIds"`
+		// ProrationDate echoes the reviewed preview so the charge matches it.
+		ProrationDate int64 `json:"prorationDate"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
 		api.exitWithJSONError(w, http.StatusBadRequest, "Invalid JSON")
@@ -844,6 +856,34 @@ func (api *Api) SubscriptionBundleSetHandler(w http.ResponseWriter, r *http.Requ
 			api.exitWithJSONError(w, http.StatusBadRequest, err.Error())
 			return
 		}
+		if len(request.ReplaceGroupIds) > 0 {
+			if err := api.addReplacements(env, sub, ch, request.ReplaceGroupIds); err != nil {
+				api.exitWithJSONError(w, http.StatusBadRequest, err.Error())
+				return
+			}
+			if ch.Remaining <= 0 {
+				api.exitWithJSONError(w, http.StatusBadRequest, "Choose at least one tier to keep")
+				return
+			}
+		}
+		if request.Preview {
+			if ch.Remaining <= 0 {
+				// Ending the subscription goes through the cancel warning, not a preview.
+				w.Header().Set("Content-Type", "application/json")
+				json.NewEncoder(w).Encode(map[string]interface{}{"cancels": true})
+				return
+			}
+			preview, err := api.previewPlanChange(sub, ch.Items)
+			if err != nil {
+				msg, status := planChangeError("Could not preview the change", err)
+				api.exitWithJSONError(w, status, msg)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			json.NewEncoder(w).Encode(map[string]interface{}{"preview": preview})
+			return
+		}
+		ch.ProrationDate = request.ProrationDate
 		canceled, err := api.applyBundleChange(user, sub, ch)
 		if err != nil {
 			msg, status := planChangeError("Failed to update subscription", err)

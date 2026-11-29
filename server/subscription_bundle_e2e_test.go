@@ -27,6 +27,7 @@ type fakeStripe struct {
 	lastCheckout   url.Values
 	lastUpdate     url.Values
 	declineCharges bool // reject immediately-billed changes like a declined card
+	lastPreview    url.Values
 	nextItem       int
 }
 
@@ -151,6 +152,15 @@ func (f *fakeStripe) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			f.updates++
 			writeJSON(w, 200, f.subJSON(s))
 		}
+	case parts[0] == "invoices" && len(parts) == 2 && parts[1] == "upcoming" && r.Method == http.MethodGet:
+		// A prorated upgrade line, an item already pending, and the next
+		// renewal line, with tax on the first.
+		f.lastPreview = r.Form
+		writeJSON(w, 200, map[string]any{"object": "invoice", "currency": "usd", "lines": map[string]any{"object": "list", "has_more": false, "data": []any{
+			map[string]any{"object": "line_item", "type": "subscription", "amount": 1000, "proration": true, "description": "Remaining time", "tax_amounts": []any{map[string]any{"amount": 60, "inclusive": false}}},
+			map[string]any{"object": "line_item", "type": "invoiceitem", "amount": 300, "proration": false, "description": "Pending item"},
+			map[string]any{"object": "line_item", "type": "subscription", "amount": 2000, "proration": false, "description": "Next period"},
+		}}})
 	case parts[0] == "checkout" && len(parts) == 2 && parts[1] == "sessions" && r.Method == http.MethodPost:
 		f.lastCheckout = r.Form
 		writeJSON(w, 200, map[string]any{"id": "cs_test_1", "object": "checkout.session", "url": "https://checkout.test/cs_test_1"})
@@ -757,5 +767,42 @@ func TestFailedPlanChangeInvoiceKeepsStanding(t *testing.T) {
 	e.api.handleInvoicePaymentFailed(raw)
 	if e.user.SubscriptionStatus != "active" || e.user.PinExpiresAt != 4102444800 {
 		t.Fatalf("a failed upgrade charge must not touch standing, got status=%q pinExpiresAt=%d", e.user.SubscriptionStatus, e.user.PinExpiresAt)
+	}
+}
+
+func TestBundleE2EPreviewChangesNothing(t *testing.T) {
+	e := setupBundleE2E(t)
+	before, updates := e.fake.priceSummary("sub_1"), e.fake.updates
+	code, res := e.post(t, e.api.SubscriptionBundleSetHandler, "/api/subscription/bundle", map[string]any{"bundleId": "counties", "ceiling": true, "preview": true})
+	if code != 200 {
+		t.Fatalf("preview: %d %v", code, res)
+	}
+	p, _ := res["preview"].(map[string]any)
+	if p == nil || p["dueNow"] != float64(1360) || p["renewal"] != float64(2000) {
+		t.Fatalf("preview should split now (prorated + pending + tax) from renewal, got %v", res)
+	}
+	if e.fake.updates != updates || fmt.Sprint(e.fake.priceSummary("sub_1")) != fmt.Sprint(before) {
+		t.Fatal("a preview must not change the subscription")
+	}
+}
+
+func TestBundleE2EReplaceRegularTierInSameUpdate(t *testing.T) {
+	e := setupBundleE2E(t)
+	code, res := e.post(t, e.api.SubscriptionBundleSetHandler, "/api/subscription/bundle", map[string]any{"bundleId": "counties", "ceiling": true, "replaceGroupIds": []int{200}})
+	if code != 200 {
+		t.Fatalf("switch with replace: %d %v", code, res)
+	}
+	expectPrices(t, e.fake.priceSummary("sub_1"), map[string]int64{"price_all_m": 1})
+	expectMembers(t, e.user, 100)
+	if e.fake.updates != 1 {
+		t.Fatalf("switching and replacing should be one update, got %d", e.fake.updates)
+	}
+}
+
+func TestBundleE2EReplaceRefusesBundleTiers(t *testing.T) {
+	e := setupBundleE2E(t)
+	code, _ := e.post(t, e.api.SubscriptionBundleSetHandler, "/api/subscription/bundle", map[string]any{"bundleId": "counties", "groupIds": []int{1, 2, 3}, "replaceGroupIds": []int{1}})
+	if code != http.StatusBadRequest {
+		t.Fatalf("a bundle member is changed through the bundle, not replaced; got %d", code)
 	}
 }
