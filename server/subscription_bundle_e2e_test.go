@@ -20,15 +20,16 @@ import (
 // and bundle handlers use. It enforces Stripe's rules that a subscription
 // can't hold the same price twice and that every item shares one interval.
 type fakeStripe struct {
-	mu             sync.Mutex
-	prices         map[string]map[string]any
-	subs           map[string]*fakeSub
-	updates        int
-	lastCheckout   url.Values
-	lastUpdate     url.Values
-	declineCharges bool // reject immediately-billed changes like a declined card
-	lastPreview    url.Values
-	nextItem       int
+	mu               sync.Mutex
+	prices           map[string]map[string]any
+	subs             map[string]*fakeSub
+	updates          int
+	lastCheckout     url.Values
+	lastUpdate       url.Values
+	declineCharges   bool // reject immediately-billed changes like a declined card
+	lastPreview      url.Values
+	upcomingOverride map[string]any
+	nextItem         int
 }
 
 type fakeSub struct {
@@ -160,6 +161,10 @@ func (f *fakeStripe) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// A prorated upgrade line, an item already pending, and the next
 		// renewal line, with tax on the first.
 		f.lastPreview = r.Form
+		if f.upcomingOverride != nil {
+			writeJSON(w, 200, f.upcomingOverride)
+			return
+		}
 		writeJSON(w, 200, map[string]any{"object": "invoice", "currency": "usd", "lines": map[string]any{"object": "list", "has_more": false, "data": []any{
 			map[string]any{"object": "line_item", "type": "subscription", "amount": 1000, "proration": true, "description": "Remaining time", "tax_amounts": []any{map[string]any{"amount": 60, "inclusive": false}}},
 			map[string]any{"object": "line_item", "type": "invoiceitem", "amount": 300, "proration": true, "invoice_item": "ii_pending", "description": "Pending from an earlier change"},
@@ -808,5 +813,21 @@ func TestBundleE2EReplaceRefusesBundleTiers(t *testing.T) {
 	code, _ := e.post(t, e.api.SubscriptionBundleSetHandler, "/api/subscription/bundle", map[string]any{"bundleId": "counties", "groupIds": []int{1, 2, 3}, "replaceGroupIds": []int{1}})
 	if code != http.StatusBadRequest {
 		t.Fatalf("a bundle member is changed through the bundle, not replaced; got %d", code)
+	}
+}
+
+func TestPreviewUsesInvoiceTaxWhenLinesDontItemizeIt(t *testing.T) {
+	e := setupBundleE2E(t)
+	e.fake.upcomingOverride = map[string]any{"object": "invoice", "currency": "usd", "tax": 90, "lines": map[string]any{"object": "list", "has_more": false, "data": []any{
+		map[string]any{"object": "line_item", "type": "subscription", "amount": 1499, "proration": false, "description": "Next period"},
+		map[string]any{"object": "line_item", "type": "subscription", "amount": 500, "proration": false, "description": "Discounted", "discount_amounts": []any{map[string]any{"amount": 500}}},
+	}}}
+	code, res := e.post(t, e.api.SubscriptionBundleSetHandler, "/api/subscription/bundle", map[string]any{"bundleId": "counties", "ceiling": true, "preview": true})
+	if code != 200 {
+		t.Fatalf("preview: %d %v", code, res)
+	}
+	p, _ := res["preview"].(map[string]any)
+	if p == nil || p["renewal"] != float64(1589) || p["dueNow"] != float64(0) {
+		t.Fatalf("renewal should be net of discounts plus the invoice's tax, got %v", res)
 	}
 }

@@ -79,15 +79,26 @@ func (api *Api) previewPlanChange(sub *stripe.Subscription, items []*stripe.Subs
 		RenewalDate:   sub.CurrentPeriodEnd,
 		ProrationDate: now,
 	}
+	// Line amounts are before discounts and exclusive tax. Stripe Tax doesn't
+	// always itemize tax per line in a preview, so tax the invoice reports
+	// beyond what the lines carry is spread over now and renewal by amount.
+	var nowBase, renewBase, lineTax int64
 	if inv.Lines != nil {
 		for _, l := range inv.Lines.Data {
 			if l == nil {
 				continue
 			}
 			amount := l.Amount
+			for _, d := range l.DiscountAmounts {
+				if d != nil {
+					amount -= d.Amount
+				}
+			}
+			base := amount
 			for _, t := range l.TaxAmounts {
 				if t != nil && !t.Inclusive {
 					amount += t.Amount
+					lineTax += t.Amount
 				}
 			}
 			// The preview runs with create_prorations, so this change's prorated
@@ -96,11 +107,26 @@ func (api *Api) previewPlanChange(sub *stripe.Subscription, items []*stripe.Subs
 			alreadyPending := l.InvoiceItem != nil && pending[l.InvoiceItem.ID]
 			if l.Proration && !alreadyPending {
 				p.DueNow += amount
+				nowBase += base
 				p.Lines = append(p.Lines, planChangePreviewLine{Description: l.Description, Amount: amount, Now: true})
 			} else {
 				p.Renewal += amount
+				renewBase += base
 				p.Lines = append(p.Lines, planChangePreviewLine{Description: l.Description, Amount: amount})
 			}
+		}
+	}
+	if extra := inv.Tax - lineTax; extra > 0 {
+		pos := func(n int64) int64 {
+			if n < 0 {
+				return 0
+			}
+			return n
+		}
+		if total := pos(nowBase) + pos(renewBase); total > 0 {
+			nowShare := extra * pos(nowBase) / total
+			p.DueNow += nowShare
+			p.Renewal += extra - nowShare
 		}
 	}
 	if p.Trialing {
