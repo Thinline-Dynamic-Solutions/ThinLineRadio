@@ -152,13 +152,17 @@ func (f *fakeStripe) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			f.updates++
 			writeJSON(w, 200, f.subJSON(s))
 		}
+	case parts[0] == "invoiceitems" && len(parts) == 1 && r.Method == http.MethodGet:
+		writeJSON(w, 200, map[string]any{"object": "list", "has_more": false, "data": []any{
+			map[string]any{"id": "ii_pending", "object": "invoiceitem", "amount": 300, "proration": true},
+		}})
 	case parts[0] == "invoices" && len(parts) == 2 && parts[1] == "upcoming" && r.Method == http.MethodGet:
 		// A prorated upgrade line, an item already pending, and the next
 		// renewal line, with tax on the first.
 		f.lastPreview = r.Form
 		writeJSON(w, 200, map[string]any{"object": "invoice", "currency": "usd", "lines": map[string]any{"object": "list", "has_more": false, "data": []any{
 			map[string]any{"object": "line_item", "type": "subscription", "amount": 1000, "proration": true, "description": "Remaining time", "tax_amounts": []any{map[string]any{"amount": 60, "inclusive": false}}},
-			map[string]any{"object": "line_item", "type": "invoiceitem", "amount": 300, "proration": false, "description": "Pending item"},
+			map[string]any{"object": "line_item", "type": "invoiceitem", "amount": 300, "proration": true, "invoice_item": "ii_pending", "description": "Pending from an earlier change"},
 			map[string]any{"object": "line_item", "type": "subscription", "amount": 2000, "proration": false, "description": "Next period"},
 		}}})
 	case parts[0] == "checkout" && len(parts) == 2 && parts[1] == "sessions" && r.Method == http.MethodPost:
@@ -778,8 +782,8 @@ func TestBundleE2EPreviewChangesNothing(t *testing.T) {
 		t.Fatalf("preview: %d %v", code, res)
 	}
 	p, _ := res["preview"].(map[string]any)
-	if p == nil || p["dueNow"] != float64(1360) || p["renewal"] != float64(2000) {
-		t.Fatalf("preview should split now (prorated + pending + tax) from renewal, got %v", res)
+	if p == nil || p["dueNow"] != float64(1060) || p["renewal"] != float64(2300) {
+		t.Fatalf("preview should bill this change's prorations (+tax) now and leave earlier pending items for renewal, got %v", res)
 	}
 	if e.fake.updates != updates || fmt.Sprint(e.fake.priceSummary("sub_1")) != fmt.Sprint(before) {
 		t.Fatal("a preview must not change the subscription")

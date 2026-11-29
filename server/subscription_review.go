@@ -11,6 +11,7 @@ import (
 
 	"github.com/stripe/stripe-go/v76"
 	"github.com/stripe/stripe-go/v76/invoice"
+	"github.com/stripe/stripe-go/v76/invoiceitem"
 )
 
 // planChangePreview is what the review dialog shows for a change to a live
@@ -18,10 +19,11 @@ import (
 // tax included where Stripe could calculate it.
 type planChangePreview struct {
 	// DueNow is charged when the change is confirmed: prorated additions minus
-	// prorated credits, plus anything already pending on the account. Negative
-	// means the change leaves a credit on the account for the next invoice.
+	// prorated credits. Negative means the change leaves a credit on the
+	// account for the next invoice.
 	DueNow int64 `json:"dueNow"`
-	// Renewal is the next regular invoice for the changed plan.
+	// Renewal is the next regular invoice for the changed plan, including any
+	// items that were already pending before this change.
 	Renewal     int64  `json:"renewal"`
 	RenewalDate int64  `json:"renewalDate"`
 	Currency    string `json:"currency"`
@@ -57,6 +59,20 @@ func (api *Api) previewPlanChange(sub *stripe.Subscription, items []*stripe.Subs
 	if err != nil {
 		return nil, err
 	}
+	// Items already pending (from earlier changes billed with
+	// create_prorations) stay pending: the immediate invoice for this change
+	// carries only this change's prorations, so they belong to the renewal.
+	pending := map[string]bool{}
+	iter := invoiceitem.List(&stripe.InvoiceItemListParams{
+		Customer: stripe.String(sub.Customer.ID),
+		Pending:  stripe.Bool(true),
+	})
+	for iter.Next() {
+		pending[iter.InvoiceItem().ID] = true
+	}
+	if err := iter.Err(); err != nil {
+		return nil, err
+	}
 	p := &planChangePreview{
 		Currency:      string(inv.Currency),
 		Trialing:      sub.Status == stripe.SubscriptionStatusTrialing,
@@ -74,10 +90,11 @@ func (api *Api) previewPlanChange(sub *stripe.Subscription, items []*stripe.Subs
 					amount += t.Amount
 				}
 			}
-			// The preview runs with create_prorations, so the prorated lines
-			// (and items already pending) are what always_invoice bills now;
-			// the rest is the next regular invoice.
-			if l.Proration || l.Type == stripe.InvoiceLineItemTypeInvoiceItem {
+			// The preview runs with create_prorations, so this change's prorated
+			// lines are what always_invoice bills now; the rest, including items
+			// that were already pending, is the next regular invoice.
+			alreadyPending := l.InvoiceItem != nil && pending[l.InvoiceItem.ID]
+			if l.Proration && !alreadyPending {
 				p.DueNow += amount
 				p.Lines = append(p.Lines, planChangePreviewLine{Description: l.Description, Amount: amount, Now: true})
 			} else {
