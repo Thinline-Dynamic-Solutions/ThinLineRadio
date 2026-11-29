@@ -122,6 +122,9 @@
     [error]="review.error"
     [replaceable]="reviewReplaceable"
     [replacing]="review.replacing"
+    [restartPreview]="review.restartPreview"
+    [restart]="review.restart"
+    (restartChange)="setRestart($event)"
     (replacingChange)="setReplacing($event)"
     (confirmed)="confirmReview()"
     (dismissed)="dismissReview()">

@@ -121,6 +121,8 @@ export class RdioScannerBundlePickerComponent implements OnChanges {
         rows: PlanChangeRow[];
         replacing: number[];
         preview: PlanChangePreview | null;
+        restartPreview: PlanChangePreview | null;
+        restart: boolean;
         loading: boolean;
         error: string;
     } | null = null;
@@ -317,6 +319,8 @@ export class RdioScannerBundlePickerComponent implements OnChanges {
             // replacing it; the listener can untick to keep both.
             replacing: adds ? this.replaceable.map((p) => p.groupId) : [],
             preview: null,
+            restartPreview: null,
+            restart: false,
             loading: true,
             error: '',
         };
@@ -336,9 +340,17 @@ export class RdioScannerBundlePickerComponent implements OnChanges {
         this.review.replacing = ids;
         this.review.loading = true;
         this.review.preview = null;
+        this.review.restartPreview = null;
         this.review.error = '';
         this.cdr.markForCheck();
         this.loadPreview();
+    }
+
+    setRestart(restart: boolean): void {
+        if (this.review) {
+            this.review.restart = restart;
+            this.cdr.markForCheck();
+        }
     }
 
     dismissReview(): void {
@@ -353,7 +365,8 @@ export class RdioScannerBundlePickerComponent implements OnChanges {
         if (!r?.preview) {
             return;
         }
-        this.submit(r.change, r.replacing, r.preview.prorationDate);
+        const restart = r.restart && !!r.restartPreview;
+        this.submit(r.change, r.replacing, restart ? 0 : r.preview.prorationDate, restart);
     }
 
     private loadPreview(): void {
@@ -378,6 +391,10 @@ export class RdioScannerBundlePickerComponent implements OnChanges {
                 r.loading = false;
                 if (res?.preview) {
                     r.preview = res.preview;
+                    r.restartPreview = res.restartPreview || null;
+                    if (!r.restartPreview) {
+                        r.restart = false;
+                    }
                 } else if (res?.cancels) {
                     // Nothing paid would be left: this is a cancellation, which
                     // goes through the cancel warning rather than a price review.
@@ -439,7 +456,7 @@ export class RdioScannerBundlePickerComponent implements OnChanges {
         return rows;
     }
 
-    private submit(change: { groupIds: number[]; ceiling: boolean }, replaceGroupIds: number[] = [], prorationDate = 0): void {
+    private submit(change: { groupIds: number[]; ceiling: boolean }, replaceGroupIds: number[] = [], prorationDate = 0, restartCycle = false): void {
         if (!this.pin) {
             this.snackBar.open('Please log in to manage your subscription', 'Close', { duration: 3000 });
             return;
@@ -454,13 +471,14 @@ export class RdioScannerBundlePickerComponent implements OnChanges {
             interval: this.interval,
             replaceGroupIds,
             prorationDate,
+            restartCycle,
         }, { headers }).subscribe({
             next: (res) => {
                 this.saving = false;
                 this.review = null;
                 if (res?.updated) {
                     this.snackBar.open(res.canceled ? 'Subscription canceled' : 'Plan updated', 'Close', { duration: 3000 });
-                    this.changed.emit({ planChanged: !!res.canceled || change.ceiling !== this.bundle.hasCeiling || replaceGroupIds.length > 0 });
+                    this.changed.emit({ planChanged: !!res.canceled || change.ceiling !== this.bundle.hasCeiling || replaceGroupIds.length > 0 || restartCycle });
                 } else if (res?.needsCheckout && res.items?.length) {
                     this.checkout.emit(res.items);
                 }

@@ -1031,6 +1031,9 @@
     [loading]="tierReview.loading"
     [busy]="addingTier"
     [error]="tierReview.error"
+    [restartPreview]="tierReview.restartPreview"
+    [restart]="tierReview.restart"
+    (restartChange)="tierReview.restart = $event"
     (confirmed)="confirmTierReview()"
     (dismissed)="dismissTierReview()">
   </rdio-scanner-plan-review>

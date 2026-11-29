@@ -159,3 +159,35 @@
     cursor: default;
   }
 }
+
+.review__option {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-bottom: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--pr-line);
+  border-radius: 10px;
+  cursor: pointer;
+
+  input {
+    margin-top: 3px;
+  }
+
+  strong {
+    display: block;
+    font-size: 14px;
+  }
+
+  &.selected {
+    border-color: var(--pr-accent);
+  }
+}
+
+.review__option-detail {
+  display: block;
+  margin-top: 2px;
+  color: var(--pr-soft);
+  font-size: 12px;
+  line-height: 1.45;
+}

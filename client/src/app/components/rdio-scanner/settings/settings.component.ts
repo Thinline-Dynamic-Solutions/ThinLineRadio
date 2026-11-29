@@ -1298,6 +1298,8 @@ export class RdioScannerSettingsComponent implements OnDestroy, OnInit {
         priceId: string;
         rows: PlanChangeRow[];
         preview: PlanChangePreview | null;
+        restartPreview: PlanChangePreview | null;
+        restart: boolean;
         loading: boolean;
         error: string;
     } | null = null;
@@ -1318,6 +1320,8 @@ export class RdioScannerSettingsComponent implements OnDestroy, OnInit {
             priceId: priceId || '',
             rows: [{ label: 'Adding', names: [tier?.name || 'this tier'] }],
             preview: null as PlanChangePreview | null,
+            restartPreview: null as PlanChangePreview | null,
+            restart: false,
             loading: true,
             error: '',
         };
@@ -1333,6 +1337,7 @@ export class RdioScannerSettingsComponent implements OnDestroy, OnInit {
                 if (res?.preview) {
                     review.loading = false;
                     review.preview = res.preview;
+                    review.restartPreview = res.restartPreview || null;
                 } else {
                     // Free tier, or no live subscription after all: nothing to review.
                     this.tierReview = null;
@@ -1354,7 +1359,8 @@ export class RdioScannerSettingsComponent implements OnDestroy, OnInit {
         if (!r?.preview) {
             return;
         }
-        this.doAddTier(r.groupId, r.priceId, r.preview.prorationDate);
+        const restart = r.restart && !!r.restartPreview;
+        this.doAddTier(r.groupId, r.priceId, restart ? 0 : r.preview.prorationDate, restart);
     }
 
     dismissTierReview(): void {
@@ -1363,14 +1369,14 @@ export class RdioScannerSettingsComponent implements OnDestroy, OnInit {
         }
     }
 
-    private doAddTier(groupId: number, priceId?: string, prorationDate = 0): void {
+    private doAddTier(groupId: number, priceId?: string, prorationDate = 0, restartCycle = false): void {
         const pin = this.getPin();
         if (!pin) {
             return;
         }
         this.addingTier = true;
         const headers = this.getAuthHeaders();
-        this.http.post<any>('/api/subscription/groups/add', { groupId, priceId: priceId || '', prorationDate }, {
+        this.http.post<any>('/api/subscription/groups/add', { groupId, priceId: priceId || '', prorationDate, restartCycle }, {
             headers,
             params: { pin: encodeURIComponent(pin) },
         }).subscribe({

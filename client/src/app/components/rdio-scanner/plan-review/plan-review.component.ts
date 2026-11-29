@@ -16,6 +16,8 @@ export interface PlanChangePreview {
     currency: string;
     trialing: boolean;
     prorationDate: number;
+    /** Set on the "start my new plan today" preview. */
+    restartsCycle?: boolean;
     lines?: { description: string; amount: number; now: boolean }[];
 }
 
@@ -52,11 +54,30 @@ export class RdioScannerPlanReviewComponent {
     @Input() replaceable: ReplaceablePlan[] = [];
     @Input() replacing: number[] = [];
     @Output() replacingChange = new EventEmitter<number[]>();
+    /** Preview for restarting the billing cycle today; offered as a second choice when present. */
+    @Input() restartPreview: PlanChangePreview | null = null;
+    @Input() restart = false;
+    @Output() restartChange = new EventEmitter<boolean>();
     @Output() confirmed = new EventEmitter<void>();
     @Output() dismissed = new EventEmitter<void>();
 
     /** Stripe doesn't charge cards less than this (USD cents); smaller amounts roll onto the next invoice. */
     readonly minimumCharge = 50;
+
+    /** The preview for the option the listener picked. */
+    get active(): PlanChangePreview | null {
+        return this.restart && this.restartPreview ? this.restartPreview : this.preview;
+    }
+
+    dateOf(p: PlanChangePreview | null): Date | null {
+        return p?.renewalDate ? new Date(p.renewalDate * 1000) : null;
+    }
+
+    pick(restart: boolean): void {
+        if (restart !== this.restart) {
+            this.restartChange.emit(restart);
+        }
+    }
 
     isReplacing(groupId: number): boolean {
         return this.replacing.includes(groupId);
@@ -87,6 +108,6 @@ export class RdioScannerPlanReviewComponent {
     }
 
     renewalDate(): Date | null {
-        return this.preview?.renewalDate ? new Date(this.preview.renewalDate * 1000) : null;
+        return this.dateOf(this.active);
     }
 }

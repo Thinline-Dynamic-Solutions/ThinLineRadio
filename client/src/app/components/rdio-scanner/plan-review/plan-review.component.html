@@ -35,6 +35,41 @@
       <mat-spinner diameter="22"></mat-spinner>
     } @else if (error) {
       <p class="review__error">{{ error }}</p>
+    } @else if (preview && restartPreview) {
+      <div class="review__section-title">When should it start?</div>
+      <label class="review__option" [class.selected]="!restart">
+        <input type="radio" name="plan-review-start" [checked]="!restart" [disabled]="busy" (change)="pick(false)">
+        <span>
+          <strong>Keep my renewal date</strong>
+          <span class="review__option-detail">
+            @if (preview.dueNow >= minimumCharge) {
+              {{ money(preview.dueNow) }} now for the rest of this period,
+            } @else if (preview.dueNow < 0) {
+              {{ money(abs(preview.dueNow)) }} credited now,
+            } @else {
+              Nothing charged now,
+            }
+            then {{ money(preview.renewal) }} on {{ dateOf(preview) | date:'longDate' }}
+          </span>
+        </span>
+      </label>
+      <label class="review__option" [class.selected]="restart">
+        <input type="radio" name="plan-review-start" [checked]="restart" [disabled]="busy" (change)="pick(true)">
+        <span>
+          <strong>Start my new plan today</strong>
+          <span class="review__option-detail">
+            @if (restartPreview.dueNow >= minimumCharge) {
+              {{ money(restartPreview.dueNow) }} now,
+            } @else if (restartPreview.dueNow < 0) {
+              {{ money(abs(restartPreview.dueNow)) }} credited now,
+            } @else {
+              Nothing charged now,
+            }
+            then renews {{ dateOf(restartPreview) | date:'longDate' }} at {{ money(restartPreview.renewal) }}.
+            Unused time on your current plan is credited.
+          </span>
+        </span>
+      </label>
     } @else if (preview) {
       <div class="review__amount">
         @if (preview.trialing) {
@@ -71,8 +106,8 @@
     <button type="button" class="review__btn review__btn--primary" cdkFocusInitial [disabled]="busy || loading || !!error || !preview" (click)="confirmed.emit()">
       @if (busy) {
         <mat-spinner diameter="16"></mat-spinner>
-      } @else if (preview && !preview.trialing && preview.dueNow >= minimumCharge) {
-        Confirm and pay {{ money(preview.dueNow) }}
+      } @else if (active && !active.trialing && active.dueNow >= minimumCharge) {
+        Confirm and pay {{ money(active.dueNow) }}
       } @else {
         Confirm change
       }
