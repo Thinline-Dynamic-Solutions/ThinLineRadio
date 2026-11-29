@@ -724,7 +724,7 @@ func (api *Api) cancelSubscriptionAndDropPaid(user *User, sub *stripe.Subscripti
 // left nothing on the subscription.
 func (api *Api) applyBundleChange(user *User, sub *stripe.Subscription, ch *bundleChange) (canceled bool, err error) {
 	if ch.Remaining <= 0 {
-		if err := api.cancelSubscriptionAndDropPaid(user, sub); err != nil {
+		if _, err := api.endSubscriptionForLastTier(user, sub); err != nil {
 			return false, fmt.Errorf("Failed to cancel subscription: %v", err)
 		}
 		if err := api.persistTierMembership(user); err != nil {
@@ -732,10 +732,12 @@ func (api *Api) applyBundleChange(user *User, sub *stripe.Subscription, ch *bund
 		}
 		return true, nil
 	}
-	if _, err := subscription.Update(sub.ID, &stripe.SubscriptionParams{
+	params := &stripe.SubscriptionParams{
 		Items:             ch.Items,
 		ProrationBehavior: stripe.String("create_prorations"),
-	}); err != nil {
+	}
+	resumeIfCanceling(sub, params)
+	if _, err := subscription.Update(sub.ID, params); err != nil {
 		return false, fmt.Errorf("Failed to update subscription: %v", err)
 	}
 	updated, err := subscription.Get(sub.ID, nil)

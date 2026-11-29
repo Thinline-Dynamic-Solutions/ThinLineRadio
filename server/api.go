@@ -4834,11 +4834,16 @@ func (api *Api) AccountGetHandler(w http.ResponseWriter, r *http.Request) {
 	// currentPriceId) and the full set of billed price IDs (for per-group state).
 	subPriceIds := map[string]bool{}
 	var accountSubLines []subLine
+	var subPeriodEnd int64
+	var subTrialing, subCancelAtPeriodEnd bool
 	if user.StripeSubscriptionId != "" && api.Controller.Options.StripeSecretKey != "" {
 		stripe.Key = api.Controller.Options.StripeSecretKey
 		sub, err := subscription.Get(user.StripeSubscriptionId, nil)
 		if err == nil && sub.Items != nil {
 			accountSubLines = subLinesFrom(sub)
+			subPeriodEnd = subscriptionPeriodEnd(sub)
+			subTrialing = sub.Status == stripe.SubscriptionStatusTrialing
+			subCancelAtPeriodEnd = sub.CancelAtPeriodEnd
 			for i, item := range sub.Items.Data {
 				if item == nil || item.Price == nil {
 					continue
@@ -4974,6 +4979,35 @@ func (api *Api) AccountGetHandler(w http.ResponseWriter, r *http.Request) {
 		freePlanName = free.Name
 	}
 
+	// Shown in the "cancel everything" warning: where the user lands and which
+	// regular (non-bundle) paid plans they could switch to instead.
+	fallbackTierName := ""
+	for _, gid := range fallbackGroupIds(api.Controller.UserGroups.GetAll()) {
+		if g := api.Controller.UserGroups.Get(gid); g != nil {
+			fallbackTierName = g.Name
+			break
+		}
+	}
+	conventionalPlans := []map[string]interface{}{}
+	for _, g := range api.Controller.UserGroups.GetPublicRegistrationGroups() {
+		if g == nil || !g.BillingEnabled || !g.IsSelfBillable() || user.IsMemberOf(g.Id) {
+			continue
+		}
+		if b, _ := bundleEnv.bundleForGroup(g.Id); b != nil {
+			continue
+		}
+		opts := g.GetVisiblePricingOptions()
+		if len(opts) == 0 {
+			continue
+		}
+		conventionalPlans = append(conventionalPlans, map[string]interface{}{
+			"groupId":     g.Id,
+			"name":        g.Name,
+			"description": g.Description,
+			"price":       opts[0].Amount,
+		})
+	}
+
 	// Return user account info (excluding sensitive data)
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]interface{}{
@@ -5006,6 +5040,11 @@ func (api *Api) AccountGetHandler(w http.ResponseWriter, r *http.Request) {
 		"availableTiers":            availableTiers,
 		"unpaidCheckoutItems":       unpaidCheckoutItems,
 		"bundles":                   api.bundleAccountInfo(user, accountSubLines),
+		"subscriptionPeriodEnd":     subPeriodEnd,
+		"subscriptionTrialing":      subTrialing,
+		"cancelAtPeriodEnd":         subCancelAtPeriodEnd,
+		"fallbackTierName":          fallbackTierName,
+		"conventionalPlans":         conventionalPlans,
 	})
 }
 
@@ -5207,6 +5246,12 @@ func (api *Api) SubscriptionGroupAddHandler(w http.ResponseWriter, r *http.Reque
 				api.exitWithJSONError(w, http.StatusInternalServerError, fmt.Sprintf("Failed to add tier: %v", err))
 				return
 			}
+			// Adding a tier while a cancellation is scheduled keeps the subscription.
+			if sub.CancelAtPeriodEnd {
+				if _, err := subscription.Update(sub.ID, &stripe.SubscriptionParams{CancelAtPeriodEnd: stripe.Bool(false)}); err != nil {
+					log.Printf("Failed to clear scheduled cancellation on %s: %v", sub.ID, err)
+				}
+			}
 			// Re-read the subscription so membership is reconciled from the
 			// post-change line items. Never reconcile from the pre-change object:
 			// that would drop the tier we just added and leave Stripe billing a
@@ -5387,21 +5432,12 @@ func (api *Api) SubscriptionGroupRemoveHandler(w http.ResponseWriter, r *http.Re
 	}
 
 	if env.nonBundleLineCount(lines) <= 1 {
-		// Last item → cancel the whole subscription.
-		if _, err := subscription.Cancel(sub.ID, nil); err != nil {
+		// Last item → end the whole subscription: at period end for a paying
+		// subscriber (tiers kept until then), immediately during a trial.
+		if _, err := api.endSubscriptionForLastTier(user, sub); err != nil {
 			api.exitWithJSONError(w, http.StatusInternalServerError, fmt.Sprintf("Failed to cancel subscription: %v", err))
 			return
 		}
-		user.StripeSubscriptionId = ""
-		user.SubscriptionStatus = "canceled"
-		user.RemoveGroup(request.GroupId)
-		// Drop any remaining paid all_users memberships (none are billed anymore).
-		for _, gid := range user.GroupIds() {
-			if g := api.Controller.UserGroups.Get(gid); g != nil && g.BillingEnabled && g.BillingMode == "all_users" {
-				user.RemoveGroup(gid)
-			}
-		}
-		api.applyFallbackGroups(user)
 		if err := api.persistTierMembership(user); err != nil {
 			api.exitWithJSONError(w, http.StatusInternalServerError,
 				fmt.Sprintf("Subscription was canceled but saving your membership failed: %v", err))

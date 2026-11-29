@@ -29,9 +29,10 @@ type fakeStripe struct {
 }
 
 type fakeSub struct {
-	id     string
-	status string
-	items  []*fakeItem
+	id                string
+	status            string
+	cancelAtPeriodEnd bool
+	items             []*fakeItem
 }
 
 type fakeItem struct {
@@ -80,6 +81,7 @@ func (f *fakeStripe) subJSON(s *fakeSub) map[string]any {
 	return map[string]any{
 		"id": s.id, "object": "subscription", "status": s.status, "customer": "cus_1",
 		"current_period_start": now, "current_period_end": now + 30*86400,
+		"cancel_at_period_end": s.cancelAtPeriodEnd,
 		"items": map[string]any{"object": "list", "data": data, "has_more": false},
 	}
 }
@@ -132,6 +134,9 @@ func (f *fakeStripe) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			s.status = "canceled"
 			writeJSON(w, 200, f.subJSON(s))
 		case http.MethodPost:
+			if v := r.Form.Get("cancel_at_period_end"); v != "" {
+				s.cancelAtPeriodEnd = v == "true"
+			}
 			if err := f.applyItems(s, r.Form); err != "" {
 				stripeErr(w, err)
 				return
@@ -415,7 +420,7 @@ func TestBundleE2EClearKeepsOtherTiers(t *testing.T) {
 	expectMembers(t, e.user, 200)
 }
 
-func TestBundleE2ERemovingLastCountyCancels(t *testing.T) {
+func TestBundleE2ERemovingLastCountyCancelsAtPeriodEnd(t *testing.T) {
 	e := setupBundleE2E(t)
 	e.fake.addSub("sub_2", [2]any{"price_c1_m", 1}, [2]any{"price_bundle_m", 1})
 	u := &User{Id: 2, Email: "solo@example.com", Verified: true, Pin: "5678", UserGroupId: 1,
@@ -430,8 +435,43 @@ func TestBundleE2ERemovingLastCountyCancels(t *testing.T) {
 	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"canceled":true`) {
 		t.Fatalf("expected cancel: %d %s", rec.Code, rec.Body.String())
 	}
+	s := e.fake.subs["sub_2"]
+	if s.status != "active" || !s.cancelAtPeriodEnd {
+		t.Fatalf("paid subscription should be scheduled to cancel at period end: status=%s cancelAtPeriodEnd=%v", s.status, s.cancelAtPeriodEnd)
+	}
+	if u.StripeSubscriptionId != "sub_2" || !u.IsMemberOf(1) {
+		t.Fatalf("user should keep the subscription and tier until period end: sub=%q groups=%v", u.StripeSubscriptionId, u.GroupIds())
+	}
+
+	// Picking a county again before the period ends resumes the subscription.
+	raw, _ = json.Marshal(map[string]any{"bundleId": "counties", "groupIds": []int{2}})
+	req = httptest.NewRequest(http.MethodPost, "/api/subscription/bundle", bytes.NewReader(raw))
+	req.Header.Set("Authorization", "Bearer 5678")
+	rec = httptest.NewRecorder()
+	e.api.SubscriptionBundleSetHandler(rec, req)
+	if rec.Code != 200 || e.fake.subs["sub_2"].cancelAtPeriodEnd {
+		t.Fatalf("plan change should clear the scheduled cancellation: %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestBundleE2ERemovingLastCountyDuringTrialCancelsNow(t *testing.T) {
+	e := setupBundleE2E(t)
+	e.fake.addSub("sub_2", [2]any{"price_c1_m", 1}, [2]any{"price_bundle_m", 1})
+	e.fake.subs["sub_2"].status = "trialing"
+	u := &User{Id: 2, Email: "solo@example.com", Verified: true, Pin: "5678", UserGroupId: 1,
+		StripeCustomerId: "cus_2", StripeSubscriptionId: "sub_2", SubscriptionStatus: "trialing"}
+	u.SetGroupIds([]uint64{1})
+	e.api.Controller.Users.Add(u)
+	raw, _ := json.Marshal(map[string]any{"bundleId": "counties", "groupIds": []int{}})
+	req := httptest.NewRequest(http.MethodPost, "/api/subscription/bundle", bytes.NewReader(raw))
+	req.Header.Set("Authorization", "Bearer 5678")
+	rec := httptest.NewRecorder()
+	e.api.SubscriptionBundleSetHandler(rec, req)
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"canceled":true`) {
+		t.Fatalf("expected cancel: %d %s", rec.Code, rec.Body.String())
+	}
 	if e.fake.subs["sub_2"].status != "canceled" || u.SubscriptionStatus != "canceled" || u.StripeSubscriptionId != "" {
-		t.Fatalf("subscription not canceled: stripe=%s user=%s", e.fake.subs["sub_2"].status, u.SubscriptionStatus)
+		t.Fatalf("trial should cancel immediately: stripe=%s user=%s", e.fake.subs["sub_2"].status, u.SubscriptionStatus)
 	}
 }
 

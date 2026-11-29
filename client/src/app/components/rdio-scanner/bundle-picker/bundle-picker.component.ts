@@ -104,7 +104,11 @@ export class RdioScannerBundlePickerComponent implements OnChanges {
     @Input() pin = '';
     /** True when the listener has an active or trialing subscription to change in place. */
     @Input() subscribed = false;
+    /** True when this bundle holds every paid tier the listener has. */
+    @Input() lastPaid = false;
     @Output() changed = new EventEmitter<void>();
+    /** Emitted instead of a plain confirm when emptying the bundle would cancel the subscription. */
+    @Output() cancelAllRequested = new EventEmitter<() => void>();
     @Output() checkout = new EventEmitter<BundleCheckoutItem[]>();
 
     selected = new Set<number>();
@@ -270,6 +274,10 @@ export class RdioScannerBundlePickerComponent implements OnChanges {
 
     save(): void {
         if (this.selected.size === 0 && this.subscribed && !this.bundle.hasCeiling) {
+            if (this.lastPaid) {
+                this.cancelAllRequested.emit(() => this.submit({ groupIds: [], ceiling: false }));
+                return;
+            }
             if (!confirm(`Remove every tier in ${this.bundle.name}? You will lose access to their channels.`)) {
                 return;
             }

@@ -1239,11 +1239,83 @@ export class RdioScannerSettingsComponent implements OnDestroy, OnInit {
         });
     }
 
+    /** Pending "cancel everything" warning; proceed runs the removal if confirmed. */
+    cancelWarning: { proceed: () => void } | null = null;
+
+    private paidMemberships(): any[] {
+        return (this.accountInfo?.memberships || []).filter((m: any) => m.billingEnabled);
+    }
+
+    /** True when removing this group would leave the listener with no paid tiers. */
+    isLastPaidTier(groupId: number): boolean {
+        const paid = this.paidMemberships();
+        return paid.length > 0 && paid.every((m: any) => m.groupId === groupId);
+    }
+
+    /** True when every paid tier the listener holds is part of this bundle. */
+    bundleHoldsAllPaid(bundleId: string): boolean {
+        const paid = this.paidMemberships();
+        return paid.length > 0 && paid.every((m: any) => m.bundleId === bundleId);
+    }
+
+    /** A paid sole tier can be removed when a fallback tier will take its place. */
+    canRemoveMembership(m: any): boolean {
+        if (!m?.selfBillable) {
+            return false;
+        }
+        const onlyTier = m.isPrimary && (this.accountInfo?.memberships?.length || 0) <= 1;
+        return !onlyTier || (m.billingEnabled && !!this.accountInfo?.fallbackTierName);
+    }
+
+    get cancelEndsAt(): Date | null {
+        const s = this.accountInfo?.subscriptionPeriodEnd;
+        return s ? new Date(s * 1000) : null;
+    }
+
+    get cancelIsImmediate(): boolean {
+        return !!this.accountInfo?.subscriptionTrialing || !this.cancelEndsAt;
+    }
+
+    openCancelWarning(proceed: () => void): void {
+        this.cancelWarning = { proceed };
+        this.cdr.markForCheck();
+    }
+
+    confirmCancelWarning(): void {
+        const proceed = this.cancelWarning?.proceed;
+        this.cancelWarning = null;
+        this.cdr.markForCheck();
+        if (proceed) {
+            proceed();
+        }
+    }
+
+    dismissCancelWarning(): void {
+        this.cancelWarning = null;
+        this.cdr.markForCheck();
+    }
+
+    /** Jump to a regular plan suggested in the cancel warning. */
+    suggestPlan(groupId: number): void {
+        this.cancelWarning = null;
+        this.selectAvailableTier(groupId);
+        this.cdr.markForCheck();
+        setTimeout(() => document.querySelector('.add-tier')?.scrollIntoView({ behavior: 'smooth', block: 'center' }));
+    }
+
     /** Remove a tier from the user's subscription (or membership for a free tier). */
     removeTier(groupId: number): void {
+        if (this.isSubscribed && this.isLastPaidTier(groupId)) {
+            this.openCancelWarning(() => this.doRemoveTier(groupId));
+            return;
+        }
         if (!confirm('Remove this tier? You will lose access to its channels.')) {
             return;
         }
+        this.doRemoveTier(groupId);
+    }
+
+    private doRemoveTier(groupId: number): void {
         const pin = this.getPin();
         if (!pin) {
             return;
@@ -1253,8 +1325,8 @@ export class RdioScannerSettingsComponent implements OnDestroy, OnInit {
             headers,
             params: { pin: encodeURIComponent(pin) },
         }).subscribe({
-            next: () => {
-                this.snackBar.open('Tier removed', 'Close', { duration: 3000 });
+            next: (res: any) => {
+                this.snackBar.open(res?.canceled ? 'Subscription canceled' : 'Tier removed', 'Close', { duration: 3000 });
                 this.loadAccountInfo();
             },
             error: (error) => {

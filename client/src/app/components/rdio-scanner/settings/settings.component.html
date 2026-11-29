@@ -576,6 +576,13 @@
             </div>
           </header>
 
+          @if (accountInfo.cancelAtPeriodEnd && cancelEndsAt) {
+            <div class="cancel-banner">
+              <mat-icon>event_busy</mat-icon>
+              <span>Your subscription is set to cancel on <strong>{{ cancelEndsAt | date:'longDate' }}</strong>. Choose a plan below to keep it.</span>
+            </div>
+          }
+
           @if (accountInfo.memberships?.length) {
             <div class="tier-list">
               @for (m of accountInfo.memberships; track m.groupId) {
@@ -594,7 +601,7 @@
                   @if (!m.billingEnabled) {
                     <span class="badge">Free</span>
                   }
-                  @if (m.selfBillable && !(m.isPrimary && accountInfo.memberships.length <= 1)) {
+                  @if (canRemoveMembership(m)) {
                     <button type="button" class="ghost-btn ghost-btn--danger tier-row__end" (click)="removeTier(m.groupId)">
                       <mat-icon>remove_circle_outline</mat-icon>
                       Remove
@@ -612,6 +619,8 @@
                   [bundle]="b"
                   [pin]="accountPin"
                   [subscribed]="isSubscribed"
+                  [lastPaid]="bundleHoldsAllPaid(b.id)"
+                  (cancelAllRequested)="openCancelWarning($event)"
                   (changed)="loadAccountInfo()"
                   (checkout)="onBundleCheckout($event)">
                 </rdio-scanner-bundle-picker>
@@ -956,3 +965,38 @@
     </div>
   }
 </div>
+
+@if (cancelWarning) {
+  <div class="cancel-warning__backdrop" (click)="dismissCancelWarning()"></div>
+  <div class="cancel-warning" role="alertdialog" aria-modal="true" aria-labelledby="cancel-warning-title">
+    <h3 id="cancel-warning-title"><mat-icon>warning</mat-icon> WARNING: this cancels your subscription</h3>
+    <p>Removing all systems cancels your subscription.</p>
+    <ul>
+      @if (cancelIsImmediate) {
+        <li>Your free trial ends now and you <strong>won't be charged</strong>.</li>
+      } @else {
+        <li>You keep your current coverage until <strong>{{ cancelEndsAt | date:'longDate' }}</strong>, the end of the period you've paid for.</li>
+      }
+      @if (accountInfo?.fallbackTierName) {
+        <li>{{ cancelIsImmediate ? 'Your account moves' : 'After that, your account moves' }} to <strong>{{ accountInfo.fallbackTierName }}</strong>.</li>
+      } @else {
+        <li>{{ cancelIsImmediate ? 'You lose access' : 'After that, you lose access' }} to these systems.</li>
+      }
+      <li>To get live coverage again, you'll need to <strong>start a new subscription</strong>.</li>
+    </ul>
+    @if (accountInfo?.conventionalPlans?.length) {
+      <div class="cancel-warning__suggest">
+        <div class="cancel-warning__suggest-title">Prefer a simpler plan?</div>
+        @for (p of accountInfo.conventionalPlans; track p.groupId) {
+          <button type="button" class="ghost-btn" (click)="suggestPlan(p.groupId)">
+            Switch to {{ p.name }}@if (p.price) { — {{ p.price }} }
+          </button>
+        }
+      </div>
+    }
+    <div class="cancel-warning__actions">
+      <button type="button" class="primary-btn" cdkFocusInitial (click)="dismissCancelWarning()">Keep my subscription</button>
+      <button type="button" class="ghost-btn ghost-btn--danger" (click)="confirmCancelWarning()">Cancel subscription</button>
+    </div>
+  </div>
+}
