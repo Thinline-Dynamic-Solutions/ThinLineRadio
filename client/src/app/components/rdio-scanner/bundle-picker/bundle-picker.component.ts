@@ -378,6 +378,16 @@ export class RdioScannerBundlePickerComponent implements OnChanges {
                 r.loading = false;
                 if (res?.preview) {
                     r.preview = res.preview;
+                } else if (res?.cancels) {
+                    // Nothing paid would be left: this is a cancellation, which
+                    // goes through the cancel warning rather than a price review.
+                    this.review = null;
+                    const proceed = () => this.submit(r.change);
+                    if (this.cancelAllRequested.observed) {
+                        this.cancelAllRequested.emit(proceed);
+                    } else if (confirm('Removing everything cancels your subscription. Continue?')) {
+                        proceed();
+                    }
                 } else {
                     r.error = 'Could not work out the price of this change.';
                 }

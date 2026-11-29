@@ -55,6 +55,9 @@ export class RdioScannerPlanReviewComponent {
     @Output() confirmed = new EventEmitter<void>();
     @Output() dismissed = new EventEmitter<void>();
 
+    /** Stripe doesn't charge cards less than this (USD cents); smaller amounts roll onto the next invoice. */
+    readonly minimumCharge = 50;
+
     isReplacing(groupId: number): boolean {
         return this.replacing.includes(groupId);
     }

@@ -39,6 +39,8 @@
       <div class="review__amount">
         @if (preview.trialing) {
           <span>Nothing is charged during your free trial.</span>
+        } @else if (preview.dueNow > 0 && preview.dueNow < minimumCharge) {
+          <span>Added to your next invoice</span><strong>{{ money(preview.dueNow) }}</strong>
         } @else if (preview.dueNow > 0) {
           <span>Charged now</span><strong>{{ money(preview.dueNow) }}</strong>
         } @else if (preview.dueNow < 0) {
@@ -52,7 +54,7 @@
           <span>Then on {{ renewalDate() | date:'longDate' }}</span><strong>{{ money(preview.renewal) }}</strong>
         </div>
       }
-      @if (!preview.trialing && preview.dueNow !== 0) {
+      @if (!preview.trialing && (preview.dueNow < 0 || preview.dueNow >= minimumCharge)) {
         <p class="review__hint">
           @if (preview.dueNow > 0) {
             Prorated for the rest of your current billing period and charged to your card on file. Any credit on your account is applied first.
@@ -69,7 +71,7 @@
     <button type="button" class="review__btn review__btn--primary" cdkFocusInitial [disabled]="busy || loading || !!error || !preview" (click)="confirmed.emit()">
       @if (busy) {
         <mat-spinner diameter="16"></mat-spinner>
-      } @else if (preview && !preview.trialing && preview.dueNow > 0) {
+      } @else if (preview && !preview.trialing && preview.dueNow >= minimumCharge) {
         Confirm and pay {{ money(preview.dueNow) }}
       } @else {
         Confirm change
