@@ -4908,9 +4908,15 @@ func (api *Api) AccountGetHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Public self-billable tiers the user has not joined yet (for the add picker).
+	// Fallback tiers are left out while the user holds a paid tier: the paid
+	// tier replaces them, and adding one would be refused anyway.
+	hasPaidTier := userHasPaidMembership(user, api.Controller.UserGroups.Get)
 	availableTiers := []map[string]interface{}{}
 	for _, g := range api.Controller.UserGroups.GetPublicRegistrationGroups() {
 		if g == nil || user.IsMemberOf(g.Id) || !g.IsSelfBillable() || coveredByCeiling(g.Id) {
+			continue
+		}
+		if hasPaidTier && isFallbackGroup(g) {
 			continue
 		}
 		availableTiers = append(availableTiers, map[string]interface{}{
