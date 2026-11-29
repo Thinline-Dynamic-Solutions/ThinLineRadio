@@ -402,6 +402,7 @@ export class RdioScannerMobileWebHubComponent implements OnInit, OnDestroy {
             return;
         }
         const headers = this.getAuthHeaders();
+        const removed = (this.accountInfo?.memberships || []).find((m: any) => m.groupId === groupId);
         this.http.post<any>('/api/subscription/groups/remove', { groupId }, {
             headers,
             params: { pin: encodeURIComponent(pin) },
@@ -409,7 +410,10 @@ export class RdioScannerMobileWebHubComponent implements OnInit, OnDestroy {
             next: (res: any) => {
                 this.snackBar.open(res?.canceled ? 'Subscription canceled' : 'Tier removed', 'Close', { duration: 3000 });
                 this.loadAccountInfo();
-                setTimeout(() => window.location.reload(), 1500);
+                // Reload only when the plan itself changed, not for a bundle county edit.
+                if (res?.canceled || !removed?.bundleId) {
+                    setTimeout(() => window.location.reload(), 1500);
+                }
             },
             error: (error) => {
                 this.snackBar.open(serverErrorText(error) || 'Failed to remove tier', 'Close', { duration: 5000 });

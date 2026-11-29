@@ -106,7 +106,8 @@ export class RdioScannerBundlePickerComponent implements OnChanges {
     @Input() subscribed = false;
     /** True when this bundle holds every paid tier the listener has. */
     @Input() lastPaid = false;
-    @Output() changed = new EventEmitter<void>();
+    /** planChanged is true when the change ended the subscription or switched All Access on or off. */
+    @Output() changed = new EventEmitter<{ planChanged: boolean }>();
     /** Emitted instead of a plain confirm when emptying the bundle would cancel the subscription. */
     @Output() cancelAllRequested = new EventEmitter<() => void>();
     @Output() checkout = new EventEmitter<BundleCheckoutItem[]>();
@@ -311,7 +312,7 @@ export class RdioScannerBundlePickerComponent implements OnChanges {
                 this.saving = false;
                 if (res?.updated) {
                     this.snackBar.open(res.canceled ? 'Subscription canceled' : 'Plan updated', 'Close', { duration: 3000 });
-                    this.changed.emit();
+                    this.changed.emit({ planChanged: !!res.canceled || change.ceiling !== this.bundle.hasCeiling });
                 } else if (res?.needsCheckout && res.items?.length) {
                     this.checkout.emit(res.items);
                 }

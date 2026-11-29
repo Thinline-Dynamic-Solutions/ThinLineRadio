@@ -1210,7 +1210,7 @@ export class RdioScannerSettingsComponent implements OnDestroy, OnInit {
                 this.addingTier = false;
                 if (res.added) {
                     this.snackBar.open('Tier added to your subscription', 'Close', { duration: 3000 });
-                    this.refreshAfterPlanChange();
+                    this.refreshAfterPlanChange(true);
                 } else if (res.needsCheckout && priceId) {
                     if (!this.ensureCheckoutConfig()) {
                         return;
@@ -1321,13 +1321,16 @@ export class RdioScannerSettingsComponent implements OnDestroy, OnInit {
             return;
         }
         const headers = this.getAuthHeaders();
+        // Dropping a county from a bundle is an edit; dropping a regular plan
+        // or ending the subscription changes what plan the listener is on.
+        const removed = (this.accountInfo?.memberships || []).find((m: any) => m.groupId === groupId);
         this.http.post<any>('/api/subscription/groups/remove', { groupId }, {
             headers,
             params: { pin: encodeURIComponent(pin) },
         }).subscribe({
             next: (res: any) => {
                 this.snackBar.open(res?.canceled ? 'Subscription canceled' : 'Tier removed', 'Close', { duration: 3000 });
-                this.refreshAfterPlanChange();
+                this.refreshAfterPlanChange(!!res?.canceled || !removed?.bundleId);
             },
             error: (error) => {
                 this.snackBar.open(serverErrorText(error) || 'Failed to remove tier', 'Close', { duration: 5000 });
@@ -1336,13 +1339,19 @@ export class RdioScannerSettingsComponent implements OnDestroy, OnInit {
     }
     
     /**
-     * Reloads the app after a plan change so the scanner reconnects with the
-     * new access, features and PIN state instead of keeping the old session.
-     * The short delay lets the confirmation snackbar be seen first.
+     * Refreshes account info after a subscription change. When the listener
+     * moved to a different plan (a regular plan added or dropped, All Access
+     * switched, or the subscription ended) the app also reloads so the scanner
+     * reconnects with the new features and PIN state. Adding or removing
+     * counties within a bundle only refreshes in place; the server already
+     * pushes the new channel access to the live session. The short delay lets
+     * the confirmation snackbar be seen first.
      */
-    refreshAfterPlanChange(): void {
+    refreshAfterPlanChange(planChanged: boolean): void {
         this.loadAccountInfo();
-        setTimeout(() => window.location.reload(), 1500);
+        if (planChanged) {
+            setTimeout(() => window.location.reload(), 1500);
+        }
     }
 
     onCheckoutSuccess(event: any): void {

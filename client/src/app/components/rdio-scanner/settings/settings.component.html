@@ -621,7 +621,7 @@
                   [subscribed]="isSubscribed"
                   [lastPaid]="bundleHoldsAllPaid(b.id)"
                   (cancelAllRequested)="openCancelWarning($event)"
-                  (changed)="refreshAfterPlanChange()"
+                  (changed)="refreshAfterPlanChange($event.planChanged)"
                   (checkout)="onBundleCheckout($event)">
                 </rdio-scanner-bundle-picker>
               }
