@@ -29,6 +29,9 @@ type planChangePreview struct {
 	RenewalDate int64  `json:"renewalDate"`
 	Currency    string `json:"currency"`
 	Trialing    bool   `json:"trialing"`
+	// RestartsCycle is set on the option-B preview: the change restarts the
+	// billing cycle today instead of keeping the renewal date.
+	RestartsCycle bool `json:"restartsCycle"`
 	// ProrationDate pins the proration to the moment of the preview, so the
 	// amount confirmed matches the amount charged.
 	ProrationDate int64                   `json:"prorationDate"`
@@ -42,8 +45,10 @@ type planChangePreviewLine struct {
 }
 
 // previewPlanChange asks Stripe what the subscription's invoices look like
-// with items applied, without changing anything.
-func (api *Api) previewPlanChange(sub *stripe.Subscription, ch *bundleChange) (*planChangePreview, error) {
+// with the change applied, without changing anything. With restart, the
+// change also restarts the billing cycle today (option B): unused time on the
+// current plan is credited and a full new period is charged now.
+func (api *Api) previewPlanChange(sub *stripe.Subscription, ch *bundleChange, restart bool) (*planChangePreview, error) {
 	now := time.Now().Unix()
 	build := func(items []*stripe.SubscriptionItemsParams, enableTax bool) *stripe.InvoiceUpcomingParams {
 		params := &stripe.InvoiceUpcomingParams{
@@ -52,6 +57,9 @@ func (api *Api) previewPlanChange(sub *stripe.Subscription, ch *bundleChange) (*
 			SubscriptionItems:             items,
 			SubscriptionProrationBehavior: stripe.String(prorationDeferred),
 			SubscriptionProrationDate:     stripe.Int64(now),
+		}
+		if restart {
+			params.SubscriptionBillingCycleAnchorNow = stripe.Bool(true)
 		}
 		if enableTax {
 			params.AutomaticTax = &stripe.InvoiceAutomaticTaxParams{Enabled: stripe.Bool(true)}
@@ -77,8 +85,9 @@ func (api *Api) previewPlanChange(sub *stripe.Subscription, ch *bundleChange) (*
 		return nil, err
 	}
 	// Items already pending (from earlier changes billed with
-	// create_prorations) stay pending: the immediate invoice for this change
-	// carries only this change's prorations, so they belong to the renewal.
+	// create_prorations) aren't carried by the immediate invoice for a change
+	// that keeps the renewal date; they wait for the renewal. Restarting the
+	// cycle bills them now along with everything else.
 	pending := map[string]bool{}
 	iter := invoiceitem.List(&stripe.InvoiceItemListParams{
 		Customer: stripe.String(sub.Customer.ID),
@@ -94,12 +103,23 @@ func (api *Api) previewPlanChange(sub *stripe.Subscription, ch *bundleChange) (*
 		Currency:      string(inv.Currency),
 		Trialing:      sub.Status == stripe.SubscriptionStatusTrialing,
 		RenewalDate:   sub.CurrentPeriodEnd,
-		ProrationDate: now,
+		RestartsCycle: restart,
 	}
-	// Line amounts are before discounts and exclusive tax. Stripe Tax doesn't
-	// always itemize tax per line in a preview, so tax the invoice reports
-	// beyond what the lines carry is spread over now and renewal by amount.
-	var nowBase, renewBase, lineTax int64
+	if !restart {
+		p.ProrationDate = now
+	}
+	// Each line falls in one bucket: this change's prorations, items already
+	// pending, or the regular recurring charge. Line amounts are taken net of
+	// discounts; Stripe Tax doesn't always itemize tax per line in a preview,
+	// so tax the invoice reports beyond what the lines carry is spread over
+	// the buckets by amount.
+	const (
+		bucketChange = iota
+		bucketPending
+		bucketRecurring
+	)
+	var base, total [3]int64
+	var lineTax int64
 	if inv.Lines != nil {
 		for _, l := range inv.Lines.Data {
 			if l == nil {
@@ -111,40 +131,56 @@ func (api *Api) previewPlanChange(sub *stripe.Subscription, ch *bundleChange) (*
 					amount -= d.Amount
 				}
 			}
-			base := amount
+			net := amount
 			for _, t := range l.TaxAmounts {
 				if t != nil && !t.Inclusive {
 					amount += t.Amount
 					lineTax += t.Amount
 				}
 			}
-			// The preview runs with create_prorations, so this change's prorated
-			// lines are what always_invoice bills now; the rest, including items
-			// that were already pending, is the next regular invoice.
-			alreadyPending := l.InvoiceItem != nil && pending[l.InvoiceItem.ID]
-			if l.Proration && !alreadyPending {
-				p.DueNow += amount
-				nowBase += base
-				p.Lines = append(p.Lines, planChangePreviewLine{Description: l.Description, Amount: amount, Now: true})
-			} else {
-				p.Renewal += amount
-				renewBase += base
-				p.Lines = append(p.Lines, planChangePreviewLine{Description: l.Description, Amount: amount})
+			bucket := bucketRecurring
+			switch {
+			case l.InvoiceItem != nil && pending[l.InvoiceItem.ID]:
+				bucket = bucketPending
+			case l.Proration:
+				bucket = bucketChange
 			}
+			if bucket == bucketRecurring && restart && l.Period != nil && l.Period.End > p.RenewalDate {
+				p.RenewalDate = l.Period.End
+			}
+			base[bucket] += net
+			total[bucket] += amount
+			p.Lines = append(p.Lines, planChangePreviewLine{Description: l.Description, Amount: amount, Now: restart || bucket == bucketChange})
 		}
 	}
 	if extra := inv.Tax - lineTax; extra > 0 {
-		pos := func(n int64) int64 {
-			if n < 0 {
-				return 0
+		var sum int64
+		for _, b := range base {
+			if b > 0 {
+				sum += b
 			}
-			return n
 		}
-		if total := pos(nowBase) + pos(renewBase); total > 0 {
-			nowShare := extra * pos(nowBase) / total
-			p.DueNow += nowShare
-			p.Renewal += extra - nowShare
+		if sum > 0 {
+			given := int64(0)
+			for i, b := range base {
+				if b <= 0 {
+					continue
+				}
+				share := extra * b / sum
+				total[i] += share
+				given += share
+			}
+			total[bucketRecurring] += extra - given // rounding remainder
 		}
+	}
+	if restart {
+		// Everything on the invoice is billed now; the new recurring charge is
+		// what renews a full period from today.
+		p.DueNow = total[bucketChange] + total[bucketPending] + total[bucketRecurring]
+		p.Renewal = total[bucketRecurring]
+	} else {
+		p.DueNow = total[bucketChange]
+		p.Renewal = total[bucketPending] + total[bucketRecurring]
 	}
 	if p.Trialing {
 		// Nothing is billed during a trial; the change shows up on the first
@@ -152,6 +188,25 @@ func (api *Api) previewPlanChange(sub *stripe.Subscription, ch *bundleChange) (*
 		p.DueNow = 0
 	}
 	return p, nil
+}
+
+// previewBothWays returns the preview for keeping the renewal date and, when
+// the cycle can be restarted (not during a trial), the preview for starting
+// the new plan today.
+func (api *Api) previewBothWays(sub *stripe.Subscription, ch *bundleChange) (map[string]interface{}, error) {
+	keep, err := api.previewPlanChange(sub, ch, false)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]interface{}{"preview": keep}
+	if sub.Status != stripe.SubscriptionStatusTrialing {
+		restart, err := api.previewPlanChange(sub, ch, true)
+		if err != nil {
+			return nil, err
+		}
+		out["restartPreview"] = restart
+	}
+	return out, nil
 }
 
 // replaceableTier reports whether g is a regular paid tier: billed through

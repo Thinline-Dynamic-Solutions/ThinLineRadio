@@ -886,3 +886,78 @@ func TestBundleE2EAutomaticTaxFallsBackWithoutCustomerAddress(t *testing.T) {
 	}
 	expectPrices(t, e.fake.priceSummary("sub_1"), map[string]int64{"price_other_m": 1, "price_all_m": 1})
 }
+
+func TestBundleE2EPreviewOffersRestartingTheCycle(t *testing.T) {
+	e := setupBundleE2E(t)
+	code, res := e.post(t, e.api.SubscriptionBundleSetHandler, "/api/subscription/bundle", map[string]any{"bundleId": "counties", "ceiling": true, "preview": true})
+	if code != 200 {
+		t.Fatalf("preview: %d %v", code, res)
+	}
+	keep, _ := res["preview"].(map[string]any)
+	restart, _ := res["restartPreview"].(map[string]any)
+	if keep == nil || restart == nil {
+		t.Fatalf("both options should be previewed, got %v", res)
+	}
+	if e.fake.lastPreview.Get("subscription_billing_cycle_anchor") != "now" {
+		t.Fatalf("the restart preview should ask Stripe to restart the cycle, form=%v", e.fake.lastPreview)
+	}
+	// Restarting bills everything now (prorations, earlier pending items and
+	// the new full period) and renews at the full period amount.
+	if restart["dueNow"] != float64(3360) || restart["renewal"] != float64(2000) || restart["restartsCycle"] != true {
+		t.Fatalf("restart preview wrong: %v", restart)
+	}
+	if keep["dueNow"] != float64(1060) || keep["restartsCycle"] == true {
+		t.Fatalf("keep-date preview wrong: %v", keep)
+	}
+}
+
+func TestBundleE2ERestartCycleOnlyOutsideTrials(t *testing.T) {
+	e := setupBundleE2E(t)
+	e.fake.subs["sub_1"].status = "trialing"
+	code, res := e.post(t, e.api.SubscriptionBundleSetHandler, "/api/subscription/bundle", map[string]any{"bundleId": "counties", "ceiling": true, "preview": true})
+	if code != 200 {
+		t.Fatalf("preview: %d %v", code, res)
+	}
+	if _, ok := res["restartPreview"]; ok {
+		t.Fatal("a trial has no billing date to restart")
+	}
+	code, _ = e.post(t, e.api.SubscriptionBundleSetHandler, "/api/subscription/bundle", map[string]any{"bundleId": "counties", "ceiling": true, "restartCycle": true})
+	if code != http.StatusBadRequest {
+		t.Fatalf("restarting during a trial should be refused, got %d", code)
+	}
+}
+
+func TestBundleE2ERestartCycleRestartsBilling(t *testing.T) {
+	e := setupBundleE2E(t)
+	code, res := e.post(t, e.api.SubscriptionBundleSetHandler, "/api/subscription/bundle", map[string]any{"bundleId": "counties", "ceiling": true, "restartCycle": true, "prorationDate": time.Now().Unix()})
+	if code != 200 {
+		t.Fatalf("restart: %d %v", code, res)
+	}
+	f := e.fake.lastUpdate
+	if f.Get("billing_cycle_anchor") != "now" || f.Get("proration_behavior") != "always_invoice" {
+		t.Fatalf("restart should reset the anchor and bill now, form=%v", f)
+	}
+	if f.Get("proration_date") != "" {
+		t.Fatalf("a restart prorates as of now, not a reviewed date, form=%v", f)
+	}
+	expectPrices(t, e.fake.priceSummary("sub_1"), map[string]int64{"price_other_m": 1, "price_all_m": 1})
+}
+
+func TestRegularTierAddCanRestartTheCycle(t *testing.T) {
+	e := setupBundleE2E(t)
+	e.fake.addPrice("price_rail_m", "month", 300, nil)
+	raw, _ := json.Marshal([]PricingOption{{PriceId: "price_rail_m", Label: "Monthly", Amount: "$3/mo"}})
+	g := &UserGroup{Id: 300, Name: "Rail", BillingEnabled: true, BillingMode: "all_users", IsPublicRegistration: true, PricingOptions: string(raw)}
+	g.loadPricingOptions()
+	e.api.Controller.UserGroups.groups[300] = g
+	code, res := e.post(t, e.api.SubscriptionGroupAddHandler, "/api/subscription/groups/add", map[string]any{"groupId": 300, "priceId": "price_rail_m", "restartCycle": true})
+	if code != 200 {
+		t.Fatalf("add with restart: %d %v", code, res)
+	}
+	if e.fake.lastUpdate.Get("billing_cycle_anchor") != "now" {
+		t.Fatalf("adding with a restart should reset the anchor, form=%v", e.fake.lastUpdate)
+	}
+	if _, ok := e.fake.priceSummary("sub_1")["price_rail_m"]; !ok {
+		t.Fatal("the tier should be on the subscription")
+	}
+}

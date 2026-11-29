@@ -5159,6 +5159,9 @@ func (api *Api) SubscriptionGroupAddHandler(w http.ResponseWriter, r *http.Reque
 		Preview bool `json:"preview"`
 		// ProrationDate echoes the reviewed preview so the charge matches it.
 		ProrationDate int64 `json:"prorationDate"`
+		// RestartCycle starts the new plan today instead of keeping the
+		// renewal date.
+		RestartCycle bool `json:"restartCycle"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
 		api.exitWithJSONError(w, http.StatusBadRequest, "Invalid JSON")
@@ -5264,17 +5267,22 @@ func (api *Api) SubscriptionGroupAddHandler(w http.ResponseWriter, r *http.Reque
 					return
 				}
 				if request.Preview {
-					preview, err := api.previewPlanChange(sub, ch)
+					previews, err := api.previewBothWays(sub, ch)
 					if err != nil {
 						msg, status := planChangeError("Could not preview the change", err)
 						api.exitWithJSONError(w, status, msg)
 						return
 					}
 					w.Header().Set("Content-Type", "application/json")
-					json.NewEncoder(w).Encode(map[string]interface{}{"preview": preview})
+					json.NewEncoder(w).Encode(previews)
+					return
+				}
+				if request.RestartCycle && sub.Status == stripe.SubscriptionStatusTrialing {
+					api.exitWithJSONError(w, http.StatusBadRequest, "Your billing date can't be restarted during a free trial")
 					return
 				}
 				ch.ProrationDate = request.ProrationDate
+				ch.RestartCycle = request.RestartCycle
 				if _, err := api.applyBundleChange(user, sub, ch); err != nil {
 					msg, status := planChangeError("Failed to update subscription", err)
 					api.exitWithJSONError(w, status, msg)
@@ -5286,7 +5294,7 @@ func (api *Api) SubscriptionGroupAddHandler(w http.ResponseWriter, r *http.Reque
 				return
 			}
 			if request.Preview {
-				preview, err := api.previewPlanChange(sub, &bundleChange{Items: []*stripe.SubscriptionItemsParams{
+				previews, err := api.previewBothWays(sub, &bundleChange{Items: []*stripe.SubscriptionItemsParams{
 					{Price: stripe.String(request.PriceId), Quantity: stripe.Int64(1)},
 				}})
 				if err != nil {
@@ -5295,7 +5303,11 @@ func (api *Api) SubscriptionGroupAddHandler(w http.ResponseWriter, r *http.Reque
 					return
 				}
 				w.Header().Set("Content-Type", "application/json")
-				json.NewEncoder(w).Encode(map[string]interface{}{"preview": preview})
+				json.NewEncoder(w).Encode(previews)
+				return
+			}
+			if request.RestartCycle && sub.Status == stripe.SubscriptionStatusTrialing {
+				api.exitWithJSONError(w, http.StatusBadRequest, "Your billing date can't be restarted during a free trial")
 				return
 			}
 			proration, payment := changeBilling(sub)
@@ -5309,7 +5321,21 @@ func (api *Api) SubscriptionGroupAddHandler(w http.ResponseWriter, r *http.Reque
 			if pd := reviewedProrationDate(request.ProrationDate, sub); pd > 0 {
 				itemParams.ProrationDate = stripe.Int64(pd)
 			}
-			if _, err := subscriptionitem.New(itemParams); err != nil {
+			var addErr error
+			if request.RestartCycle {
+				// Restarting the cycle is a subscription-level change, so the
+				// tier is added through a subscription update instead.
+				params := &stripe.SubscriptionParams{
+					Items:                 []*stripe.SubscriptionItemsParams{{Price: stripe.String(request.PriceId), Quantity: stripe.Int64(1)}},
+					BillingCycleAnchorNow: stripe.Bool(true),
+				}
+				applyChangeBilling(sub, params)
+				resumeIfCanceling(sub, params)
+				_, addErr = subscription.Update(sub.ID, params)
+			} else {
+				_, addErr = subscriptionitem.New(itemParams)
+			}
+			if err := addErr; err != nil {
 				msg, status := planChangeError("Failed to add tier", err)
 				api.exitWithJSONError(w, status, msg)
 				return

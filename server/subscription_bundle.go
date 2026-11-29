@@ -440,6 +440,9 @@ type bundleChange struct {
 	ProrationDate int64
 	// AutomaticTax is set for bundles that collect tax with Stripe Tax.
 	AutomaticTax bool
+	// RestartCycle restarts the billing cycle today (option B): unused time
+	// is credited and a full new period is charged now.
+	RestartCycle bool
 }
 
 // planBundleChange turns a desired selection for one bundle into a single
@@ -746,7 +749,9 @@ func (api *Api) applyBundleChange(user *User, sub *stripe.Subscription, ch *bund
 			params.DefaultTaxRates = []*string{}
 		}
 		applyChangeBilling(sub, params)
-		if pd := reviewedProrationDate(ch.ProrationDate, sub); pd > 0 {
+		if ch.RestartCycle {
+			params.BillingCycleAnchorNow = stripe.Bool(true)
+		} else if pd := reviewedProrationDate(ch.ProrationDate, sub); pd > 0 {
 			params.ProrationDate = stripe.Int64(pd)
 		}
 		resumeIfCanceling(sub, params)
@@ -821,6 +826,9 @@ func (api *Api) SubscriptionBundleSetHandler(w http.ResponseWriter, r *http.Requ
 		ReplaceGroupIds []uint64 `json:"replaceGroupIds"`
 		// ProrationDate echoes the reviewed preview so the charge matches it.
 		ProrationDate int64 `json:"prorationDate"`
+		// RestartCycle starts the new plan today instead of keeping the
+		// renewal date.
+		RestartCycle bool `json:"restartCycle"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
 		api.exitWithJSONError(w, http.StatusBadRequest, "Invalid JSON")
@@ -891,17 +899,22 @@ func (api *Api) SubscriptionBundleSetHandler(w http.ResponseWriter, r *http.Requ
 				json.NewEncoder(w).Encode(map[string]interface{}{"cancels": true})
 				return
 			}
-			preview, err := api.previewPlanChange(sub, ch)
+			previews, err := api.previewBothWays(sub, ch)
 			if err != nil {
 				msg, status := planChangeError("Could not preview the change", err)
 				api.exitWithJSONError(w, status, msg)
 				return
 			}
 			w.Header().Set("Content-Type", "application/json")
-			json.NewEncoder(w).Encode(map[string]interface{}{"preview": preview})
+			json.NewEncoder(w).Encode(previews)
+			return
+		}
+		if request.RestartCycle && sub.Status == stripe.SubscriptionStatusTrialing {
+			api.exitWithJSONError(w, http.StatusBadRequest, "Your billing date can't be restarted during a free trial")
 			return
 		}
 		ch.ProrationDate = request.ProrationDate
+		ch.RestartCycle = request.RestartCycle
 		canceled, err := api.applyBundleChange(user, sub, ch)
 		if err != nil {
 			msg, status := planChangeError("Failed to update subscription", err)
