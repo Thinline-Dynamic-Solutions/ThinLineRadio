@@ -173,6 +173,13 @@
         </span>
       </label>
       <label class="tg-toggle">
+        <mat-slide-toggle color="warn" formControlName="duplicateDetectionExclude"></mat-slide-toggle>
+        <span>
+          <span class="tg-toggle-title">Disable duplicate detection</span>
+          <span class="tg-toggle-hint">Skip dedup (simplex / single-site)</span>
+        </span>
+      </label>
+      <label class="tg-toggle">
         <mat-slide-toggle color="primary" formControlName="alertingTalkgroup"></mat-slide-toggle>
         <span>
           <span class="tg-toggle-title">Alerting TG</span>
@@ -261,10 +268,44 @@
             }
             @if (toneHistoryPartialPatterns.length > 0) {
               <div>
-                <div class="mat-caption" style="color: #888; margin-bottom: 6px;">Patterns seen but not yet at {{ toneHistoryCallsRequired }} calls:</div>
+                <div class="mat-caption" style="color: #888; margin-bottom: 6px;">Patterns seen fewer than {{ toneHistoryCallsRequired }} times (review transcripts or add directly):</div>
                 @for (partial of toneHistoryPartialPatterns; track partial) {
-                  <div class="mat-caption" style="color: #aaa; margin-bottom: 4px;">
-                    {{ partial.patternDesc }} · {{ partial.callCount }}/{{ toneHistoryCallsRequired }} calls
+                  <div class="tg-history-suggestion" style="margin-bottom: 8px;">
+                    <div style="font-weight: 600; margin-bottom: 2px;">{{ partial.label || partial.patternDesc }}</div>
+                    <div class="mat-caption" style="color: #aaa; margin-bottom: 6px;">
+                      {{ partial.patternDesc }} · {{ partial.callCount }}/{{ toneHistoryCallsRequired }} calls
+                    </div>
+                    @if (partial.samples?.length) {
+                      <div style="margin-bottom: 8px;">
+                        @for (sample of partial.samples; track sample) {
+                          <div class="tone-sample-row">
+                            <button type="button" mat-icon-button class="tone-sample-play"
+                              [color]="isToneSamplePlaying(sample.callId) ? 'warn' : 'primary'"
+                              [matTooltip]="isToneSamplePlaying(sample.callId) ? 'Stop audio' : 'Play dispatch audio'"
+                              (click)="playToneSampleAudio(sample.callId)">
+                              <mat-icon>{{ isToneSamplePlaying(sample.callId) ? 'stop' : 'play_arrow' }}</mat-icon>
+                            </button>
+                            <span class="mat-caption tone-sample-transcript">"{{ sample.transcript }}"</span>
+                          </div>
+                        }
+                      </div>
+                    }
+                    @if (!partial.samples?.length && partial.callIds?.length) {
+                      <div style="margin-bottom: 8px;">
+                        <button type="button" mat-stroked-button
+                          [color]="isToneSamplePlaying(partial.callIds![0]) ? 'warn' : 'accent'"
+                          (click)="playToneSampleAudio(partial.callIds![0])">
+                          <mat-icon>{{ isToneSamplePlaying(partial.callIds![0]) ? 'stop' : 'play_arrow' }}</mat-icon>
+                          {{ isToneSamplePlaying(partial.callIds![0]) ? 'Stop audio' : 'Play dispatch audio' }}
+                        </button>
+                      </div>
+                    }
+                    @if (partial.toneSet) {
+                      <button type="button" mat-stroked-button color="primary" (click)="addPartialToneSet(partial)">
+                        <mat-icon>add</mat-icon>
+                        Add tone set
+                      </button>
+                    }
                   </div>
                 }
               </div>
@@ -437,10 +478,49 @@
                       <input type="text" matInput formControlName="label" placeholder="Label (e.g., Fire Dept)" autocomplete="off">
                     </mat-form-field>
                   }
+                  @if (toneSetIdOf(toneSet)) {
+                    <button type="button" mat-icon-button
+                      [color]="toneSetRecentOpen[toneSetIdOf(toneSet)] ? 'primary' : undefined"
+                      matTooltip="Show most recent calls & transcripts"
+                      (click)="toggleToneSetRecentCalls(toneSet, $event)">
+                      <mat-icon>history</mat-icon>
+                    </button>
+                  }
                   <button type="button" mat-icon-button color="warn" (click)="removeToneSet(i)" style="margin-left: 8px;">
                     <mat-icon>delete</mat-icon>
                   </button>
                 </div>
+                @if (toneSetRecentOpen[toneSetIdOf(toneSet)]) {
+                  <div class="tg-history-panel" style="margin: 6px 12px 10px;">
+                    <div class="mat-caption" style="font-weight: 600; margin-bottom: 6px;">Most recent calls for this tone set</div>
+                    @if (toneSetRecentLoading[toneSetIdOf(toneSet)]) {
+                      <div class="mat-caption" style="color: #888;">Loading recent calls…</div>
+                    } @else if (!toneSetRecentCalls[toneSetIdOf(toneSet)]?.length) {
+                      <div class="mat-caption" style="color: #888;">No recent calls matched to this tone set yet.</div>
+                    } @else {
+                      @for (rc of toneSetRecentCalls[toneSetIdOf(toneSet)]; track rc.callId) {
+                        <div class="tone-sample-row">
+                          <button type="button" mat-icon-button class="tone-sample-play"
+                            [color]="isToneSamplePlaying(rc.callId) ? 'warn' : 'primary'"
+                            [matTooltip]="isToneSamplePlaying(rc.callId) ? 'Stop audio' : 'Play dispatch audio'"
+                            (click)="playToneSampleAudio(rc.callId)">
+                            <mat-icon>{{ isToneSamplePlaying(rc.callId) ? 'stop' : 'play_arrow' }}</mat-icon>
+                          </button>
+                          <span class="mat-caption tone-sample-transcript">
+                            <strong>{{ rc.timestamp | date:'short' }}</strong>
+                            @if (rc.transcript) {
+                              — "{{ rc.transcript }}"
+                            } @else if (rc.alertSummary) {
+                              — {{ rc.alertSummary }}
+                            } @else {
+                              — (no transcript)
+                            }
+                          </span>
+                        </div>
+                      }
+                    }
+                  </div>
+                }
                 @if (isToneSetExpanded(toneSet)) {
                   <div class="tone-set-content">
                     <div class="tone-specs-bar">
@@ -673,6 +753,19 @@
                       </div>
                     </div>
                     <!-- TonesToActive downstream forwarding (per tone set) -->
+                    <div style="margin-top: 10px; padding-top: 10px; border-top: 1px solid rgba(255,255,255,0.08);">
+                      <div style="display: flex; flex-wrap: wrap; gap: 12px; align-items: center;">
+                        <mat-form-field floatLabel="auto" style="flex: 1; min-width: 240px;">
+                          <mat-label>Transcript keywords (optional, comma-separated)</mat-label>
+                          <input type="text" matInput formControlName="keywordsText" placeholder="e.g., 700 FIRE, 700 RESCUE, Engine 2" autocomplete="off">
+                          <mat-hint>Waits for transcript and only alerts when one of these matches. Leave tones blank to split an Alerting TG by keyword.</mat-hint>
+                        </mat-form-field>
+                        <mat-slide-toggle color="primary" formControlName="keywordFallbackAll"
+                          matTooltip="If the transcript is empty or no keyword-filtered tone set matches, alert this tone set anyway">
+                          Alert if no keyword matches
+                        </mat-slide-toggle>
+                      </div>
+                    </div>
                     <div class="tone-set-downstream">
                       <mat-slide-toggle color="primary" formControlName="downstreamEnabled">
                         <span style="font-weight: 500; font-size: 13px;">Forward to TonesToActive</span>

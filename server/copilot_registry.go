@@ -3,12 +3,7 @@
 package main
 
 import (
-	"bytes"
-	"encoding/json"
 	"fmt"
-	"io"
-	"net/http"
-	"net/http/httptest"
 	"strings"
 )
 
@@ -19,16 +14,6 @@ type copilotAdminRoute struct {
 	Path        string
 	Write       bool
 	Description string
-}
-
-// Deny-list substrings — never proxy these (binaries, auth session, secrets dump).
-var copilotAdminPathDeny = []string{
-	"/api/admin/login",
-	"/api/admin/logout",
-	"/api/admin/sso",
-	"/api/admin/email-logo",
-	"/api/admin/favicon",
-	"/api/admin/call-audio/",
 }
 
 func copilotAdminRouteRegistry() []copilotAdminRoute {
@@ -104,173 +89,21 @@ func copilotAdminRouteRegistry() []copilotAdminRoute {
 	}
 }
 
-func copilotFindAdminRoute(actionID, method, path string) (*copilotAdminRoute, error) {
-	actionID = strings.TrimSpace(actionID)
-	method = strings.ToUpper(strings.TrimSpace(method))
-	path = strings.TrimSpace(path)
-
-	for _, deny := range copilotAdminPathDeny {
-		if path != "" && strings.Contains(path, deny) {
-			return nil, fmt.Errorf("path is denied for assistant use")
-		}
-	}
-
-	routes := copilotAdminRouteRegistry()
-	if actionID != "" {
-		for i := range routes {
-			if routes[i].ID == actionID {
-				return &routes[i], nil
-			}
-		}
-		return nil, fmt.Errorf("unknown actionId %q — call run_admin_action with actionId=list to see options", actionID)
-	}
-	if method == "" || path == "" {
-		return nil, fmt.Errorf("provide actionId or method+path")
-	}
-	for i := range routes {
-		r := &routes[i]
-		if r.Method == method && (r.Path == path || strings.HasPrefix(path, r.Path)) {
-			return r, nil
-		}
-	}
-	// Allow exact allowlisted path match even if not in curated list, as long as under /api/admin and not denied.
-	if strings.HasPrefix(path, "/api/admin/") || strings.HasPrefix(path, "/api/call-natures") ||
-		strings.HasPrefix(path, "/api/call-nature-phrase") {
-		write := method != "GET" && method != "HEAD"
-		return &copilotAdminRoute{
-			ID:          "custom",
-			Method:      method,
-			Path:        path,
-			Write:       write,
-			Description: "Allowlisted admin path",
-		}, nil
-	}
-	return nil, fmt.Errorf("path not allowlisted")
-}
-
-func (admin *Admin) copilotToolRunAdminAction(authToken string, argsJSON string) (string, error) {
-	var args struct {
-		ActionID  string          `json:"actionId"`
-		Method    string          `json:"method"`
-		Path      string          `json:"path"`
-		Query     map[string]any  `json:"query"`
-		Body      json.RawMessage `json:"body"`
-		Confirmed bool            `json:"confirmed"`
-	}
-	if err := json.Unmarshal([]byte(argsJSON), &args); err != nil {
-		return "", err
-	}
-
-	if strings.TrimSpace(args.ActionID) == "list" {
-		routes := copilotAdminRouteRegistry()
-		items := make([]map[string]any, 0, len(routes))
-		for _, r := range routes {
-			items = append(items, map[string]any{
-				"actionId":    r.ID,
-				"method":      r.Method,
-				"path":        r.Path,
-				"write":       r.Write,
-				"description": r.Description,
-			})
-		}
-		b, _ := json.Marshal(map[string]any{"actions": items, "count": len(items)})
-		return string(b), nil
-	}
-
-	route, err := copilotFindAdminRoute(args.ActionID, args.Method, args.Path)
-	if err != nil {
-		b, _ := json.Marshal(map[string]any{"ok": false, "error": err.Error()})
-		return string(b), nil
-	}
-
-	if route.Write && !args.Confirmed {
-		b, _ := json.Marshal(map[string]any{
-			"ok":           false,
-			"applied":      false,
-			"needsConfirm": true,
-			"actionId":     route.ID,
-			"method":       route.Method,
-			"path":         route.Path,
-			"error":        "confirmed must be true for write actions",
-		})
-		return string(b), nil
-	}
-
-	path := route.Path
-	if args.Path != "" && (route.ID == "custom" || strings.HasPrefix(args.Path, route.Path)) {
-		path = args.Path
-	}
-	if len(args.Query) > 0 {
-		q := make([]string, 0, len(args.Query))
-		for k, v := range args.Query {
-			q = append(q, fmt.Sprintf("%s=%v", k, v))
-		}
-		sep := "?"
-		if strings.Contains(path, "?") {
-			sep = "&"
-		}
-		path = path + sep + strings.Join(q, "&")
-	}
-
-	var bodyReader io.Reader
-	if len(args.Body) > 0 && string(args.Body) != "null" {
-		bodyReader = bytes.NewReader(args.Body)
-	}
-
-	req := httptest.NewRequest(route.Method, path, bodyReader)
-	if req == nil {
-		return "", fmt.Errorf("failed to build request")
-	}
-	req.RequestURI = path
-	req.RemoteAddr = "127.0.0.1:1"
-	if authToken != "" {
-		req.Header.Set("Authorization", authToken)
-	}
-	if bodyReader != nil {
-		req.Header.Set("Content-Type", "application/json")
-	}
-
-	rr := httptest.NewRecorder()
-	http.DefaultServeMux.ServeHTTP(rr, req)
-
-	respBody, _ := io.ReadAll(rr.Body)
-	contentType := rr.Header().Get("Content-Type")
-	var parsed any
-	if strings.Contains(contentType, "json") || (len(respBody) > 0 && (respBody[0] == '{' || respBody[0] == '[')) {
-		_ = json.Unmarshal(respBody, &parsed)
-		parsed = copilotRedactSecrets(parsed)
-	} else {
-		parsed = string(respBody)
-		if len(respBody) > 4000 {
-			parsed = string(respBody[:4000]) + "…[truncated]"
-		}
-	}
-
-	out := map[string]any{
-		"ok":       rr.Code >= 200 && rr.Code < 300,
-		"status":   rr.Code,
-		"actionId": route.ID,
-		"method":   route.Method,
-		"path":     path,
-		"write":    route.Write,
-		"applied":  route.Write && rr.Code >= 200 && rr.Code < 300,
-		"response": parsed,
-	}
-	b, _ := json.Marshal(out)
-	return string(b), nil
-}
-
+// copilotCompactActionIndex lists every API route the server registers so the
+// model starts each chat knowing the whole surface.
 func copilotCompactActionIndex() string {
-	routes := copilotAdminRouteRegistry()
+	copilotLoadSource()
 	var b strings.Builder
-	b.WriteString("Admin action index (use run_admin_action actionId=…; writes need confirmed=true):\n")
-	for _, r := range routes {
-		w := "R"
-		if r.Write {
-			w = "W"
+	b.WriteString("Every API route on this server (path [methods] handler@file:line). Read the handler with read_code before calling an unfamiliar route:\n")
+	for _, r := range copilotAPIRoutes {
+		if copilotAPIPathDenied(r.Path) {
+			continue
 		}
-		fmt.Fprintf(&b, "- [%s] %s %s %s — %s\n", w, r.ID, r.Method, r.Path, r.Description)
+		methods := strings.Join(r.Methods, ",")
+		if methods == "" {
+			methods = "?"
+		}
+		fmt.Fprintf(&b, "%s [%s] %s@%s:%d\n", r.Path, methods, r.Handler, r.File, r.Line)
 	}
-	b.WriteString("Also: db_query for guarded SQL; apply_admin_change for legacy write actions; get_admin_config for reads.\n")
 	return b.String()
 }

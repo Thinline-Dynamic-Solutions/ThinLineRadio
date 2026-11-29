@@ -9,136 +9,176 @@ import (
 	"time"
 )
 
-func copilotToolDefinitions() []openAIToolDef {
+func copilotToolDefinitions(shellEnabled bool) []openAIToolDef {
 	stringProp := func(desc string) map[string]any {
 		return map[string]any{"type": "string", "description": desc}
 	}
 	intProp := func(desc string) map[string]any {
 		return map[string]any{"type": "integer", "description": desc}
 	}
-	boolProp := func(desc string) map[string]any {
-		return map[string]any{"type": "boolean", "description": desc}
+	objectProp := func(desc string) map[string]any {
+		return map[string]any{"type": "object", "description": desc}
 	}
-
 	def := func(name, description string, props map[string]any, required []string) openAIToolDef {
 		var d openAIToolDef
 		d.Type = "function"
 		d.Function.Name = name
 		d.Function.Description = description
-		d.Function.Parameters = map[string]any{
-			"type":       "object",
-			"properties": props,
-		}
+		d.Function.Parameters = map[string]any{"type": "object", "properties": props}
 		if len(required) > 0 {
 			d.Function.Parameters["required"] = required
 		}
 		return d
 	}
 
-	objectProp := func(desc string) map[string]any {
-		return map[string]any{"type": "object", "description": desc}
-	}
-
-	return []openAIToolDef{
-		def("get_admin_config",
-			"Read/search TLR admin config. Prefer section=find with query for name lookups. section=tone_sets or talkgroup accepts systemLabel+talkgroupLabel (or query). IDs: systemId vs systemRef vs talkgroupId vs talkgroupRef are different — use find when unsure.",
+	tools := []openAIToolDef{
+		def("call_api",
+			"Call any TLR API route as the signed-in admin, exactly like the admin UI does. This is the main way to read and change anything. Changes (non-GET) are queued for the admin's approval automatically; just call it with the final request.",
 			map[string]any{
-				"section":         stringProp("find, tone_sets, talkgroup, system, systems, summary, options, users, calls, capabilities, ..."),
-				"query":           stringProp("Free-text search, e.g. 'trumbull 78 fd dispatch'"),
-				"systemId":        intProp("DB system id (optional)"),
-				"systemRef":       intProp("Radio systemRef (optional)"),
-				"systemLabel":     stringProp("System name fragment, e.g. Trumbull"),
-				"talkgroupId":     intProp("DB talkgroup id (optional)"),
-				"talkgroupRef":    intProp("Radio talkgroupRef/TGID (optional)"),
-				"talkgroupLabel":  stringProp("Talkgroup name fragment, e.g. 78 FD DISP"),
-				"params":          objectProp("Optional filters for section=calls etc."),
+				"method": stringProp("GET, POST, PUT, PATCH or DELETE"),
+				"path":   stringProp("Route path, e.g. /api/admin/users or /api/admin/systems/save; include IDs in the path where the route expects them"),
+				"query":  objectProp("Query string parameters"),
+				"body":   map[string]any{"description": "JSON request body for POST/PUT/PATCH (object or array)"},
+			},
+			[]string{"method", "path"},
+		),
+		def("find_api",
+			"Search the server's API routes by keyword (path or handler name). Returns method, handler and source location.",
+			map[string]any{
+				"query": stringProp("Keywords, e.g. 'tone set', 'user group', 'retention'"),
+				"limit": intProp("Max routes (default 60)"),
 			},
 			nil,
 		),
-		def("run_admin_action",
-			"Invoke an allowlisted admin API route. Prefer actionId from the action index (or actionId=list). Writes require confirmed=true. Prefer this for mapping, systems order, call natures, unit aliases, transcript review, FS browse, bulk user ops.",
+		def("search_code",
+			"Search the TLR server source code (Go) with a regex. Use it to learn how a feature works, which option controls something, or what fields a request takes.",
 			map[string]any{
-				"actionId":  stringProp("Registry id, or 'list' to enumerate actions"),
-				"method":    stringProp("HTTP method if using path instead of actionId"),
-				"path":      stringProp("Admin API path if not using actionId"),
-				"query":     objectProp("Optional query string key/values"),
-				"body":      objectProp("JSON body for POST/PUT/PATCH"),
-				"confirmed": boolProp("Required true for write actions"),
+				"pattern": stringProp("Regex or text, e.g. 'func \\(admin \\*Admin\\) UsersHandler' or 'noAudioThreshold'"),
+				"file":    stringProp("Limit to files whose name contains this"),
+				"limit":   intProp("Max matches (default 60)"),
 			},
+			[]string{"pattern"},
+		),
+		def("read_code",
+			"Read TLR server source. Give file+line (from find_api/search_code) or symbol (function name). No file lists all files.",
+			map[string]any{
+				"file":   stringProp("File name, e.g. admin.go"),
+				"line":   intProp("Line to start at"),
+				"before": intProp("Lines of context before line"),
+				"lines":  intProp("How many lines (default 150, max 500)"),
+				"symbol": stringProp("Function/method name to jump to"),
+			},
+			nil,
+		),
+		def("db_schema",
+			"Describe the Postgres database. No table: every table with row estimates and size. With table: columns, types, indexes, keys.",
+			map[string]any{"table": stringProp("Table name, e.g. talkgroups")},
 			nil,
 		),
 		def("db_query",
-			"Guarded SQL. SELECT/WITH…SELECT allowed (auto LIMIT). INSERT/UPDATE/DELETE need confirmed=true and allowlisted tables. DDL/multi-statement blocked. Prefer run_admin_action when an admin API exists.",
+			`Run one SQL statement on the TLR Postgres database. Reads run immediately; INSERT/UPDATE/DELETE/DDL are queued for the admin's approval. Identifiers are camelCase, so double-quote them ("talkgroupRef"). In-memory caches for changed tables reload automatically. Prefer call_api when an API route does the same job, since it also runs the server's side effects.`,
 			map[string]any{
-				"sql":       stringProp("Single SQL statement"),
-				"confirmed": boolProp("Required for INSERT/UPDATE/DELETE"),
-				"limit":     intProp("Max rows for SELECT (default 100, max 500)"),
+				"sql":   stringProp("Single SQL statement"),
+				"limit": intProp("Max rows returned (default 100, max 1000)"),
 			},
 			[]string{"sql"},
 		),
-		def("apply_admin_change",
-			"Legacy write helpers (tags, talkgroups, tone sets, patch_options, users, etc.). confirmed=true required for writes. Read actions need no confirm.",
+		def("reload_data",
+			"Reload in-memory data from the database (systems/talkgroups, tags, groups, users, options, api keys, etc.) and push the new config to connected clients.",
+			map[string]any{"tables": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Tables to reload; omit for everything"}},
+			nil,
+		),
+		def("get_admin_config",
+			"Read TLR config quickly. section=find with query resolves systems/talkgroups by name. Other sections: summary, options, systems, system, talkgroup, tone_sets, tags, users, calls, capabilities.",
 			map[string]any{
-				"action":    stringProp("Action name — see summary availableWriteActions/availableReadActions"),
-				"confirmed": boolProp("Must be true for write actions"),
-				"payload":   objectProp("Action-specific JSON body matching the admin API"),
+				"section":        stringProp("find, summary, options, systems, system, talkgroup, tone_sets, tags, users, calls, capabilities"),
+				"query":          stringProp("Free-text search, e.g. 'trumbull 78 fd dispatch'"),
+				"systemId":       intProp("Database system id"),
+				"systemRef":      intProp("Radio system number"),
+				"systemLabel":    stringProp("System name fragment"),
+				"talkgroupId":    intProp("Database talkgroup id"),
+				"talkgroupRef":   intProp("Radio talkgroup id (TGID)"),
+				"talkgroupLabel": stringProp("Talkgroup name fragment"),
+				"params":         objectProp("Filters for section=calls"),
+			},
+			nil,
+		),
+		def("apply_admin_change",
+			"Built-in change helpers that handle the fiddly parts (tone sets, talkgroup tags, users, keyword lists, billing groups, options patches, Radio Reference import). Queued for approval automatically. Actions: "+strings.Join(copilotAdminWriteActionNames(), ", ")+". Read actions: "+strings.Join(copilotAdminReadActionNames(), ", ")+".",
+			map[string]any{
+				"action":  stringProp("Action name"),
+				"payload": objectProp("Action-specific body"),
 			},
 			[]string{"action"},
 		),
 		def("search_logs",
-			"Search server logs by message text, level, and category. Returns recent matching log lines.",
+			"Search server logs by text, level and category.",
 			map[string]any{
-				"search":     stringProp("Substring to match in log messages (optional)"),
-				"level":      stringProp("Filter by level: info, warn, or error (optional)"),
-				"categories": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Log category IDs, e.g. auth, billing, email, calls, transcription"},
-				"limit":      intProp("Max rows to return (default 25, max 50)"),
+				"search":     stringProp("Text to match"),
+				"level":      stringProp("info, warn or error"),
+				"categories": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Category IDs, e.g. auth, billing, email, calls, transcription"},
+				"limit":      intProp("Max rows (default 25, max 50)"),
 				"hours":      intProp("Look back this many hours (default 24)"),
 			},
 			nil,
 		),
 		def("get_server_status",
-			"Snapshot of server version, connected listeners, and enabled integrations (transcription, Stripe, email, OpenAI, Central Management).",
+			"Server version, connected listeners and which integrations are enabled.",
 			map[string]any{},
 			nil,
 		),
 		def("get_system_health_alerts",
-			"List active (non-dismissed) system health alerts such as no-audio, transcription failures, and tone detection issues.",
-			map[string]any{
-				"limit": intProp("Max alerts to return (default 20)"),
-			},
-			nil,
-		),
-		def("list_systems_and_tags",
-			"List systems, tags, and talkgroup counts. Prefer get_admin_config section=systems or section=tags.",
-			map[string]any{},
+			"Active system health alerts (no audio, transcription failures, tone detection issues).",
+			map[string]any{"limit": intProp("Max alerts (default 20)")},
 			nil,
 		),
 		def("audit_talkgroup_tags",
-			"Find talkgroups whose tag may be wrong based on label/name keywords (fire, law, ems, etc.). Optional systemId filter.",
-			map[string]any{
-				"systemId": intProp("Limit audit to one system ID (optional)"),
-			},
+			"Find talkgroups whose tag looks wrong for their name (fire, law, EMS, ...).",
+			map[string]any{"systemId": intProp("Limit to one system")},
 			nil,
 		),
 		def("search_admin_help",
-			"Search embedded TLR admin documentation for how to configure or troubleshoot features.",
+			"Search TLR's built-in admin documentation.",
 			map[string]any{
-				"query": stringProp("Search terms, e.g. stripe webhook, transcription, tags"),
+				"query": stringProp("Search terms"),
 				"limit": intProp("Max articles (default 5)"),
 			},
 			[]string{"query"},
 		),
 	}
+	if shellEnabled {
+		tools = append(tools, def("server_command",
+			"Run a shell command on the TLR host (working directory is the TLR base folder). Every command is shown to the admin for approval first. Use it for things no API covers: disk space, service status, files, network checks, restarting services.",
+			map[string]any{
+				"command":        stringProp("Shell command"),
+				"timeoutSeconds": intProp("Default 120, max 900"),
+			},
+			[]string{"command"},
+		))
+	}
+	return tools
 }
 
 func (admin *Admin) executeCopilotToolCtx(name string, argsJSON string, authToken string) (string, error) {
 	switch name {
-	case "get_admin_config":
-		return admin.copilotToolGetAdminConfig(argsJSON)
-	case "run_admin_action":
-		return admin.copilotToolRunAdminAction(authToken, argsJSON)
+	case "call_api", "run_admin_action":
+		return admin.copilotToolCallAPI(authToken, argsJSON)
+	case "find_api":
+		return admin.copilotToolFindAPI(argsJSON)
+	case "search_code":
+		return admin.copilotToolSearchCode(argsJSON)
+	case "read_code":
+		return admin.copilotToolReadCode(argsJSON)
+	case "db_schema":
+		return admin.copilotToolDBSchema(argsJSON)
 	case "db_query":
 		return admin.copilotToolDBQuery(argsJSON)
+	case "reload_data":
+		return admin.copilotToolReloadData(argsJSON)
+	case "server_command":
+		return admin.copilotToolServerCommand(argsJSON)
+	case "get_admin_config":
+		return admin.copilotToolGetAdminConfig(argsJSON)
 	case "apply_admin_change":
 		return admin.copilotToolApplyAdminChange(argsJSON)
 	case "search_logs":
@@ -238,20 +278,20 @@ func (admin *Admin) copilotToolServerStatus() (string, error) {
 	}
 
 	status := map[string]any{
-		"version":            Version,
-		"listenerCount":      ctrl.Clients.Count(),
-		"systemCount":        len(ctrl.Systems.List),
-		"talkgroupCount":     talkgroupCount,
-		"tagCount":           len(ctrl.Tags.List),
-		"openaiConfigured":   strings.TrimSpace(opts.OpenAIIntegration.APIKey) != "",
-		"openaiModel":        opts.OpenAIIntegration.resolvedChatModel(),
-		"transcriptionEnabled":  opts.TranscriptionConfig.Enabled,
-		"transcriptionProvider": opts.TranscriptionConfig.Provider,
+		"version":                     Version,
+		"listenerCount":               ctrl.Clients.Count(),
+		"systemCount":                 len(ctrl.Systems.List),
+		"talkgroupCount":              talkgroupCount,
+		"tagCount":                    len(ctrl.Tags.List),
+		"openaiConfigured":            strings.TrimSpace(opts.OpenAIIntegration.APIKey) != "",
+		"openaiModel":                 opts.OpenAIIntegration.resolvedChatModel(),
+		"transcriptionEnabled":        opts.TranscriptionConfig.Enabled,
+		"transcriptionProvider":       opts.TranscriptionConfig.Provider,
 		"transcriptionBackupProvider": opts.TranscriptionConfig.BackupProvider,
-		"stripeEnabled":      opts.StripePaywallEnabled,
-		"emailEnabled":       opts.EmailServiceEnabled,
-		"centralManagement":  opts.CentralManagementEnabled,
-		"branding":           opts.Branding,
+		"stripeEnabled":               opts.StripePaywallEnabled,
+		"emailEnabled":                opts.EmailServiceEnabled,
+		"centralManagement":           opts.CentralManagementEnabled,
+		"branding":                    opts.Branding,
 	}
 	b, _ := json.Marshal(status)
 	return string(b), nil
@@ -548,10 +588,10 @@ func (admin *Admin) copilotToolApplyTagDefinitionUpdates(argsJSON string) (strin
 			}
 			list[i] = m
 			applied = append(applied, map[string]any{
-				"tagId":     m["id"],
-				"oldLabel":  oldLabel,
-				"newLabel":  newLabel,
-				"color":     m["color"],
+				"tagId":    m["id"],
+				"oldLabel": oldLabel,
+				"newLabel": newLabel,
+				"color":    m["color"],
 			})
 			found = true
 			break

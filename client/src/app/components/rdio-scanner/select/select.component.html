@@ -395,6 +395,14 @@
               </div>
             </div>
             <div class="detail-header__actions">
+              <button type="button" class="chip-btn view-toggle"
+                [class.is-on]="groupByGroup"
+                [attr.aria-pressed]="groupByGroup"
+                [matTooltip]="groupByGroup ? 'Showing by group, click to show by tag' : 'Showing by tag, click to show by group'"
+                (click)="toggleGroupByGroup()">
+                <mat-icon>{{ groupByGroup ? 'groups' : 'label' }}</mat-icon>
+                {{ groupByGroup ? 'By group' : 'By tag' }}
+              </button>
               <button type="button"
                 class="favorite-toggle"
                 [class.is-favorited]="isSystemFavorite(ds.id)"
@@ -418,18 +426,18 @@
           @if (getTalkgroupsInSystemView(ds).length > 0) {
             <div class="channels-detail-body">
               @for (tagGroup of detailTagGroups; track tagGroup.tag) {
-                <div class="group-card" [class.is-open]="isTagExpanded(ds.id, tagGroup.tag)"
-                  [style.--tag-accent]="getTagColor(tagGroup.tag)">
+                <div class="group-card" [class.is-open]="isTagExpanded(ds.id, cardKey(tagGroup.tag))"
+                  [style.--tag-accent]="groupByGroup ? 'var(--ch-on)' : getTagColor(tagGroup.tag)">
                   <div class="group-card__header"
                     role="button"
                     tabindex="0"
-                    [attr.aria-expanded]="isTagExpanded(ds.id, tagGroup.tag)"
-                    (click)="toggleTag(ds.id, tagGroup.tag, $event)"
-                    (keydown.enter)="toggleTag(ds.id, tagGroup.tag, $event)"
-                    (keydown.space)="rowSpace($event) && toggleTag(ds.id, tagGroup.tag, $event)"
+                    [attr.aria-expanded]="isTagExpanded(ds.id, cardKey(tagGroup.tag))"
+                    (click)="toggleTag(ds.id, cardKey(tagGroup.tag), $event)"
+                    (keydown.enter)="toggleTag(ds.id, cardKey(tagGroup.tag), $event)"
+                    (keydown.space)="rowSpace($event) && toggleTag(ds.id, cardKey(tagGroup.tag), $event)"
                     (contextmenu)="$event.preventDefault()">
                     <span class="group-card__icon group-card__icon--tag">
-                      <mat-icon>{{ getTagIcon(tagGroup.tag) }}</mat-icon>
+                      <mat-icon>{{ groupByGroup ? 'groups' : getTagIcon(tagGroup.tag) }}</mat-icon>
                     </span>
                     <span class="group-card__text">
                       <span class="group-card__title">{{ tagGroup.tag || 'Untagged' }}</span>
@@ -437,6 +445,7 @@
                         {{ getEnabledCountInTag(ds.id, tagGroup.talkgroups) }} of {{ tagGroup.talkgroups.length }} on
                       </span>
                     </span>
+                    @if (!groupByGroup) {
                     <button type="button"
                       class="favorite-toggle"
                       [class.is-favorited]="isTagFavorite(ds.id, tagGroup.tag)"
@@ -445,6 +454,7 @@
                       (click)="toggleFavoriteTag(ds.id, tagGroup.tag, $event)">
                       <mat-icon>{{ isTagFavorite(ds.id, tagGroup.tag) ? 'star' : 'star_border' }}</mat-icon>
                     </button>
+                    }
                     <button type="button" class="tri-switch"
                       role="switch"
                       [attr.data-state]="tagState(ds.id, tagGroup.tag, tagGroup.talkgroups)"
@@ -456,7 +466,7 @@
                     </button>
                     <mat-icon class="chevron">expand_more</mat-icon>
                   </div>
-                  @if (isTagExpanded(ds.id, tagGroup.tag)) {
+                  @if (isTagExpanded(ds.id, cardKey(tagGroup.tag))) {
                     <div class="group-card__body">
                       <div class="talkgroup-list">
                         @for (talkgroup of tagGroup.talkgroups; track talkgroup.id) {
@@ -477,6 +487,14 @@
                               }
                             </div>
                             <span class="row-id">{{ talkgroup.id }}</span>
+                            <button type="button"
+                              class="favorite-toggle"
+                              [class.is-favorited]="isPriorityTalkgroup(ds.id, talkgroup.id)"
+                              [attr.aria-label]="(isPriorityTalkgroup(ds.id, talkgroup.id) ? 'Remove from Priority Play: ' : 'Add to Priority Play: ') + talkgroup.label"
+                              [matTooltip]="isPriorityTalkgroup(ds.id, talkgroup.id) ? 'Priority Play on — plays ahead of normal calls' : 'Priority Play — move calls to front of queue'"
+                              (click)="togglePriorityTalkgroup(ds.id, talkgroup.id, $event)">
+                              <mat-icon>bolt</mat-icon>
+                            </button>
                             <button type="button"
                               class="favorite-toggle"
                               [class.is-favorited]="isFavorite(ds.id, talkgroup.id)"

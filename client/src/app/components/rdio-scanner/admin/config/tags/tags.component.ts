@@ -24,6 +24,7 @@ import { FormArray, FormGroup } from '@angular/forms';
 import { PageEvent } from '@angular/material/paginator';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { RdioScannerAdminService } from '../../admin.service';
+import { ADMIN_PAGE_SIZE_OPTIONS, loadAdminPageSize, saveAdminPageSize } from '../page-size';
 
 @Component({
     selector: 'rdio-scanner-admin-tags',
@@ -38,8 +39,18 @@ export class RdioScannerAdminTagsComponent {
 
     displayedColumns = ['drag', 'color', 'label', 'usage', 'delete'];
 
-    readonly columnSize = 10;
-    readonly pageSize = 20;
+    readonly pageSizeOptions = ADMIN_PAGE_SIZE_OPTIONS;
+    pageSizeChoice = loadAdminPageSize('tags');
+
+    get pageSize(): number {
+        return this.pageSizeChoice || Math.max(1, this.filteredTags.length);
+    }
+
+    /** Rows per column; a page shows the left and right columns. */
+    get columnSize(): number {
+        return Math.ceil(this.pageSize / 2);
+    }
+
     pageIndex = 0;
     searchQuery = '';
 
@@ -100,6 +111,13 @@ export class RdioScannerAdminTagsComponent {
 
     onSearch(value: string): void {
         this.searchQuery = value ?? '';
+        this.pageIndex = 0;
+        this.cdr.markForCheck();
+    }
+
+    onPageSizeChange(size: number): void {
+        this.pageSizeChoice = size;
+        saveAdminPageSize('tags', size);
         this.pageIndex = 0;
         this.cdr.markForCheck();
     }

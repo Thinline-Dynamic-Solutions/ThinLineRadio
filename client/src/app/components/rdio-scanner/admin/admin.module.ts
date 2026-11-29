@@ -51,6 +51,7 @@ import { TransferUserDialogComponent } from './config/users/transfer-user-dialog
 import { DelayModerationDialogComponent } from './config/users/delay-moderation-dialog.component';
 import { AdminRoleDialogComponent } from './config/users/admin-role-dialog.component';
 import { RdioScannerAdminRolesComponent } from './config/admin-roles/admin-roles.component';
+import { RdioScannerAdminSubscriptionBundlesComponent } from './config/subscription-bundles/subscription-bundles.component';
 import { DeleteSystemDialogComponent } from './config/systems/delete-system-dialog.component';
 import { RequestAPIKeyDialogComponent } from './config/options/request-api-key-dialog.component';
 import { RecoverAPIKeyDialogComponent } from './config/options/recover-api-key-dialog.component';
@@ -125,6 +126,7 @@ import { TalkgroupLocationDialogComponent } from './config/systems/system/talkgr
         RelayAccountDialogComponent,
         ServerPathBrowseDialogComponent,
         RdioScannerAdminUserGroupsComponent,
+        RdioScannerAdminSubscriptionBundlesComponent,
         RdioScannerAdminShareLinksComponent,
         RdioScannerAdminServerAlertsComponent,
         RdioScannerAdminDispatchAlertsComponent,

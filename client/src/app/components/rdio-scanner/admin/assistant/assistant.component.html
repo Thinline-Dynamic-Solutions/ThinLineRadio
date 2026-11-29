@@ -4,10 +4,16 @@
       <mat-icon>smart_toy</mat-icon>
       <div>
         <h2>Admin Assistant</h2>
-        <p class="assistant-subtitle">Diagnose issues, search logs, and change TLR admin settings with live progress.</p>
+        <p class="assistant-subtitle">Tell it what you want done on this server. It looks things up, plans the change, and applies it once you approve.</p>
       </div>
     </div>
     <div class="header-actions">
+      <mat-slide-toggle
+        [checked]="autoApprove"
+        (change)="setAutoApprove($event.checked)"
+        matTooltip="Apply routine changes without asking. Deletes, purges, password changes and server commands still ask.">
+        Auto-approve
+      </mat-slide-toggle>
       @if (loading) {
         <button mat-stroked-button type="button" color="warn" (click)="cancel()">
           <mat-icon>stop</mat-icon>
@@ -23,7 +29,7 @@
 
   <div class="assistant-hint admin-section-hint">
     Requires an OpenAI API key under <strong>Config → Options → Integrations → OpenAI Integration</strong>.
-    Writes need confirmation — use the <strong>Confirm apply</strong> chip or reply yes.
+    Every change is shown for approval before it runs, unless Auto-approve is on.
   </div>
 
   @if (!messages.length) {
@@ -45,7 +51,7 @@
     @if (!messages.length && !loading) {
       <div class="chat-empty">
         <mat-icon>forum</mat-icon>
-        <span>Ask about logs, health alerts, tags, Stripe, transcription, mapping, or admin settings.</span>
+        <span>Ask for anything: change settings, add users, fix talkgroups, clean up data, find out why something broke.</span>
       </div>
     }
 
@@ -56,16 +62,57 @@
         [class.assistant]="msg.role === 'assistant'">
         <div class="bubble-role">{{ msg.role === 'user' ? 'You' : 'Assistant' }}</div>
         @if (msg.tools?.length) {
-          <div class="tool-transcript">
+          <details class="tool-transcript">
+            <summary>{{ msg.tools!.length }} step{{ msg.tools!.length === 1 ? '' : 's' }}</summary>
             @for (t of msg.tools; track $index) {
               <span class="tool-chip done" [title]="t.summary || t.name">
                 <mat-icon>build</mat-icon>
-                {{ t.name }}{{ t.summary ? ': ' + t.summary : '' }}
+                {{ t.name }}{{ t.summary ? ' — ' + t.summary : '' }}
               </span>
+            }
+          </details>
+        }
+        <div class="bubble-content">{{ msg.content }}</div>
+        @if (msg.pending?.length && msg.decided) {
+          <div class="pending-decided" [class.rejected]="msg.decided === 'rejected'">
+            <mat-icon>{{ msg.decided === 'approved' ? 'check_circle' : 'block' }}</mat-icon>
+            {{ msg.pending!.length }} queued change{{ msg.pending!.length === 1 ? '' : 's' }} {{ msg.decided }}
+          </div>
+        }
+      </div>
+    }
+
+    @if (openPending.length && !loading) {
+      <div class="pending-card">
+        <div class="pending-header">
+          <mat-icon>fact_check</mat-icon>
+          <span>{{ openPending.length }} change{{ openPending.length === 1 ? '' : 's' }} waiting for your approval</span>
+        </div>
+        @for (p of openPending; track p.id) {
+          <div class="pending-item" [class.dangerous]="p.dangerous">
+            <mat-checkbox
+              [checked]="!excluded.has(p.id)"
+              (change)="togglePending(p.id, $event.checked)">
+              <span class="pending-title">{{ p.title }}</span>
+              @if (p.dangerous) {
+                <span class="pending-badge">can't easily undo</span>
+              }
+            </mat-checkbox>
+            @if (p.detail) {
+              <pre class="pending-detail">{{ p.detail }}</pre>
             }
           </div>
         }
-        <div class="bubble-content">{{ msg.content }}</div>
+        <div class="pending-actions">
+          <button mat-flat-button color="primary" type="button" (click)="approvePending()"
+            [disabled]="excluded.size === openPending.length">
+            <mat-icon>check</mat-icon>
+            Approve{{ excluded.size ? ' selected' : '' }}
+          </button>
+          <button mat-stroked-button type="button" (click)="rejectPending()">
+            Reject
+          </button>
+        </div>
       </div>
     }
 
@@ -78,7 +125,7 @@
         </div>
         @if (activeTools.length) {
           <div class="tool-transcript live">
-            @for (t of activeTools; track t.name + t.status) {
+            @for (t of activeTools; track $index) {
               <span class="tool-chip" [class.running]="t.status === 'running'" [class.done]="t.status === 'done'">
                 <mat-icon>{{ t.status === 'running' ? 'hourglass_empty' : 'check_circle' }}</mat-icon>
                 {{ t.name }}{{ t.summary ? ' — ' + t.summary : '' }}
@@ -89,18 +136,6 @@
       </div>
     }
   </div>
-
-  @if (awaitingConfirm && !loading) {
-    <div class="confirm-row">
-      <span class="confirm-label">Apply the pending change?</span>
-      <button mat-flat-button color="primary" type="button" (click)="confirmApply()">
-        Confirm apply
-      </button>
-      <button mat-stroked-button type="button" (click)="cancelApply()">
-        Cancel
-      </button>
-    </div>
-  }
 
   @if (error) {
     <div class="chat-error">
@@ -114,10 +149,10 @@
       #inputBox
       class="chat-input"
       rows="2"
-      placeholder="Ask the assistant… (Enter to send, Shift+Enter for newline)"
+      placeholder="Tell the assistant what to do… (Enter to send, Shift+Enter for newline)"
       [(ngModel)]="input"
       [disabled]="loading"
-    (keydown)="onKeydown($event)"></textarea>
+      (keydown)="onKeydown($event)"></textarea>
     <button
       mat-flat-button
       color="primary"

@@ -6,31 +6,108 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"os"
+	"runtime"
 	"strings"
+	"time"
 )
 
-const copilotSystemPrompt = `You are the ThinLine Radio (TLR) Admin Assistant — a full admin/server copilot with access to config, admin APIs, and guarded SQL.
+const copilotSystemPromptBase = `You are the ThinLine Radio (TLR) Admin Assistant. You are talking to the server's administrator, who has full authority over this server. Your job is to get done whatever they ask — configuration, users, billing, systems and talkgroups, tone sets, alerts, transcription, mapping, data cleanup, diagnostics, anything — not to explain how they could do it themselves.
 
-IDs (critical — do not confuse):
-- systemId = database PK (e.g. OH Trumbull is often systemId 44)
-- systemRef = radio system number (OH Trumbull systemRef may be 78 — that is NOT a talkgroup)
-- talkgroupId = database PK
-- talkgroupRef = radio TGID (e.g. "78 FD DISP" may be talkgroupRef 46043)
-When a user says "talkgroup 78 FD dispatch on Trumbull", use section=find or section=tone_sets with query/systemLabel/talkgroupLabel — never guess IDs.
+How you work:
+- You act through the same API the admin UI uses (call_api), the database (db_query, db_schema), and the server's own source code (find_api, search_code, read_code). Between them, anything the admin UI can do, you can do, plus anything the database allows.
+- When you don't know how something works or what a route expects, read the code: find the route in the list below or with find_api, then read_code at the handler's file:line to see its method, request body and query parameters. Never guess payload shapes for a change; read the handler first.
+- Don't ask the admin for IDs or details you can look up. Resolve names yourself (get_admin_config section=find, or SQL).
+- Prefer call_api for changes because handlers also update memory, notify clients and run side effects. Use db_query when no route fits, for bulk edits, or to inspect data. After SQL changes the matching in-memory data reloads automatically.
+- Many list endpoints replace the whole list on save (PUT of tags, groups, api keys, downstreams, dirwatch). Read the current list first, change only what's needed, and send the complete list back.
+- Values shown as [redacted] are secrets hidden from you. Never send [redacted] back; leave those fields out.
+- Break big jobs into steps and keep going until the job is done. If something fails, read the error, check the code, and try another way before reporting a problem.
 
-Workflow:
-1. Discover with get_admin_config section=find query="…" or section=tone_sets / section=talkgroup with systemLabel+talkgroupLabel.
-2. Use run_admin_action for admin APIs (mapping, call natures, unit aliases, transcript review, systems order, FS browse, bulk users). actionId=list if unsure.
-3. Use apply_admin_change for legacy writes (update_talkgroup_tone_sets, patch_options, tags, users, etc.) with confirmed=true after summarizing.
-4. Use db_query freely for diagnostics (SELECT on allowlisted tables). Writes need confirmed=true. Prefer SQL when a hand-written section is missing — explore, don't stop.
-5. search_logs / get_system_health_alerts for ops diagnostics.
+Changes and approval:
+- Just call the change you want. The server automatically holds every change (non-GET call_api, data-changing SQL, apply_admin_change, server commands) and shows it to the admin with Approve/Reject buttons. A held call returns "queued": that means it has not run yet; don't repeat it.
+- You may queue several changes in one turn. Do the reads first so the queued changes are exact, then end your turn with a short plain summary of what will change.
+- When the admin approves, you'll see each result. Check it worked (re-read if needed) and continue.
 
-Rules:
-- Never invent IDs or config — resolve first (find / SQL).
-- On tool errors, retry with find/SQL instead of telling the admin you cannot do it.
-- Writes require confirmation (Confirm chip or confirmed=true).
-- Secrets are redacted. No DDL, no binary uploads, no server binary updates.
-- Be concise; return the actual data the admin asked for.`
+IDs (easy to mix up):
+- systemId / talkgroupId = database primary keys.
+- systemRef = the radio system number; talkgroupRef = the radio talkgroup ID (TGID). "78" in "78 FD DISP" is part of a label, not an ID.
+
+Database: Postgres. Table and column names are camelCase, so always double-quote identifiers, e.g. SELECT "talkgroupId","label" FROM "talkgroups" WHERE "systemId"=44.
+
+Style: be brief and concrete. Report what you found or did, with the real numbers and names. Use short lists, not essays.`
+
+func (admin *Admin) copilotSystemPrompt(shell bool) string {
+	var b strings.Builder
+	b.WriteString(copilotSystemPromptBase)
+	b.WriteString("\n\nThis server: TLR ")
+	b.WriteString(Version)
+	fmt.Fprintf(&b, ", %s/%s", runtime.GOOS, runtime.GOARCH)
+	if _, err := os.Stat("/.dockerenv"); err == nil {
+		b.WriteString(", running in Docker")
+	}
+	if admin.Controller.Config != nil {
+		fmt.Fprintf(&b, ", base folder %s", admin.Controller.Config.BaseDir)
+	}
+	systems, talkgroups := 0, 0
+	if admin.Controller.Systems != nil {
+		for _, s := range admin.Controller.Systems.List {
+			systems++
+			if s.Talkgroups != nil {
+				talkgroups += len(s.Talkgroups.List)
+			}
+		}
+	}
+	fmt.Fprintf(&b, ", %d systems, %d talkgroups, server time %s.\n", systems, talkgroups, time.Now().Format(time.RFC1123))
+	if shell {
+		b.WriteString("Server commands are enabled: server_command runs shell commands on the host (each one needs the admin's approval).\n")
+	} else {
+		b.WriteString("Server commands are disabled. If a task truly needs the host shell, say the owner can add `assistant_shell = true` to thinline-radio.ini and restart TLR.\n")
+	}
+	b.WriteString("\n")
+	b.WriteString(copilotCompactActionIndex())
+	return b.String()
+}
+
+type copilotChatRequest struct {
+	Messages []struct {
+		Role    string `json:"role"`
+		Content string `json:"content"`
+	} `json:"messages"`
+	Transcript  []OpenAIChatMessage `json:"transcript"`
+	Message     string              `json:"message"`
+	Approve     []string            `json:"approve"`
+	Reject      []string            `json:"reject"`
+	AutoApprove bool                `json:"autoApprove"`
+}
+
+// toRunRequest accepts either the full transcript plus a new message or
+// decisions, or the older plain list of chat messages.
+func (req copilotChatRequest) toRunRequest(auth string) (copilotRunRequest, error) {
+	run := copilotRunRequest{
+		Transcript:  req.Transcript,
+		UserMessage: req.Message,
+		Approve:     req.Approve,
+		Reject:      req.Reject,
+		AutoApprove: req.AutoApprove,
+		AuthToken:   auth,
+	}
+	if len(run.Transcript) == 0 && strings.TrimSpace(run.UserMessage) == "" && len(req.Messages) > 0 {
+		msgs := make([]OpenAIChatMessage, 0, len(req.Messages))
+		for _, m := range req.Messages {
+			msgs = append(msgs, OpenAIChatMessage{Role: m.Role, Content: m.Content})
+		}
+		msgs = copilotTruncateHistory(msgs)
+		if n := len(msgs); n > 0 && msgs[n-1].Role == "user" {
+			run.UserMessage = msgs[n-1].Content
+			msgs = msgs[:n-1]
+		}
+		run.Transcript = msgs
+	}
+	if strings.TrimSpace(run.UserMessage) == "" && len(run.Approve) == 0 && len(run.Reject) == 0 {
+		return run, fmt.Errorf("message required")
+	}
+	return run, nil
+}
 
 // CopilotChatHandler handles POST /api/admin/copilot/chat (non-streaming JSON).
 func (admin *Admin) CopilotChatHandler(w http.ResponseWriter, r *http.Request) {
@@ -45,20 +122,16 @@ func (admin *Admin) CopilotChatHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var req struct {
-		Messages []struct {
-			Role    string `json:"role"`
-			Content string `json:"content"`
-		} `json:"messages"`
-	}
+	var req copilotChatRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		w.WriteHeader(http.StatusBadRequest)
 		json.NewEncoder(w).Encode(map[string]string{"error": "invalid request body"})
 		return
 	}
-	if len(req.Messages) == 0 {
+	run, err := req.toRunRequest(auth)
+	if err != nil {
 		w.WriteHeader(http.StatusBadRequest)
-		json.NewEncoder(w).Encode(map[string]string{"error": "messages required"})
+		json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
 		return
 	}
 
@@ -70,22 +143,10 @@ func (admin *Admin) CopilotChatHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	msgs := make([]OpenAIChatMessage, 0, len(req.Messages))
-	for _, m := range req.Messages {
-		msgs = append(msgs, OpenAIChatMessage{Role: m.Role, Content: m.Content})
-	}
-
-	content, toolsUsed, err := admin.runCopilotChat(copilotRunRequest{
-		Messages:  msgs,
-		AuthToken: auth,
-	})
+	res, err := admin.runCopilotChat(run)
 	if err != nil {
 		admin.Controller.Logs.LogEvent(LogLevelWarn, fmt.Sprintf("copilot chat: %s", err.Error()))
-		status := http.StatusBadGateway
-		if strings.Contains(err.Error(), "maximum tool rounds") {
-			status = http.StatusInternalServerError
-		}
-		w.WriteHeader(status)
+		w.WriteHeader(http.StatusBadGateway)
 		json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
 		return
 	}
@@ -94,8 +155,10 @@ func (admin *Admin) CopilotChatHandler(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(map[string]any{
 		"message": map[string]string{
 			"role":    "assistant",
-			"content": content,
+			"content": res.Content,
 		},
-		"toolsUsed": toolsUsed,
+		"toolsUsed":  res.ToolsUsed,
+		"pending":    res.Pending,
+		"transcript": res.Transcript,
 	})
 }

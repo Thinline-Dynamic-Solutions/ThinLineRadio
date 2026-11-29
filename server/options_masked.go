@@ -28,6 +28,7 @@ import (
 // Keep in sync with the "sensitive" flags in central-management's settings catalog.
 var sensitiveOptionKeys = map[string]bool{
 	"radioReferencePassword":   true,
+	"s3SecretKey":              true,
 	"radioReferenceAPIKey":     true,
 	"emailServiceApiKey":       true,
 	"emailSendGridApiKey":      true,

@@ -248,7 +248,7 @@ func (controller *Controller) purgeTalkgroups(systemId uint64, ids []uint64) {
 	total := int64(0)
 	lastLog := time.Now()
 	for {
-		res, err := controller.Database.Sql.Exec(
+		n, err := controller.Calls.deleteCalls(controller.Database,
 			fmt.Sprintf(`DELETE FROM "calls" WHERE "callId" IN (SELECT "callId" FROM "calls" WHERE "systemId" = $1 AND "talkgroupId" = ANY($2) LIMIT %d)`, talkgroupPurgeBatch),
 			systemId, arr,
 		)
@@ -256,7 +256,6 @@ func (controller *Controller) purgeTalkgroups(systemId uint64, ids []uint64) {
 			controller.Logs.LogEvent(LogLevelError, fmt.Sprintf("talkgroup removal: deleting calls stopped after %d: %v. The talkgroups were kept; remove them again to retry.", total, err))
 			return
 		}
-		n, _ := res.RowsAffected()
 		total += n
 		if n == 0 {
 			break

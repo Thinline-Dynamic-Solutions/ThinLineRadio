@@ -1,5 +1,51 @@
 # Change log
 
+## Version 26.12.01 - Released November 28, 2026
+
+### Added
+
+- **Audio storage outside the database** (requested in [#235](https://github.com/Thinline-Dynamic-Solutions/ThinLineRadio/issues/235))
+  - New **Options → Storage** panel chooses where new call audio is kept: the database (still the default), a folder on the server, or S3-compatible storage (AWS, Cloudflare R2, Backblaze B2, MinIO and similar, with a path-style option for MinIO).
+  - Each call records where its audio lives, so changing the setting never breaks older calls. If a folder or S3 write fails, that call's audio is kept in the database and a warning is logged.
+  - Every place that reads audio uses the stored location: playback, the audio download link, transcription, downstreams, tone history, the delay moderation preview and transcript review. Recently played S3 audio is cached in memory (64 MB by default).
+  - Deleting calls removes their files, including retention pruning, purge all, deleting by ID and removing a talkgroup. A daily cleanup also removes files no call points to. It only touches files named the way the server writes them, and only once they're an hour old.
+  - **Move audio** moves existing calls into the saved location in the background, with a progress bar, and can be stopped. **Test** writes, reads back and deletes a test file with the unsaved settings. The panel also shows call counts per location, the calls table size and free disk space.
+  - Moving audio out of the database frees space PostgreSQL can reuse, but the database files only shrink on disk after `VACUUM FULL` or `pg_repack`. Audio kept in a folder or S3 is not part of database backups, so back it up separately.
+- **Subscription bundles** (requested in [#332](https://github.com/Thinline-Dynamic-Solutions/ThinLineRadio/issues/332))
+  - New **Admin → Subscription Bundles** page groups tiers, such as counties, into one bundle billed by quantity on a graduated Stripe price (for example 5 counties for $5/month, then $1 for each extra). Each bundle has monthly and annual prices, member groups, an optional cap, an optional All Access group, tax settings and trial days. **Check Stripe prices** checks the prices are set up correctly, and saves that conflict are refused with the reason.
+  - The listener tier picker on the web scanner and mobile web shows the running bundle total and the cap. At the cap it offers All Access. Adding or removing counties, or switching to and from All Access, is one prorated change on the same Stripe subscription.
+  - Pricing options can be hidden. Hidden prices still grant access to existing subscribers but are left out of the picker and the plan list apps receive.
+  - The mobile app works with bundles without an update. Its county prices read as the bundle price, "Included in County Bundle" or the extra per-county price, and refusals such as reaching the cap show the server's message.
+  - A mismatch between Stripe and a listener's access is logged and listed under **Billing mismatches** on the Subscription Bundles page, and never removes access.
+- **Admin assistant rebuilt to carry out admin requests**
+  - The assistant can now use any of the server's admin API routes, look up how each one works, and read and change the database. After a database change, the affected settings and talkgroups refresh in the running server without a restart.
+  - It keeps the whole conversation, including what it has looked up, and the chat stays open when switching admin pages. It can work through up to 40 steps per message, running lookups at the same time, and sums up what's left if it runs out.
+  - Every change is held for approval on a card showing exactly what will run, either the API request or the full SQL. Approving runs exactly that, once. A new **Auto-approve** switch applies routine changes without asking. Deletes, purges, password and API key changes, SQL without a `WHERE`, table structure changes and server commands always ask.
+  - Passwords and API keys are still hidden from the AI model. A change that would send a hidden value back is refused, so a real secret can't be overwritten. SQL that reaches outside the database, such as reading server files or changing database roles, is refused.
+  - **Options → Integrations → OpenAI → Admin Assistant model** sets the model the assistant uses. Leave it blank to use the chat model. Larger models handle multi-step requests much better than mini models.
+  - Running commands on the server is off by default. To allow it, add `assistant_shell = true` to `thinline-radio.ini` and restart. Every command needs approval.
+- **Priority Play** (requested in [#335](https://github.com/Thinline-Dynamic-Solutions/ThinLineRadio/issues/335))
+  - The bolt icon on a talkgroup in **Channels** adds it to the listener's Priority Play list. When calls are queued, calls from those talkgroups play ahead of the rest, in the order they arrived, without cutting off the call that's playing.
+  - With an empty list, calls play in the order received, as before.
+- **Channels by group on the web scanner**
+  - Each system in **Channels** has a **By tag / By group** switch, matching the mobile app. By group lists talkgroups under their radio groups, with an on/off switch for each group. A talkgroup in several groups appears under each, and talkgroups with no group are listed under **Ungrouped**. The browser remembers the choice.
+- **Tone sets that alert on transcript keywords** (requested in [#334](https://github.com/Thinline-Dynamic-Solutions/ThinLineRadio/issues/334))
+  - Each tone set has optional **Transcript keywords**. A tone set with keywords waits for the transcript and only alerts when one of them is heard. **Alert if no keyword matches** sends the alert anyway when none is heard.
+  - A tone set with keywords and no tones works on an alerting talkgroup, so one shared paging talkgroup can be split into separate Fire, EMS or unit alerts.
+- **Tone set improvements** (requested in [#333](https://github.com/Thinline-Dynamic-Solutions/ThinLineRadio/issues/333))
+  - Tone patterns heard fewer than 3 times are listed in auto-learn with their audio and transcripts, and can be added right away instead of waiting for a third call.
+  - Each tone set card has a history button that shows its most recent matched calls, with times, transcripts and audio.
+  - Auto-learned tone sets are named after the talkgroup and tones, for example `73FDPAGE 594-422` or `73FDPAGE 594Hz`, instead of `Learned AB`.
+- **Turn off duplicate detection for one talkgroup** (requested in [#336](https://github.com/Thinline-Dynamic-Solutions/ThinLineRadio/issues/336))
+  - The talkgroup settings now have **Disable duplicate detection**, so calls on that talkgroup are never dropped as duplicates.
+- **Page size on Tags and Groups** (requested in [#339](https://github.com/Thinline-Dynamic-Solutions/ThinLineRadio/issues/339))
+  - **Admin → Tags** and **Admin → Groups** can show 20, 50, 100 or 200 rows per page, or all of them.
+- **System and talkgroup lists in the public API** (requested in [#331](https://github.com/Thinline-Dynamic-Solutions/ThinLineRadio/issues/331))
+  - `GET /api/public/v1/systems` lists the systems the key can access, with ID, ref, label, type and talkgroup count.
+  - `GET /api/public/v1/talkgroups` lists talkgroups with their ID, ref, label, name, tag, groups and system. Filter with `?systemId=` or `?systemRef=`. Both use the `transcripts` scope and the key owner's access.
+
+---
+
 ## Version 26.11.27 - Released November 27, 2026
 
 ### Added

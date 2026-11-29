@@ -35,6 +35,15 @@
       </button>
     }
 
+    @if (!limited) {
+      <button type="button" class="sidebar-item"
+        [class.active]="activeSection === 'subscription-bundles'"
+        (click)="setSection('subscription-bundles')">
+        <mat-icon>inventory_2</mat-icon>
+        <span>Subscription Bundles</span>
+      </button>
+    }
+
     @if (sectionAllowed('users')) {
       <button type="button" class="sidebar-item"
         [class.active]="activeSection === 'users'"
@@ -286,6 +295,8 @@
       </rdio-scanner-admin-tools>
     } @else if (activeSection === 'admin-roles') {
       <rdio-scanner-admin-roles></rdio-scanner-admin-roles>
+    } @else if (activeSection === 'subscription-bundles') {
+      <rdio-scanner-admin-subscription-bundles></rdio-scanner-admin-subscription-bundles>
     } @else if (activeSection === 'call-natures') {
       <rdio-scanner-admin-call-natures></rdio-scanner-admin-call-natures>
     } @else if (activeSection === 'assistant') {

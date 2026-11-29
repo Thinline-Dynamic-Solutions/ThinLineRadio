@@ -15,7 +15,7 @@
       <!-- Pre-built multi-tier items (no picker) -->
       @if (checkoutItems?.length) {
         <div class="subscription-info">
-          <p>You have {{ checkoutItems!.length }} unpaid tier{{ checkoutItems!.length === 1 ? '' : 's' }} to subscribe to. They will be billed together on one subscription.</p>
+          <p>{{ checkoutItems!.length }} tier{{ checkoutItems!.length === 1 ? '' : 's' }} will be billed together on one subscription.</p>
         </div>
         <div class="pricing-options">
           @for (item of checkoutItems; track item) {

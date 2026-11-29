@@ -1177,6 +1177,20 @@
               }
             </mat-form-field>
           </div>
+          <div class="row">
+            <p>
+              <span class="mat-body">Admin Assistant model</span><br>
+              <span class="mat-caption">Model the Admin Assistant runs on. Larger models handle multi-step server changes much better than mini models. Leave blank to use the chat model above. Any model name your API endpoint serves is accepted.</span>
+            </p>
+            <mat-form-field floatLabel="auto">
+              <input type="text" matInput formControlName="assistantModel" placeholder="Same as chat model" list="assistant-model-suggestions" autocomplete="off">
+              <datalist id="assistant-model-suggestions">
+                <option value="gpt-5.4"></option>
+                <option value="gpt-5.4-mini"></option>
+                <option value="gpt-4o"></option>
+              </datalist>
+            </mat-form-field>
+          </div>
         </ng-container>
         <!-- Gemini Integration (same stored key as Transcription → Gemini) -->
         <div id="opt-gemini-integration" class="row" style="margin-top: 16px;">
@@ -1469,6 +1483,228 @@
       </div>
         </section>
     }
+    <!-- ═══════════════════════════════════════════════════════════════════════════ -->
+    <!-- AUDIO STORAGE -->
+    <!-- ═══════════════════════════════════════════════════════════════════════════ -->
+@if (activePanel === 'storage') {
+    <section class="options-section" id="opt-panel-storage">
+      <header class="options-section-header">
+        <div class="options-section-heading">
+          <h3 class="options-section-title">{{ panelTitle('storage') }}</h3>
+          <p class="options-section-desc">{{ panelDescription('storage') }}</p>
+        </div>
+        <ng-container *ngTemplateOutlet="panelSaveBar; context: { panelId: 'storage' }"></ng-container>
+      </header>
+<div class="panel-content" formGroupName="audioStorage">
+        <div class="row">
+          <p>
+            <span class="mat-body">Store New Call Audio In</span><br>
+            <span class="mat-caption">Keeping audio out of the database keeps it small, so backups, vacuums and upgrades stay quick. Each call remembers where its audio was saved, so changing this never breaks older calls. If a folder or S3 write fails, that call's audio is kept in the database instead and a warning is logged.</span>
+          </p>
+          <mat-form-field floatLabel="auto">
+            <mat-select formControlName="mode" placeholder="Storage">
+              <mat-option value="database">Database (default)</mat-option>
+              <mat-option value="filesystem">Folder on this server</mat-option>
+              <mat-option value="s3">S3-compatible storage</mat-option>
+            </mat-select>
+          </mat-form-field>
+        </div>
+
+        @if (audioStorageMode === 'filesystem') {
+          <div class="row">
+            <p>
+              <span class="mat-body">Audio Folder</span><br>
+              <span class="mat-caption">Folder on the ThinLine Radio server. Leave empty to use <code>audio</code> next to the server's data. Relative paths are inside the data folder. Files are organized by date (<code>YYYY/MM/DD</code>). Back this folder up alongside the database.</span>
+            </p>
+            <div class="config-sync-path-row">
+              <mat-form-field floatLabel="auto" class="config-sync-path-field">
+                <input type="text" matInput formControlName="path" [placeholder]="audioStorageStatus?.filesystemRoot || 'audio'" autocomplete="off">
+              </mat-form-field>
+              <button mat-stroked-button type="button" (click)="browseAudioStoragePath()">
+                <mat-icon>folder_open</mat-icon>
+                Browse…
+              </button>
+            </div>
+          </div>
+        }
+
+        @if (audioStorageMode === 's3') {
+          <div class="row">
+            <p>
+              <span class="mat-body">S3 Endpoint</span><br>
+              <span class="mat-caption">Leave empty for AWS S3. For other providers enter their endpoint, for example <code>https://&lt;account&gt;.r2.cloudflarestorage.com</code>, <code>https://s3.us-west-004.backblazeb2.com</code> or <code>http://minio:9000</code>.</span>
+            </p>
+            <mat-form-field floatLabel="auto">
+              <input type="text" matInput formControlName="s3Endpoint" placeholder="https://s3.us-east-1.amazonaws.com" autocomplete="off">
+            </mat-form-field>
+          </div>
+          <div class="row">
+            <p>
+              <span class="mat-body">Region</span><br>
+              <span class="mat-caption">For example <code>us-east-1</code>. Cloudflare R2 uses <code>auto</code>.</span>
+            </p>
+            <mat-form-field floatLabel="auto">
+              <input type="text" matInput formControlName="s3Region" placeholder="us-east-1" autocomplete="off">
+            </mat-form-field>
+          </div>
+          <div class="row">
+            <p>
+              <span class="mat-body">Bucket</span><br>
+              <span class="mat-caption">The bucket must already exist. Keep it private: listeners get audio through this server, never straight from the bucket.</span>
+            </p>
+            <mat-form-field floatLabel="auto">
+              <input type="text" matInput formControlName="s3Bucket" placeholder="my-radio-audio" autocomplete="off">
+            </mat-form-field>
+          </div>
+          <div class="row">
+            <p>
+              <span class="mat-body">Key Prefix</span><br>
+              <span class="mat-caption">Optional folder inside the bucket, such as <code>thinline/audio</code>. Changing it only affects new calls.</span>
+            </p>
+            <mat-form-field floatLabel="auto">
+              <input type="text" matInput formControlName="s3Prefix" placeholder="(none)" autocomplete="off">
+            </mat-form-field>
+          </div>
+          <div class="row">
+            <p>
+              <span class="mat-body">Access Key</span><br>
+              <span class="mat-caption">Needs permission to read, write, delete and list objects in the bucket.</span>
+            </p>
+            <mat-form-field floatLabel="auto">
+              <input type="text" matInput formControlName="s3AccessKey" autocomplete="off">
+            </mat-form-field>
+          </div>
+          <div class="row">
+            <p>
+              <span class="mat-body">Secret Key</span><br>
+            </p>
+            <mat-form-field floatLabel="auto">
+              <input type="password" matInput formControlName="s3SecretKey" autocomplete="new-password">
+            </mat-form-field>
+          </div>
+          <div class="row">
+            <p>
+              <span class="mat-body">Path-Style URLs</span><br>
+              <span class="mat-caption">Turn on for MinIO and other self-hosted servers that expect <code>endpoint/bucket/key</code> instead of <code>bucket.endpoint/key</code>.</span>
+            </p>
+            <div>
+              <mat-slide-toggle color="primary" formControlName="s3PathStyle"></mat-slide-toggle>
+            </div>
+          </div>
+          <div class="row">
+            <p>
+              <span class="mat-body">Memory Cache (MB)</span><br>
+              <span class="mat-caption">Recently received and played calls are kept in memory so replays don't wait on S3. 0 turns the cache off. Default 64.</span>
+            </p>
+            <mat-form-field floatLabel="auto">
+              <input type="number" min="0" max="4096" step="16" matInput formControlName="s3CacheMB" autocomplete="off">
+            </mat-form-field>
+          </div>
+        }
+
+        @if (audioStorageMode !== 'database') {
+          <div class="row">
+            <p>
+              <span class="mat-body">Test These Settings</span><br>
+              <span class="mat-caption">Writes, reads back and deletes a small test file using the values above, before you save them.</span>
+              @if (audioStorageTestResult) {
+                <br>
+                @if (audioStorageTestResult.ok) {
+                  <span class="mat-caption" style="color:#81c784;">Working: write {{ audioStorageTestResult.writeMs }} ms, read {{ audioStorageTestResult.readMs }} ms.</span>
+                } @else {
+                  <span class="mat-caption" style="color:#e57373;">{{ audioStorageTestResult.error }}</span>
+                }
+              }
+            </p>
+            <div>
+              <button mat-stroked-button type="button" (click)="testAudioStorageSettings()" [disabled]="audioStorageTesting">
+                <mat-icon>science</mat-icon>
+                {{ audioStorageTesting ? 'Testing…' : 'Test' }}
+              </button>
+            </div>
+          </div>
+        }
+
+        <div class="row" style="margin-top: 16px;">
+          <p>
+            <span class="mat-body">Where Audio Is Now</span><br>
+            <span class="mat-caption">
+              Saved setting: {{ audioStorageModeLabel(audioStorageStatus?.mode || 'database') }}.
+              Calls table size: {{ formatStorageBytes(audioStorageStatus?.callsTableBytes) }}.
+              @if (audioStorageStatus?.mode === 'filesystem' && audioStorageStatus?.filesystemFreeBytes != null) {
+                Free space on the audio disk: {{ formatStorageBytes(audioStorageStatus?.filesystemFreeBytes) }} of {{ formatStorageBytes(audioStorageStatus?.filesystemTotalBytes) }}.
+              }
+            </span>
+            @if (audioStorageStatus?.counts; as counts) {
+              <br>
+              <span class="mat-caption">Calls with audio in the database: {{ counts.database | number }} · in the folder: {{ counts.filesystem | number }} · in S3: {{ counts.s3 | number }}</span>
+            }
+          </p>
+          <div>
+            <button mat-stroked-button type="button" (click)="refreshAudioStorageStatus(true)" [disabled]="audioStorageCountsLoading">
+              <mat-icon>refresh</mat-icon>
+              {{ audioStorageCountsLoading ? 'Counting…' : 'Count calls' }}
+            </button>
+          </div>
+        </div>
+
+        <div class="row">
+          <p>
+            <span class="mat-body">Move Existing Audio</span><br>
+            <span class="mat-caption">Moves audio for calls already recorded into {{ audioStorageMoveTarget }}, the saved setting. Calls stay playable while it runs. After moving out of the database, Postgres reuses the freed space for new data, but the database files on disk only shrink after a <code>VACUUM FULL</code> or <code>pg_repack</code> during a maintenance window.</span>
+            @if (audioStorageStatus?.migration; as migration) {
+              @if (migration.phase) {
+                <br>
+                <span class="mat-caption">
+                  @switch (migration.phase) {
+                    @case ('counting') { Counting calls to move… }
+                    @case ('moving') { Moving: {{ migration.moved | number }} of {{ migration.total | number }} ({{ audioMigrationPercent() }}%) }
+                    @case ('vacuum') { Moved {{ migration.moved | number }} calls. Running VACUUM on the calls table… }
+                    @case ('done') { Finished: {{ migration.moved | number }} moved to {{ audioStorageModeLabel(migration.target) }}. }
+                    @case ('cancelled') { Stopped after {{ migration.moved | number }} of {{ migration.total | number }}. }
+                    @case ('failed') { Stopped with an error after {{ migration.moved | number }} calls. }
+                  }
+                  @if (migration.failed) { {{ migration.failed | number }} could not be moved. }
+                </span>
+                @if (migration.lastError) {
+                  <br><span class="mat-caption" style="color:#e57373;">Last error: {{ migration.lastError }}</span>
+                }
+              }
+              @if (migration.running && migration.phase === 'moving') {
+                <mat-progress-bar mode="determinate" [value]="audioMigrationPercent()" style="margin-top: 8px;"></mat-progress-bar>
+              }
+            }
+          </p>
+          <div>
+            @if (audioStorageStatus?.migration?.running) {
+              <button mat-stroked-button color="warn" type="button" (click)="cancelAudioStorageMigration()">
+                <mat-icon>stop</mat-icon>
+                Stop
+              </button>
+            } @else {
+              <button mat-stroked-button color="primary" type="button" (click)="startAudioStorageMigration()" [disabled]="!audioStorageStatus">
+                <mat-icon>drive_file_move</mat-icon>
+                Move audio
+              </button>
+            }
+          </div>
+        </div>
+
+        <div class="row">
+          <p>
+            <span class="mat-body">Clean Up Orphaned Files</span><br>
+            <span class="mat-caption">Removes stored audio that no call points to any more, for example after deleting a whole system. This also runs automatically once a day after pruning. Only files this server wrote are touched, and only once they are an hour old.</span>
+          </p>
+          <div>
+            <button mat-stroked-button type="button" (click)="sweepAudioStorage()">
+              <mat-icon>cleaning_services</mat-icon>
+              Clean up now
+            </button>
+          </div>
+        </div>
+</div>
+    </section>
+}
     <!-- ═══════════════════════════════════════════════════════════════════════════ -->
     <!-- STRIPE PAYMENTS -->
     <!-- ═══════════════════════════════════════════════════════════════════════════ -->

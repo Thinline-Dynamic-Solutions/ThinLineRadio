@@ -17,6 +17,7 @@ var copilotSecretKeyNames = map[string]bool{
 	"openaiApiKey": true, "openAIApiKey": true, "apiKeyValue": true,
 	"deviceToken": true, "refreshToken": true, "accessToken": true,
 	"pin": true, // user PINs
+	"s3SecretKey": true, "s3AccessKey": true,
 }
 
 // copilotRedactSecrets walks JSON-compatible values and redacts secret-looking keys.

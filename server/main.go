@@ -423,12 +423,15 @@ func main() {
 	http.HandleFunc("/api/admin/tone-import", wrapHandler(controller.Admin.requireLocalhost(controller.Admin.ToneImportHandler)).ServeHTTP)
 	http.HandleFunc("/api/admin/sync-tone-sets", wrapHandler(controller.Admin.requireLocalhost(controller.Admin.SyncToneSetsHandler)).ServeHTTP)
 	http.HandleFunc("/api/admin/tone-history-analyze", wrapHandler(controller.Admin.requireLocalhost(controller.Admin.ToneHistoryAnalyzeHandler)).ServeHTTP)
+	http.HandleFunc("/api/admin/tone-set-recent-calls", wrapHandler(controller.Admin.requireLocalhost(controller.Admin.ToneSetRecentCallsHandler)).ServeHTTP)
 	http.HandleFunc("/api/admin/unit-alias-suggestions", wrapHandler(controller.Admin.requireLocalhost(controller.Admin.UnitAliasSuggestionsHandler)).ServeHTTP)
 	http.HandleFunc("/api/admin/unit-alias-suggestions/", wrapHandler(controller.Admin.requireLocalhost(controller.Admin.UnitAliasSuggestionActionHandler)).ServeHTTP)
 	http.HandleFunc("/api/admin/unit-alias-history-scan", wrapHandler(controller.Admin.requireLocalhost(controller.Admin.UnitAliasHistoryScanHandler)).ServeHTTP)
 
 	http.HandleFunc("/api/admin/config", wrapHandler(controller.Admin.requireLocalhost(controller.Admin.ConfigHandler)).ServeHTTP)
 	http.HandleFunc("/api/admin/options", wrapHandler(controller.Admin.requireLocalhost(controller.Admin.OptionsPatchHandler)).ServeHTTP)
+	http.HandleFunc("/api/admin/audio-storage", wrapHandler(controller.Admin.requireLocalhost(controller.Admin.AudioStorageHandler)).ServeHTTP)
+	http.HandleFunc("/api/admin/audio-storage/", wrapHandler(controller.Admin.requireLocalhost(controller.Admin.AudioStorageHandler)).ServeHTTP)
 	http.HandleFunc("/api/admin/apikeys", wrapHandler(controller.Admin.requireLocalhost(controller.Admin.ApikeysHandler)).ServeHTTP)
 	http.HandleFunc("/api/admin/tags", wrapHandler(controller.Admin.requireLocalhost(controller.Admin.TagsHandler)).ServeHTTP)
 	http.HandleFunc("/api/admin/talkgroup-groups", wrapHandler(controller.Admin.requireLocalhost(controller.Admin.GroupsConfigHandler)).ServeHTTP)
@@ -646,6 +649,7 @@ func main() {
 	http.HandleFunc("/api/admin/groups/admins", wrapHandler(controller.Admin.requireLocalhost(controller.Api.AdminGroupAdminsHandler)).ServeHTTP)
 	http.HandleFunc("/api/admin/groups/delete/", wrapHandler(controller.Admin.requireLocalhost(controller.Api.AdminDeleteGroupHandler)).ServeHTTP)
 	http.HandleFunc("/api/admin/groups/apply-tax-rate", wrapHandler(controller.Admin.requireLocalhost(controller.Api.AdminApplyGroupTaxRateHandler)).ServeHTTP)
+	http.HandleFunc("/api/admin/subscription-bundles", wrapHandler(controller.Admin.requireLocalhost(controller.Api.AdminSubscriptionBundlesHandler)).ServeHTTP)
 	http.HandleFunc("/api/admin/users/transfer", wrapHandler(http.HandlerFunc(controller.Api.AdminTransferUserHandler)).ServeHTTP)
 	http.HandleFunc("/api/admin/invitations", wrapHandler(http.HandlerFunc(controller.Api.AdminInviteUserHandler)).ServeHTTP)
 	http.HandleFunc("/api/admin/groups/", wrapHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -760,6 +764,7 @@ func main() {
 	http.HandleFunc("/api/billing/portal", wrapHandler(http.HandlerFunc(controller.Api.BillingPortalSessionHandler)).ServeHTTP)
 	http.HandleFunc("/api/subscription/groups/add", wrapHandler(http.HandlerFunc(controller.Api.SubscriptionGroupAddHandler)).ServeHTTP)
 	http.HandleFunc("/api/subscription/groups/remove", wrapHandler(http.HandlerFunc(controller.Api.SubscriptionGroupRemoveHandler)).ServeHTTP)
+	http.HandleFunc("/api/subscription/bundle", wrapHandler(http.HandlerFunc(controller.Api.SubscriptionBundleSetHandler)).ServeHTTP)
 
 	// Log that routes have been registered
 	log.Printf("All HTTP routes registered successfully")

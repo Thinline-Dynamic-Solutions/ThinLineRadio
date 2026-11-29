@@ -34,6 +34,7 @@ import { APP_FONTS } from '../app-font.util';
 import { AppFontService } from '../app-font.service';
 import { AppAccentService } from '../app-accent.service';
 import { DEFAULT_UI_ACCENT, UI_ACCENT_PRESETS, normalizeUIAccentColor } from '../app-accent.util';
+import { serverErrorText } from '../bundle-picker/bundle-picker.component';
 
 export type SettingsTab = 'audio' | 'appearance' | 'account';
 export type AudioSection = 'livefeed' | 'alerts';
@@ -1094,9 +1095,33 @@ export class RdioScannerSettingsComponent implements OnDestroy, OnInit {
     /** Single available tier the user is adding (only one can be selected). */
     selectedAvailableTierId: number | null = null;
 
+    /** Public tiers not sold through a bundle (bundle tiers have their own picker). */
+    get plainAvailableTiers(): any[] {
+        return (this.accountInfo?.availableTiers || []).filter((t: any) => !t.bundleId);
+    }
+
+    get accountPin(): string {
+        return this.getPin() || '';
+    }
+
+    get isSubscribed(): boolean {
+        const status = this.accountInfo?.subscriptionStatus;
+        return !!this.accountInfo?.stripeSubscriptionId && (status === 'active' || status === 'trialing');
+    }
+
+    onBundleCheckout(items: { groupId: number; priceId: string; name?: string }[]): void {
+        if (!this.ensureCheckoutConfig()) {
+            return;
+        }
+        this.userEmail = this.accountInfo?.email || '';
+        this.checkoutItems = items;
+        this.showChangeSubscription = false;
+        this.showCheckout = true;
+    }
+
     /** Default each available/unpaid tier to its first plan so Add isn't stuck disabled. */
     private seedTierPriceDefaults(account: any): void {
-        const available = account?.availableTiers || [];
+        const available = (account?.availableTiers || []).filter((t: any) => !t.bundleId);
         for (const t of available) {
             if (t.billingEnabled && t.pricingOptions?.length && !this.selectedTierPrice[t.groupId]) {
                 this.selectedTierPrice[t.groupId] = t.pricingOptions[0].priceId;
@@ -1209,7 +1234,7 @@ export class RdioScannerSettingsComponent implements OnDestroy, OnInit {
             },
             error: (error) => {
                 this.addingTier = false;
-                this.snackBar.open(error.error?.error || 'Failed to add tier', 'Close', { duration: 5000 });
+                this.snackBar.open(serverErrorText(error) || 'Failed to add tier', 'Close', { duration: 5000 });
             },
         });
     }
@@ -1233,7 +1258,7 @@ export class RdioScannerSettingsComponent implements OnDestroy, OnInit {
                 this.loadAccountInfo();
             },
             error: (error) => {
-                this.snackBar.open(error.error?.error || 'Failed to remove tier', 'Close', { duration: 5000 });
+                this.snackBar.open(serverErrorText(error) || 'Failed to remove tier', 'Close', { duration: 5000 });
             },
         });
     }

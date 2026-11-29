@@ -259,6 +259,10 @@ func (svc *PublicApiService) Router(w http.ResponseWriter, r *http.Request) {
 		idStr := strings.TrimPrefix(path, "transcripts/")
 		id, _ := strconv.ParseUint(idStr, 10, 64)
 		svc.handleTranscripts(w, r, id)
+	case path == "systems" && r.Method == http.MethodGet:
+		svc.handleSystems(w, r)
+	case path == "talkgroups" && r.Method == http.MethodGet:
+		svc.handleTalkgroups(w, r)
 	case path == "keys":
 		svc.handleKeys(w, r)
 	case strings.HasPrefix(path, "keys/") && (r.Method == http.MethodDelete || r.Method == http.MethodPost):
@@ -361,6 +365,128 @@ func (svc *PublicApiService) handleHealthSystems(w http.ResponseWriter, r *http.
 		return
 	}
 	svc.writeJSON(w, http.StatusOK, map[string]any{"systems": out})
+}
+
+func (svc *PublicApiService) handleSystems(w http.ResponseWriter, r *http.Request) {
+	ctx := svc.requireAuth(w, r, "transcripts")
+	if ctx == nil {
+		return
+	}
+
+	type sysOut struct {
+		SystemId       uint64 `json:"systemId"`
+		SystemRef      uint   `json:"systemRef"`
+		Label          string `json:"label"`
+		Type           string `json:"type,omitempty"`
+		TalkgroupCount int    `json:"talkgroupCount"`
+	}
+
+	out := []sysOut{}
+	for _, sys := range svc.controller.Systems.List {
+		if sys == nil {
+			continue
+		}
+		if !ctx.User.SystemAdmin && !svc.controller.userHasSystemScopeAccess(ctx.User, sys.SystemRef) {
+			continue
+		}
+		tgCount := 0
+		if sys.Talkgroups != nil {
+			for _, tg := range sys.Talkgroups.List {
+				if tg == nil || tg.Hidden {
+					continue
+				}
+				if !ctx.User.SystemAdmin && !svc.controller.userHasAccess(ctx.User, &Call{System: sys, Talkgroup: tg, SystemId: sys.SystemRef}) {
+					continue
+				}
+				tgCount++
+			}
+		}
+		out = append(out, sysOut{
+			SystemId:       sys.Id,
+			SystemRef:      sys.SystemRef,
+			Label:          sys.Label,
+			Type:           sys.Kind,
+			TalkgroupCount: tgCount,
+		})
+	}
+
+	svc.recordUsage(ctx.Key, r.URL.Path, http.StatusOK)
+	svc.writeJSON(w, http.StatusOK, map[string]any{"systems": out})
+}
+
+func (svc *PublicApiService) handleTalkgroups(w http.ResponseWriter, r *http.Request) {
+	ctx := svc.requireAuth(w, r, "transcripts")
+	if ctx == nil {
+		return
+	}
+
+	q := r.URL.Query()
+	filterSysId, _ := strconv.ParseUint(strings.TrimSpace(q.Get("systemId")), 10, 64)
+	filterSysRef, _ := strconv.ParseUint(strings.TrimSpace(q.Get("systemRef")), 10, 64)
+
+	type tgOut struct {
+		TalkgroupId  uint64   `json:"talkgroupId"`
+		TalkgroupRef uint     `json:"talkgroupRef"`
+		Label        string   `json:"label"`
+		Name         string   `json:"name"`
+		Tag          string   `json:"tag"`
+		Groups       []string `json:"groups"`
+		SystemId     uint64   `json:"systemId"`
+		SystemRef    uint     `json:"systemRef"`
+		SystemLabel  string   `json:"systemLabel"`
+	}
+
+	out := []tgOut{}
+	for _, sys := range svc.controller.Systems.List {
+		if sys == nil || sys.Talkgroups == nil {
+			continue
+		}
+		if filterSysId > 0 && sys.Id != filterSysId {
+			continue
+		}
+		if filterSysRef > 0 && uint64(sys.SystemRef) != filterSysRef {
+			continue
+		}
+		if !ctx.User.SystemAdmin && !svc.controller.userHasSystemScopeAccess(ctx.User, sys.SystemRef) {
+			continue
+		}
+		for _, tg := range sys.Talkgroups.List {
+			if tg == nil || tg.Hidden {
+				continue
+			}
+			if !ctx.User.SystemAdmin && !svc.controller.userHasAccess(ctx.User, &Call{System: sys, Talkgroup: tg, SystemId: sys.SystemRef}) {
+				continue
+			}
+			tagLabel := ""
+			if svc.controller.Tags != nil && tg.TagId > 0 {
+				if tag, ok := svc.controller.Tags.GetTagById(tg.TagId); ok && tag != nil {
+					tagLabel = tag.Label
+				}
+			}
+			groupLabels := []string{}
+			if svc.controller.Groups != nil {
+				for _, gid := range tg.GroupIds {
+					if g, ok := svc.controller.Groups.GetGroupById(gid); ok && g != nil && g.Label != "" {
+						groupLabels = append(groupLabels, g.Label)
+					}
+				}
+			}
+			out = append(out, tgOut{
+				TalkgroupId:  tg.Id,
+				TalkgroupRef: tg.TalkgroupRef,
+				Label:        tg.Label,
+				Name:         tg.Name,
+				Tag:          tagLabel,
+				Groups:       groupLabels,
+				SystemId:     sys.Id,
+				SystemRef:    sys.SystemRef,
+				SystemLabel:  sys.Label,
+			})
+		}
+	}
+
+	svc.recordUsage(ctx.Key, r.URL.Path, http.StatusOK)
+	svc.writeJSON(w, http.StatusOK, map[string]any{"talkgroups": out})
 }
 
 func (svc *PublicApiService) handleTranscripts(w http.ResponseWriter, r *http.Request, callId uint64) {

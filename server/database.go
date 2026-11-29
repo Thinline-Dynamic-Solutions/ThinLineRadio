@@ -440,6 +440,8 @@ func (db *Database) migrate() error {
 		{"migrateSystemHealthAlertMute", migrateSystemHealthAlertMute},
 		{"migrateUserGroupAdFreeExcluded", migrateUserGroupAdFreeExcluded},
 		{"migrateTalkgroupAlertEveryCall", migrateTalkgroupAlertEveryCall},
+		{"migrateTalkgroupDuplicateDetectionExclude", migrateTalkgroupDuplicateDetectionExclude},
+		{"migrateCallsAudioPath", migrateCallsAudioPath},
 	}
 	for _, step := range lateSteps {
 		if err := db.runMigrationStep(step.name, step.fn); err != nil {

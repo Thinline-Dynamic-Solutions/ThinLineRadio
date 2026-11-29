@@ -31,6 +31,13 @@
       </button>
     }
   </mat-form-field>
+  <mat-form-field appearance="outline" class="page-size-field" subscriptSizing="dynamic">
+    <mat-select aria-label="Rows per page" [value]="pageSizeChoice" (selectionChange)="onPageSizeChange($event.value)">
+      @for (size of pageSizeOptions; track size) {
+        <mat-option [value]="size">{{ size === 0 ? 'Show all' : size + ' per page' }}</mat-option>
+      }
+    </mat-select>
+  </mat-form-field>
   <div class="admin-section-actions">
     <button type="button" mat-stroked-button color="primary" (click)="saveAll()" [disabled]="saving || !form?.dirty">
       <mat-icon>save</mat-icon>

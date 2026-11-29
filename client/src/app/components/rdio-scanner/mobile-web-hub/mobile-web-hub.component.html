@@ -41,7 +41,7 @@
       </section>
     }
 
-    @if (!loadingAccount && accountInfo && (accountInfo.memberships?.length || accountInfo.availableTiers?.length)) {
+    @if (!loadingAccount && accountInfo && (accountInfo.memberships?.length || accountInfo.availableTiers?.length || accountInfo.bundles?.length)) {
       <section class="section tiers"
         >
         <h2>Your tiers</h2>
@@ -102,11 +102,24 @@
             }
           </div>
         }
-        @if (accountInfo.availableTiers?.length) {
+        @if (accountInfo.bundles?.length) {
+          <div class="bundle-list">
+            @for (b of accountInfo.bundles; track b.id) {
+              <rdio-scanner-bundle-picker
+                [bundle]="b"
+                [pin]="accountPin"
+                [subscribed]="isSubscribed"
+                (changed)="loadAccountInfo()"
+                (checkout)="onBundleCheckout($event)">
+              </rdio-scanner-bundle-picker>
+            }
+          </div>
+        }
+        @if (plainAvailableTiers.length) {
           <div class="add-tier">
             <h3>Choose a plan</h3>
             <p class="muted">Select one tier and a plan, then subscribe.</p>
-            @for (t of accountInfo.availableTiers; track t.groupId) {
+            @for (t of plainAvailableTiers; track t.groupId) {
               <div class="tier-row" [class.tier-row--selected]="selectedAvailableTierId === t.groupId"
                    (click)="selectAvailableTier(t.groupId)">
                 <div class="tier-main">

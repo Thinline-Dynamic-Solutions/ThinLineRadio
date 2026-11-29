@@ -1,0 +1,235 @@
+:host {
+  --bp-line: var(--tlr-line-strong, rgba(255, 255, 255, 0.12));
+  --bp-text: var(--tlr-text, #e8edf3);
+  --bp-soft: var(--tlr-text-soft, #9aa5b4);
+  --bp-accent: var(--tlr-accent, #3ad1ff);
+  --bp-accent-rgb: var(--tlr-accent-rgb, 58, 209, 255);
+  --bp-ok: #4ade80;
+  display: block;
+}
+
+.bundle {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--bp-line);
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.18);
+  color: var(--bp-text);
+}
+
+.bundle__head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.bundle__title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 15px;
+  font-weight: 700;
+
+  mat-icon {
+    color: var(--bp-accent);
+  }
+}
+
+.bundle__desc {
+  margin: 4px 0 0;
+  color: var(--bp-soft);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.muted {
+  color: var(--bp-soft);
+}
+
+.interval-toggle {
+  display: inline-flex;
+  border: 1px solid var(--bp-line);
+  border-radius: 10px;
+  overflow: hidden;
+
+  button {
+    padding: 6px 12px;
+    border: 0;
+    background: transparent;
+    color: var(--bp-soft);
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+
+    &.selected {
+      background: rgba(var(--bp-accent-rgb), 0.16);
+      color: var(--bp-text);
+    }
+  }
+}
+
+.members {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: 8px;
+}
+
+.member {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--bp-line);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.02);
+  color: var(--bp-text);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+
+  span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  mat-icon {
+    flex: 0 0 auto;
+    font-size: 20px;
+    width: 20px;
+    height: 20px;
+    color: var(--bp-soft);
+  }
+
+  &:hover:not(:disabled) {
+    border-color: rgba(255, 255, 255, 0.25);
+  }
+
+  &.selected {
+    border-color: var(--bp-accent);
+    background: rgba(var(--bp-accent-rgb), 0.12);
+
+    mat-icon {
+      color: var(--bp-accent);
+    }
+  }
+
+  &:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+}
+
+.summary {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--bp-line);
+  font-size: 14px;
+
+  &__price strong {
+    font-size: 18px;
+  }
+
+  .was {
+    margin-left: 8px;
+    font-size: 12px;
+  }
+}
+
+.trial,
+.note {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: 12px;
+
+  mat-icon {
+    font-size: 16px;
+    width: 16px;
+    height: 16px;
+  }
+}
+
+.trial {
+  color: var(--bp-ok);
+}
+
+.ceiling-held,
+.ceiling-offer {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--bp-line);
+  border-radius: 10px;
+
+  > div {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    flex: 1 1 220px;
+    min-width: 0;
+    font-size: 13px;
+  }
+}
+
+.ceiling-held mat-icon {
+  color: var(--bp-ok);
+}
+
+.ceiling-offer {
+  &__price {
+    font-weight: 700;
+  }
+
+  &.recommended {
+    border-color: var(--bp-accent);
+    background: rgba(var(--bp-accent-rgb), 0.08);
+  }
+}
+
+.actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+
+  mat-spinner {
+    display: inline-block;
+  }
+}
+
+.ghost-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 34px;
+  padding: 0 14px;
+  border: 1px solid var(--bp-line);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--bp-text);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+
+  &:hover:not(:disabled) {
+    border-color: rgba(255, 255, 255, 0.25);
+  }
+
+  &:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+}

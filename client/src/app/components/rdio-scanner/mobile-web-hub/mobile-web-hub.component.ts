@@ -17,6 +17,7 @@ import { Subscription } from 'rxjs';
 import { RdioScannerConfig } from '../rdio-scanner';
 import { RdioScannerService } from '../rdio-scanner.service';
 import { listenLinkToken } from '../listen-link';
+import { serverErrorText } from '../bundle-picker/bundle-picker.component';
 
 @Component({
     selector: 'rdio-scanner-mobile-web-hub',
@@ -121,6 +122,27 @@ export class RdioScannerMobileWebHubComponent implements OnInit, OnDestroy {
         return headers;
     }
 
+    /** Public tiers not sold through a bundle (bundle tiers have their own picker). */
+    get plainAvailableTiers(): any[] {
+        return (this.accountInfo?.availableTiers || []).filter((t: any) => !t.bundleId);
+    }
+
+    get accountPin(): string {
+        return this.getPin() || '';
+    }
+
+    get isSubscribed(): boolean {
+        const status = this.accountInfo?.subscriptionStatus;
+        return !!this.accountInfo?.stripeSubscriptionId && (status === 'active' || status === 'trialing');
+    }
+
+    onBundleCheckout(items: { groupId: number; priceId: string; name?: string }[]): void {
+        this.userEmail = this.accountInfo?.email || '';
+        this.checkoutItems = items;
+        this.showChangeSubscription = false;
+        this.showCheckout = true;
+    }
+
     loadAccountInfo(): void {
         this.loadingAccount = true;
         const pin = this.getPin();
@@ -155,7 +177,7 @@ export class RdioScannerMobileWebHubComponent implements OnInit, OnDestroy {
                 this.unpaidPriceSelection[u.groupId] = u.pricingOptions[0].priceId;
             }
         }
-        const available = account?.availableTiers || [];
+        const available = (account?.availableTiers || []).filter((t: any) => !t.bundleId);
         for (const t of available) {
             if (t.billingEnabled && t.pricingOptions?.length && !this.selectedTierPrice[t.groupId]) {
                 this.selectedTierPrice[t.groupId] = t.pricingOptions[0].priceId;
@@ -365,7 +387,7 @@ export class RdioScannerMobileWebHubComponent implements OnInit, OnDestroy {
             },
             error: (error) => {
                 this.addingTier = false;
-                this.snackBar.open(error.error?.error || 'Failed to add tier', 'Close', { duration: 5000 });
+                this.snackBar.open(serverErrorText(error) || 'Failed to add tier', 'Close', { duration: 5000 });
             },
         });
     }
@@ -388,7 +410,7 @@ export class RdioScannerMobileWebHubComponent implements OnInit, OnDestroy {
                 this.loadAccountInfo();
             },
             error: (error) => {
-                this.snackBar.open(error.error?.error || 'Failed to remove tier', 'Close', { duration: 5000 });
+                this.snackBar.open(serverErrorText(error) || 'Failed to remove tier', 'Close', { duration: 5000 });
             },
         });
     }

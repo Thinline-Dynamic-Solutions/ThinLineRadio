@@ -23,6 +23,7 @@ import { Router } from '@angular/router';
 import { Subscription, timer } from 'rxjs';
 import { takeWhile } from 'rxjs/operators';
 import { AppUpdateService } from '../../shared/update/update.service';
+import { PriorityPlayService } from './priority-play.service';
 import { setInstanceTimeZone } from './instance-time';
 import { withListenLink } from './listen-link';
 import {
@@ -166,6 +167,7 @@ export class RdioScannerService implements OnDestroy {
         private router: Router,
         private ngZone: NgZone,
         @Inject(DOCUMENT) private document: Document,
+        private priorityPlayService: PriorityPlayService,
     ) {
         if (router.url.endsWith('/reset')) {
             window?.localStorage?.clear();
@@ -778,6 +780,16 @@ export class RdioScannerService implements OnDestroy {
         if (options?.priority) {
             this.callQueue.unshift(call);
 
+        } else if (this.priorityPlayService.isPriority(call.system, call.talkgroup)) {
+            // Priority Play (#335): insert ahead of non-priority calls, keeping FIFO within priority calls.
+            const insertAt = this.callQueue.findIndex(
+                (queued) => !this.priorityPlayService.isPriority(queued.system, queued.talkgroup),
+            );
+            if (insertAt === -1) {
+                this.callQueue.push(call);
+            } else {
+                this.callQueue.splice(insertAt, 0, call);
+            }
         } else {
             this.callQueue.push(call);
         }

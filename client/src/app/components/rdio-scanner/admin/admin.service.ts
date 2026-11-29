@@ -105,6 +105,8 @@ export interface CopilotMessage {
     role: 'user' | 'assistant';
     content: string;
     tools?: CopilotToolEvent[];
+    pending?: CopilotPendingAction[];
+    decided?: 'approved' | 'rejected';
 }
 
 export interface CopilotToolEvent {
@@ -113,8 +115,28 @@ export interface CopilotToolEvent {
     status: 'running' | 'done';
 }
 
+/** A change the assistant queued; nothing runs until the admin approves it. */
+export interface CopilotPendingAction {
+    id: string;
+    tool: string;
+    title: string;
+    detail?: string;
+    dangerous?: boolean;
+}
+
+/** Server-side conversation including tool calls; passed back unchanged each turn. */
+export type CopilotTranscriptMessage = Record<string, unknown>;
+
+export interface CopilotTurnRequest {
+    transcript: CopilotTranscriptMessage[];
+    message?: string;
+    approve?: string[];
+    reject?: string[];
+    autoApprove?: boolean;
+}
+
 export interface CopilotStreamEvent {
-    type: 'status' | 'tool_start' | 'tool_end' | 'message' | 'done' | 'error';
+    type: 'status' | 'tool_start' | 'tool_end' | 'confirm' | 'message' | 'done' | 'error' | 'ping';
     message?: string;
     tool?: string;
     summary?: string;
@@ -123,11 +145,15 @@ export interface CopilotStreamEvent {
     toolsUsed?: string[];
     error?: string;
     needsConfirm?: boolean;
+    pending?: CopilotPendingAction[];
+    transcript?: CopilotTranscriptMessage[];
 }
 
 export interface CopilotChatResponse {
     message: CopilotMessage;
     toolsUsed?: string[];
+    pending?: CopilotPendingAction[];
+    transcript?: CopilotTranscriptMessage[];
     error?: string;
 }
 
@@ -618,7 +644,50 @@ export interface Options {
     /** Word lists for transcript unit/channel parsing (full admin config includes this). */
     transcriptParserConfig?: TranscriptConfig;
     openAIIntegration?: OpenAIIntegration;
+    audioStorage?: AudioStorageOptions;
     autoLearnToneSetConfig?: AutoLearnToneSetConfig;
+}
+
+export interface AudioStorageOptions {
+    mode?: 'database' | 'filesystem' | 's3';
+    path?: string;
+    s3Endpoint?: string;
+    s3Region?: string;
+    s3Bucket?: string;
+    s3Prefix?: string;
+    s3AccessKey?: string;
+    s3SecretKey?: string;
+    s3PathStyle?: boolean;
+    s3CacheMB?: number;
+}
+
+export interface AudioMigrationStatus {
+    running: boolean;
+    phase: '' | 'counting' | 'moving' | 'vacuum' | 'done' | 'cancelled' | 'failed';
+    target: string;
+    total: number;
+    moved: number;
+    failed: number;
+    lastError?: string;
+    startedAt?: number;
+    finishedAt?: number;
+}
+
+export interface AudioStorageStatus {
+    mode: string;
+    filesystemRoot: string;
+    filesystemFreeBytes?: number;
+    filesystemTotalBytes?: number;
+    callsTableBytes?: number;
+    counts?: { database: number; filesystem: number; s3: number };
+    migration: AudioMigrationStatus;
+}
+
+export interface AudioStorageTestResult {
+    ok: boolean;
+    error?: string;
+    writeMs?: number;
+    readMs?: number;
 }
 
 export interface OpenAIIntegration {
@@ -626,6 +695,8 @@ export interface OpenAIIntegration {
     baseUrl?: string;
     /** Chat model for tone/unit auto-learn naming (default gpt-5.4-mini). */
     model?: string;
+    /** Admin Assistant model; empty uses model. */
+    assistantModel?: string;
 }
 
 export interface OpenAIChatModelOption {
@@ -680,8 +751,20 @@ export interface ToneHistorySuggestion {
 }
 
 export interface ToneHistoryPartialPattern {
+    patternType?: string;
     patternDesc: string;
     callCount: number;
+    callIds?: number[];
+    label?: string;
+    toneSet?: RdioScannerToneSet;
+    samples?: ToneHistorySampleCall[];
+}
+
+export interface ToneSetRecentCall {
+    callId: number;
+    timestamp: number;
+    transcript: string;
+    alertSummary?: string;
 }
 
 export interface ToneHistoryAnalyzeResponse {
@@ -898,6 +981,8 @@ export interface Talkgroup {
     hidden?: boolean;                   // Hidden from user channel list and no new calls ingested; history kept
     /** Skip STT for this talkgroup (alert-driven or Transcribe all calls). */
     transcriptionExclude?: boolean;
+    /** Skip duplicate-call detection for this talkgroup (e.g. single-site conventional/simplex). */
+    duplicateDetectionExclude?: boolean;
     retentionDays?: number;             // Days to retain calls; 0 = inherit system/global
     incidentMapping?: IncidentMappingConfig;
 }
@@ -1421,10 +1506,10 @@ export class RdioScannerAdminService implements OnDestroy {
     }
 
     /**
-     * Stream assistant progress via NDJSON. Calls onEvent for each line; resolves on done/error/abort.
+     * Stream one assistant turn via NDJSON. Calls onEvent for each line; resolves on done.
      */
     async copilotChatStream(
-        messages: CopilotMessage[],
+        request: CopilotTurnRequest,
         onEvent: (ev: CopilotStreamEvent) => void,
         signal?: AbortSignal,
     ): Promise<CopilotChatResponse> {
@@ -1433,16 +1518,13 @@ export class RdioScannerAdminService implements OnDestroy {
             'Content-Type': 'application/json',
             Accept: 'application/x-ndjson',
         };
-        const body = JSON.stringify({
-            messages: messages.map(m => ({ role: m.role, content: m.content })),
-        });
 
         let response: Response;
         try {
             response = await fetch(this.getUrl(url.copilotChatStream), {
                 method: 'POST',
                 headers,
-                body,
+                body: JSON.stringify(request),
                 signal,
             });
         } catch (error) {
@@ -1470,8 +1552,32 @@ export class RdioScannerAdminService implements OnDestroy {
 
         const decoder = new TextDecoder();
         let buffer = '';
-        let finalContent = '';
-        let toolsUsed: string[] = [];
+
+        const handle = (line: string): CopilotChatResponse | undefined => {
+            const trimmed = line.trim();
+            if (!trimmed) {
+                return undefined;
+            }
+            let ev: CopilotStreamEvent;
+            try {
+                ev = JSON.parse(trimmed) as CopilotStreamEvent;
+            } catch {
+                return undefined;
+            }
+            if (ev.type === 'error') {
+                throw new Error(ev.error || 'Assistant stream error');
+            }
+            onEvent(ev);
+            if (ev.type === 'done') {
+                return {
+                    message: { role: 'assistant', content: ev.content || '' },
+                    toolsUsed: ev.toolsUsed,
+                    pending: ev.pending,
+                    transcript: ev.transcript,
+                };
+            }
+            return undefined;
+        };
 
         while (true) {
             const { done, value } = await reader.read();
@@ -1482,67 +1588,17 @@ export class RdioScannerAdminService implements OnDestroy {
             const lines = buffer.split('\n');
             buffer = lines.pop() ?? '';
             for (const line of lines) {
-                const trimmed = line.trim();
-                if (!trimmed) {
-                    continue;
-                }
-                let ev: CopilotStreamEvent;
-                try {
-                    ev = JSON.parse(trimmed) as CopilotStreamEvent;
-                } catch {
-                    continue;
-                }
-                onEvent(ev);
-                if (ev.type === 'message' && ev.content) {
-                    finalContent = ev.content;
-                }
-                if (ev.type === 'done') {
-                    if (ev.content) {
-                        finalContent = ev.content;
-                    }
-                    if (ev.toolsUsed?.length) {
-                        toolsUsed = ev.toolsUsed;
-                    }
-                    return {
-                        message: { role: 'assistant', content: finalContent },
-                        toolsUsed,
-                    };
-                }
-                if (ev.type === 'error') {
-                    throw new Error(ev.error || 'Assistant stream error');
+                const res = handle(line);
+                if (res) {
+                    return res;
                 }
             }
         }
-
-        if (buffer.trim()) {
-            try {
-                const ev = JSON.parse(buffer.trim()) as CopilotStreamEvent;
-                onEvent(ev);
-                if (ev.type === 'done') {
-                    return {
-                        message: { role: 'assistant', content: ev.content || finalContent },
-                        toolsUsed: ev.toolsUsed || toolsUsed,
-                    };
-                }
-                if (ev.type === 'error') {
-                    throw new Error(ev.error || 'Assistant stream error');
-                }
-            } catch (e) {
-                if (e instanceof Error && e.message !== 'Assistant stream error') {
-                    // ignore parse errors for trailing buffer
-                } else {
-                    throw e;
-                }
-            }
+        const res = handle(buffer);
+        if (res) {
+            return res;
         }
-
-        if (!finalContent) {
-            throw new Error('Assistant stream ended without a response');
-        }
-        return {
-            message: { role: 'assistant', content: finalContent },
-            toolsUsed,
-        };
+        throw new Error(signal?.aborted ? 'Cancelled' : 'Assistant stream ended without a response');
     }
 
     async getTranscriptionFailures(): Promise<{ calls: any[], count: number }> {
@@ -2716,6 +2772,18 @@ export class RdioScannerAdminService implements OnDestroy {
             centralManagementAPIKey: this.ngFormBuilder.control(options?.centralManagementAPIKey || ''),
             centralManagementServerName: this.ngFormBuilder.control(options?.centralManagementServerName || ''),
             centralManagementServerID: this.ngFormBuilder.control(options?.centralManagementServerID || ''),
+            audioStorage: this.ngFormBuilder.group({
+                mode: this.ngFormBuilder.control(options?.audioStorage?.mode || 'database'),
+                path: this.ngFormBuilder.control(options?.audioStorage?.path || ''),
+                s3Endpoint: this.ngFormBuilder.control(options?.audioStorage?.s3Endpoint || ''),
+                s3Region: this.ngFormBuilder.control(options?.audioStorage?.s3Region || ''),
+                s3Bucket: this.ngFormBuilder.control(options?.audioStorage?.s3Bucket || ''),
+                s3Prefix: this.ngFormBuilder.control(options?.audioStorage?.s3Prefix || ''),
+                s3AccessKey: this.ngFormBuilder.control(options?.audioStorage?.s3AccessKey || ''),
+                s3SecretKey: this.ngFormBuilder.control(options?.audioStorage?.s3SecretKey || ''),
+                s3PathStyle: this.ngFormBuilder.control(options?.audioStorage?.s3PathStyle ?? false),
+                s3CacheMB: this.ngFormBuilder.control(options?.audioStorage?.s3CacheMB ?? 64, [Validators.min(0), Validators.max(4096)]),
+            }),
             openAIIntegration: this.ngFormBuilder.group({
                 baseUrl: this.ngFormBuilder.control(
                     options?.openAIIntegration?.baseUrl
@@ -2730,6 +2798,7 @@ export class RdioScannerAdminService implements OnDestroy {
                 model: this.ngFormBuilder.control(
                     options?.openAIIntegration?.model || 'gpt-5.4-mini',
                 ),
+                assistantModel: this.ngFormBuilder.control(options?.openAIIntegration?.assistantModel || ''),
             }),
             autoLearnToneSetConfig: this.ngFormBuilder.group({
                 aToneMinDuration: this.ngFormBuilder.control(options?.autoLearnToneSetConfig?.aToneMinDuration ?? 0.5, [Validators.min(0.1)]),
@@ -2866,6 +2935,8 @@ export class RdioScannerAdminService implements OnDestroy {
                     tolerance: this.ngFormBuilder.control(toneSet.tolerance || 10),
                     // TonesToActive downstream forwarding (per tone set)
                     downstreamEnabled: this.ngFormBuilder.control(toneSet.downstreamEnabled || false),
+                    keywordsText: this.ngFormBuilder.control(Array.isArray((toneSet as any).keywords) ? (toneSet as any).keywords.join(', ') : ''),
+                    keywordFallbackAll: this.ngFormBuilder.control((toneSet as any).keywordFallbackAll || false),
                     downstreamURL: this.ngFormBuilder.control(toneSet.downstreamURL || ''),
                     downstreamAPIKey: this.ngFormBuilder.control(toneSet.downstreamAPIKey || ''),
                     geoCity: this.ngFormBuilder.control(toneSet.geoCity || ''),
@@ -2915,6 +2986,7 @@ export class RdioScannerAdminService implements OnDestroy {
             alertEveryCall: this.ngFormBuilder.control(talkgroup?.alertEveryCall !== false),
             hidden: this.ngFormBuilder.control(talkgroup?.hidden || false),
             transcriptionExclude: this.ngFormBuilder.control(talkgroup?.transcriptionExclude || false),
+            duplicateDetectionExclude: this.ngFormBuilder.control(talkgroup?.duplicateDetectionExclude || false),
             retentionDays: this.ngFormBuilder.control(talkgroup?.retentionDays ?? 0, [Validators.min(0)]),
             incidentMapping: this.newIncidentMappingForm(talkgroup?.incidentMapping, { inherit: true }),
         });
@@ -3127,6 +3199,37 @@ export class RdioScannerAdminService implements OnDestroy {
             { systemId, talkgroupId, limit, hours },
             { headers: this.getHeaders() },
         ).pipe(timeout(900000));
+    }
+
+    getAudioStorageStatus(counts = false): Observable<AudioStorageStatus> {
+        return this.ngHttpClient.get<AudioStorageStatus>(
+            '/api/admin/audio-storage',
+            { headers: this.getHeaders(), params: counts ? { counts: 1 } : {} },
+        );
+    }
+
+    testAudioStorage(config: AudioStorageOptions): Observable<AudioStorageTestResult> {
+        return this.ngHttpClient.post<AudioStorageTestResult>('/api/admin/audio-storage/test', config, { headers: this.getHeaders() });
+    }
+
+    startAudioStorageMigration(): Observable<AudioMigrationStatus> {
+        return this.ngHttpClient.post<AudioMigrationStatus>('/api/admin/audio-storage/migrate', {}, { headers: this.getHeaders() });
+    }
+
+    cancelAudioStorageMigration(): Observable<AudioMigrationStatus> {
+        return this.ngHttpClient.delete<AudioMigrationStatus>('/api/admin/audio-storage/migrate', { headers: this.getHeaders() });
+    }
+
+    sweepAudioStorage(): Observable<{ started: boolean }> {
+        return this.ngHttpClient.post<{ started: boolean }>('/api/admin/audio-storage/sweep', {}, { headers: this.getHeaders() });
+    }
+
+    getToneSetRecentCalls(systemId: number, talkgroupId: number, toneSetId: string, limit = 10): Observable<{ calls: ToneSetRecentCall[] }> {
+        return this.ngHttpClient.post<{ calls: ToneSetRecentCall[] }>(
+            '/api/admin/tone-set-recent-calls',
+            { systemId, talkgroupId, toneSetId, limit },
+            { headers: this.getHeaders() },
+        );
     }
 
     getUnitAliasSuggestions(systemId: number, readyOnly = false): Observable<UnitAliasSuggestionsResponse> {

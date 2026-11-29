@@ -45,6 +45,7 @@ import { RdioScannerPostVerifyPlanComponent } from './post-verify-plan/post-veri
 import { RdioScannerPostVerifyWelcomeComponent } from './post-verify-welcome/post-verify-welcome.component';
 import { RdioScannerAuthScreenComponent } from './auth-screen/auth-screen.component';
 import { RdioScannerStripeCheckoutComponent } from './stripe-checkout/stripe-checkout.component';
+import { RdioScannerBundlePickerComponent } from './bundle-picker/bundle-picker.component';
 import { RdioScannerSettingsComponent } from './settings/settings.component';
 import { RdioScannerAlertsComponent } from './alerts/alerts.component';
 import { RdioScannerAlertMapThumbComponent } from './alerts/alert-map-thumb.component';
@@ -94,6 +95,7 @@ import { RdioScannerTurnstileComponent } from './turnstile/turnstile.component';
         RdioScannerPostVerifyWelcomeComponent,
         RdioScannerAuthScreenComponent,
         RdioScannerStripeCheckoutComponent,
+        RdioScannerBundlePickerComponent,
         RdioScannerSettingsComponent,
         RdioScannerAlertsComponent,
         RdioScannerAlertMapThumbComponent,

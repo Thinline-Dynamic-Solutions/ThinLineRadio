@@ -32,6 +32,7 @@ type PricingOption struct {
 	Label     string `json:"label"`     // Display label (e.g., "Monthly", "Yearly")
 	Amount    string `json:"amount"`    // Display amount (e.g., "$10/month", "$100/year")
 	TrialDays int    `json:"trialDays"` // Trial period in days (0 = no trial, 1-30 = trial days)
+	Hidden    bool   `json:"hidden,omitempty"`
 }
 
 type UserGroup struct {
@@ -313,8 +314,22 @@ func (ug *UserGroup) loadPricingOptions() {
 	}
 }
 
+// GetPricingOptions returns every pricing option, including hidden legacy
+// prices. Use it to map an existing subscription back to its group.
 func (ug *UserGroup) GetPricingOptions() []PricingOption {
 	return ug.pricingOptionsData
+}
+
+// GetVisiblePricingOptions returns the options listeners may choose. Hidden
+// options keep granting access to existing subscribers but are never offered.
+func (ug *UserGroup) GetVisiblePricingOptions() []PricingOption {
+	out := make([]PricingOption, 0, len(ug.pricingOptionsData))
+	for _, o := range ug.pricingOptionsData {
+		if !o.Hidden {
+			out = append(out, o)
+		}
+	}
+	return out
 }
 
 // HasAnySystemAccess reports whether the group grants access to at least one system.

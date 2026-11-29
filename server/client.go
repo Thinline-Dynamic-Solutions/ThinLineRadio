@@ -352,7 +352,7 @@ func (client *Client) SendConfig(groups *Groups, options *Options, systems *Syst
 			}
 			if client.User.UserGroupId > 0 {
 				if userGroup := client.Controller.UserGroups.Get(client.User.UserGroupId); userGroup != nil && userGroup.BillingEnabled {
-					pricingOptions = userGroup.GetPricingOptions()
+					pricingOptions = userGroup.GetVisiblePricingOptions()
 				}
 			}
 		} else if freeListening {

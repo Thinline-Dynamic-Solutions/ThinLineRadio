@@ -30,6 +30,7 @@ interface PricingOption {
   label: string;
   amount: string;
   trialDays?: number; // Optional: 0 = no trial, 1-30 = trial days
+  hidden?: boolean; // Legacy price: still grants access, never offered
 }
 
 interface UserGroup {
@@ -307,18 +308,23 @@ export class RdioScannerAdminUserGroupsComponent implements OnInit, OnChanges {
     return this.groupForm.get('pricingOptions') as FormArray;
   }
 
+  get visiblePricingOptionCount(): number {
+    return this.pricingOptionsArray.controls.filter(c => !c.get('hidden')?.value).length;
+  }
+
   createPricingOptionFormGroup(option?: PricingOption): FormGroup {
     // Don't add required validators initially - they'll be added/removed based on billingEnabled
     return this.fb.group({
       priceId: [option?.priceId || ''],
       label: [option?.label || ''],
       amount: [option?.amount || ''],
-      trialDays: [option?.trialDays || 0] // Default to 0 (no trial)
+      trialDays: [option?.trialDays || 0], // Default to 0 (no trial)
+      hidden: [!!option?.hidden]
     });
   }
 
   addPricingOption(): void {
-    if (this.pricingOptionsArray.length < 3) {
+    if (this.pricingOptionsArray.length < 6) {
       this.pricingOptionsArray.push(this.createPricingOptionFormGroup());
       // Apply validators based on current billingEnabled state
       const billingEnabled = this.groupForm.get('billingEnabled')?.value ?? false;

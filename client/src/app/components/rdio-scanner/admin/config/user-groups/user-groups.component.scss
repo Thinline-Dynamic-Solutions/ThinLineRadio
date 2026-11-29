@@ -487,5 +487,15 @@
         color: #e0e0e0;
       }
     }
+
+    .pricing-option-note {
+      margin: 0;
+      opacity: 0.7;
+    }
+  }
+
+  .pricing-option-warn {
+    margin-top: 8px;
+    color: #ffb300;
   }
 }

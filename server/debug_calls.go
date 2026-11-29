@@ -289,12 +289,13 @@ func (controller *Controller) CallsAudioHandler(w http.ResponseWriter, r *http.R
 	defer cancel()
 
 	var audio []byte
-	var mime string
-	query := fmt.Sprintf(`SELECT "audio", "audioMime" FROM "calls" WHERE "callId" = %d`, id)
-	if err := controller.Database.Sql.QueryRowContext(ctx, query).Scan(&audio, &mime); err != nil {
+	var audioPath, mime string
+	query := fmt.Sprintf(`SELECT "audio", "audioPath", "audioMime" FROM "calls" WHERE "callId" = %d`, id)
+	if err := controller.Database.Sql.QueryRowContext(ctx, query).Scan(&audio, &audioPath, &mime); err != nil {
 		http.NotFound(w, r)
 		return
 	}
+	audio = controller.Calls.loadAudio(audioPath, audio)
 
 	if mime == "" {
 		mime = "audio/mp4"

@@ -136,20 +136,46 @@ type openAIToolDef struct {
 	} `json:"function"`
 }
 
+// resolvedAssistantModel is the model the Admin Assistant runs on. Any name is
+// accepted so OpenAI-compatible endpoints can serve their own models.
+func (oai OpenAIIntegration) resolvedAssistantModel() string {
+	if m := strings.TrimSpace(oai.AssistantModel); m != "" {
+		return m
+	}
+	return oai.resolvedChatModel()
+}
+
+// openAIModelAcceptsTemperature reports whether a model takes a custom
+// temperature; reasoning models reject anything but the default.
+func openAIModelAcceptsTemperature(model string) bool {
+	m := strings.ToLower(model)
+	for _, prefix := range []string{"gpt-5", "o1", "o3", "o4"} {
+		if strings.HasPrefix(m, prefix) {
+			return false
+		}
+	}
+	return true
+}
+
 func (controller *Controller) openAIChatCompletion(messages []OpenAIChatMessage, tools []openAIToolDef) (*OpenAIChatMessage, error) {
+	return controller.openAIChatCompletionModel(controller.Options.OpenAIIntegration.resolvedChatModel(), messages, tools)
+}
+
+func (controller *Controller) openAIChatCompletionModel(model string, messages []OpenAIChatMessage, tools []openAIToolDef) (*OpenAIChatMessage, error) {
 	oai := controller.Options.OpenAIIntegration
 	apiKey := strings.TrimSpace(oai.APIKey)
 	if apiKey == "" {
 		return nil, fmt.Errorf("openai api key not configured")
 	}
 
-	model := oai.resolvedChatModel()
 	baseURL := resolveOpenAIBaseURL(oai.BaseURL)
 
 	payload := map[string]any{
-		"model":       model,
-		"messages":    messages,
-		"temperature": 0.3,
+		"model":    model,
+		"messages": messages,
+	}
+	if openAIModelAcceptsTemperature(model) {
+		payload["temperature"] = 0.3
 	}
 	if len(tools) > 0 {
 		payload["tools"] = tools
@@ -164,7 +190,7 @@ func (controller *Controller) openAIChatCompletion(messages []OpenAIChatMessage,
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+apiKey)
 
-	client := &http.Client{Timeout: 120 * time.Second}
+	client := &http.Client{Timeout: 300 * time.Second}
 	resp, err := client.Do(req)
 	if err != nil {
 		return nil, err

@@ -566,7 +566,7 @@
         }
       </section>
 
-      @if (!cmMode && (accountInfo?.memberships?.length || accountInfo?.availableTiers?.length)) {
+      @if (!cmMode && (accountInfo?.memberships?.length || accountInfo?.availableTiers?.length || accountInfo?.bundles?.length)) {
         <section class="card">
           <header class="card__head">
             <span class="card__icon"><mat-icon>workspace_premium</mat-icon></span>
@@ -605,11 +605,25 @@
             </div>
           }
 
-          @if (accountInfo.availableTiers?.length) {
+          @if (accountInfo.bundles?.length) {
+            <div class="bundle-list">
+              @for (b of accountInfo.bundles; track b.id) {
+                <rdio-scanner-bundle-picker
+                  [bundle]="b"
+                  [pin]="accountPin"
+                  [subscribed]="isSubscribed"
+                  (changed)="loadAccountInfo()"
+                  (checkout)="onBundleCheckout($event)">
+                </rdio-scanner-bundle-picker>
+              }
+            </div>
+          }
+
+          @if (plainAvailableTiers.length) {
             <div class="add-tier">
               <div class="add-tier__title">Add a plan</div>
               <div class="plan-grid">
-                @for (t of accountInfo.availableTiers; track t.groupId) {
+                @for (t of plainAvailableTiers; track t.groupId) {
                   <div class="plan"
                     role="radio"
                     tabindex="0"

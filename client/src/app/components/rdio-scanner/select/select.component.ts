@@ -34,9 +34,37 @@ import {
 import { RdioScannerService } from '../rdio-scanner.service';
 import { TagColorService } from '../tag-color.service';
 import { FavoritesService, FavoriteItem } from '../favorites.service';
+import { PriorityPlayService } from '../priority-play.service';
 import { ScanListsService, ScanList, ScanListChannel } from '../scan-lists.service';
 import { SystemsVisibilityDialogComponent } from './systems-visibility-dialog.component';
 import { ScanListEditDialogComponent, ScanListEditDialogData } from './scan-list-edit-dialog.component';
+
+/**
+ * Channels "by group": a talkgroup in several radio groups is listed under
+ * each one; talkgroups with none go to "Ungrouped" at the end.
+ */
+export function groupTalkgroupsByRadioGroup(talkgroups: RdioScannerTalkgroup[]): Array<{ tag: string; talkgroups: RdioScannerTalkgroup[] }> {
+    const ungrouped = 'Ungrouped';
+    const groups = new Map<string, RdioScannerTalkgroup[]>();
+    for (const tg of talkgroups) {
+        const names = new Set((tg.groups || []).map(g => `${g}`.trim()).filter(g => g));
+        const single = `${(tg as { group?: string }).group ?? ''}`.trim();
+        if (names.size === 0 && single) names.add(single);
+        if (names.size === 0) names.add(ungrouped);
+        for (const name of names) {
+            const list = groups.get(name) ?? [];
+            if (!list.some(existing => existing.id === tg.id)) list.push(tg);
+            groups.set(name, list);
+        }
+    }
+    return Array.from(groups.entries())
+        .sort((a, b) => {
+            if (a[0] === ungrouped) return 1;
+            if (b[0] === ungrouped) return -1;
+            return a[0].toLowerCase().localeCompare(b[0].toLowerCase());
+        })
+        .map(([tag, list]) => ({ tag, talkgroups: list }));
+}
 
 export interface ChannelSearchResult {
     system: RdioScannerSystem;
@@ -89,12 +117,17 @@ export class RdioScannerSelectComponent implements OnDestroy, OnInit {
     private favoritesSubscription?: Subscription;
     favoriteItems: FavoriteItem[] = [];
 
+    /** Detail pane cards: by tag (default) or by radio group. */
+    groupByGroup = false;
+
     private static readonly LOCAL_STORAGE_KEY_HIDDEN_SYSTEMS = 'rdio-scanner-hidden-systems';
+    private static readonly LOCAL_STORAGE_KEY_GROUP_BY_GROUP = 'tlr-channels-group-by-group';
 
     constructor(
         private rdioScannerService: RdioScannerService,
         private tagColorService: TagColorService,
         private favoritesService: FavoritesService,
+        private priorityPlayService: PriorityPlayService,
         private scanListsService: ScanListsService,
         private cdRef: ChangeDetectorRef,
         private matDialog: MatDialog,
@@ -123,6 +156,9 @@ export class RdioScannerSelectComponent implements OnDestroy, OnInit {
         
         // Load hidden systems from localStorage
         this.loadHiddenSystems();
+        try {
+            this.groupByGroup = window?.localStorage?.getItem(RdioScannerSelectComponent.LOCAL_STORAGE_KEY_GROUP_BY_GROUP) === '1';
+        } catch { /* storage unavailable */ }
 
         // Config/categories/map may have been applied before this instance subscribed.
         this.seedFromRdioService();
@@ -647,7 +683,23 @@ export class RdioScannerSelectComponent implements OnDestroy, OnInit {
             this.detailTagGroups = [];
             return;
         }
-        this.detailTagGroups = this.groupTalkgroupsByTag(system);
+        this.detailTagGroups = this.groupByGroup
+            ? groupTalkgroupsByRadioGroup(this.getFilteredTalkgroups(system))
+            : this.groupTalkgroupsByTag(system);
+    }
+
+    toggleGroupByGroup(): void {
+        this.groupByGroup = !this.groupByGroup;
+        try {
+            window?.localStorage?.setItem(RdioScannerSelectComponent.LOCAL_STORAGE_KEY_GROUP_BY_GROUP, this.groupByGroup ? '1' : '0');
+        } catch { /* storage unavailable */ }
+        this.refreshDetailTagGroups();
+        this.cdRef.markForCheck();
+    }
+
+    /** Expansion key for a detail card, kept apart for tag and group views. */
+    cardKey(name: string): string {
+        return this.groupByGroup ? `group:${name}` : name;
     }
 
     isTagExpanded(systemId: number, tag: string): boolean {
@@ -670,6 +722,16 @@ export class RdioScannerSelectComponent implements OnDestroy, OnInit {
 
     isTalkgroupEnabled(systemId: number, talkgroupId: number): boolean {
         return !!(this.map[systemId] && this.map[systemId][talkgroupId] && this.map[systemId][talkgroupId].active);
+    }
+
+    isPriorityTalkgroup(systemId: number, talkgroupId: number): boolean {
+        return this.priorityPlayService.isPriority(systemId, talkgroupId);
+    }
+
+    togglePriorityTalkgroup(systemId: number, talkgroupId: number, event: Event): void {
+        event.stopPropagation();
+        this.priorityPlayService.toggle(systemId, talkgroupId);
+        this.cdRef.markForCheck();
     }
 
     toggleTalkgroup(systemId: number, talkgroupId: number, event?: Event): void {

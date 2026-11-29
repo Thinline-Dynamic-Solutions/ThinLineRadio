@@ -178,8 +178,8 @@
               </mat-select>
               <mat-hint>How billing is handled for users in this group</mat-hint>
             </mat-form-field>
-            <h5 style="margin-top: 20px; margin-bottom: 10px;">Pricing Options (up to 3)</h5>
-            <p class="mat-caption" style="margin-bottom: 15px;">Configure different pricing tiers (e.g., Monthly, Yearly, Lifetime). At least one is required.</p>
+            <h5 style="margin-top: 20px; margin-bottom: 10px;">Pricing Options (up to 3 offered)</h5>
+            <p class="mat-caption" style="margin-bottom: 15px;">Configure different pricing tiers (e.g., Monthly, Yearly, Lifetime). At least one is required. Up to 3 can be offered, plus hidden legacy prices (6 total).</p>
             <div formArrayName="pricingOptions">
               @for (option of pricingOptionsArray.controls; track option; let i = $index) {
                 <div [formGroupName]="i" class="pricing-option">
@@ -227,14 +227,21 @@
                     </mat-select>
                     <mat-hint>Trial period for this pricing option (Stripe API requirement)</mat-hint>
                   </mat-form-field>
+                  <mat-checkbox formControlName="hidden">Hidden (legacy price)</mat-checkbox>
+                  <p class="mat-caption pricing-option-note">
+                    Hidden prices keep access for people already paying them but are no longer offered to new subscribers.
+                  </p>
                 </div>
               }
             </div>
             <button mat-stroked-button type="button" (click)="addPricingOption()"
-              [disabled]="pricingOptionsArray.length >= 3" style="margin-top: 10px;">
+              [disabled]="pricingOptionsArray.length >= 6" style="margin-top: 10px;">
               <mat-icon>add</mat-icon>
               Add Pricing Option
             </button>
+            @if (visiblePricingOptionCount > 3) {
+              <p class="mat-caption pricing-option-warn">Only 3 prices can be offered. Mark older ones Hidden before saving.</p>
+            }
             <mat-form-field appearance="outline" class="full-width" style="margin-top: 20px;">
               <mat-label>Tax Collection Mode</mat-label>
               <mat-select formControlName="taxMode">

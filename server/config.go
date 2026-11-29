@@ -51,6 +51,7 @@ type Config struct {
 	SslListen            string
 	EnableDebugLog       bool
 	AutoUpdate           bool   // Automatically check and apply updates from GitHub
+	AssistantShell       bool   // Admin Assistant may run shell commands on the host
 	daemon               *Daemon
 	newAdminPassword     string
 }
@@ -182,6 +183,12 @@ func NewConfig() *Config {
 		if v, err := cfg.Section("").Key("auto_update").Bool(); err == nil {
 			config.AutoUpdate = v
 		}
+
+		// assistant_shell lets the Admin Assistant run server commands. It
+		// lives in the ini file so only someone with host access can turn it on.
+		if v, err := cfg.Section("").Key("assistant_shell").Bool(); err == nil {
+			config.AssistantShell = v
+		}
 	}
 
 		if config.DbType != DbTypePostgresql {
@@ -292,6 +299,10 @@ func (config *Config) saveConfig() error {
 
 	if config.EnableDebugLog {
 		ini = append(ini, "enable_debug_log = true")
+	}
+
+	if config.AssistantShell {
+		ini = append(ini, "assistant_shell = true")
 	}
 
 	file, err := os.Create(config.GetConfigFilePath())

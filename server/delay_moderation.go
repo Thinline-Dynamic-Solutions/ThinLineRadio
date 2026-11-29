@@ -616,10 +616,14 @@ func (api *Api) DelayQueueAudioHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var (
-		audio          []byte
-		mime, filename string
+		audio                     []byte
+		audioPath, mime, filename string
 	)
-	if err := api.Controller.Database.Sql.QueryRow(`SELECT "audio", "audioMime", "audioFilename" FROM "calls" WHERE "callId" = $1`, id).Scan(&audio, &mime, &filename); err != nil {
+	if err := api.Controller.Database.Sql.QueryRow(`SELECT "audio", "audioPath", "audioMime", "audioFilename" FROM "calls" WHERE "callId" = $1`, id).Scan(&audio, &audioPath, &mime, &filename); err != nil {
+		w.WriteHeader(http.StatusNotFound)
+		return
+	}
+	if audio = api.Controller.Calls.loadAudio(audioPath, audio); len(audio) == 0 {
 		w.WriteHeader(http.StatusNotFound)
 		return
 	}

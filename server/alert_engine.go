@@ -145,6 +145,55 @@ func (engine *AlertEngine) claimToneAlertDispatch(callId uint64) bool {
 	return true
 }
 
+// toneSetMatchesKeywords reports whether transcript contains any keyword in ts.Keywords (case-insensitive).
+func toneSetMatchesKeywords(ts *ToneSet, transcript string) bool {
+	if ts == nil || len(ts.Keywords) == 0 {
+		return true
+	}
+	lower := strings.ToLower(strings.TrimSpace(transcript))
+	if lower == "" {
+		return false
+	}
+	for _, kw := range ts.Keywords {
+		k := strings.ToLower(strings.TrimSpace(kw))
+		if k != "" && strings.Contains(lower, k) {
+			return true
+		}
+	}
+	return false
+}
+
+// filterToneSetsByKeywords applies optional transcript keyword filtering (#334).
+// Tone sets without keywords always pass. Among tone sets with keywords, those
+// matching the transcript pass; if none match, any with KeywordFallbackAll pass.
+func filterToneSetsByKeywords(sets []*ToneSet, transcript string) []*ToneSet {
+	var out []*ToneSet
+	var kwSets []*ToneSet
+	var kwMatched []*ToneSet
+	for _, ts := range sets {
+		if ts == nil {
+			continue
+		}
+		if len(ts.Keywords) == 0 {
+			out = append(out, ts)
+			continue
+		}
+		kwSets = append(kwSets, ts)
+		if toneSetMatchesKeywords(ts, transcript) {
+			kwMatched = append(kwMatched, ts)
+		}
+	}
+	if len(kwMatched) > 0 {
+		return append(out, kwMatched...)
+	}
+	for _, ts := range kwSets {
+		if ts.KeywordFallbackAll {
+			out = append(out, ts)
+		}
+	}
+	return out
+}
+
 // TriggerPreAlerts triggers immediate pre-alerts when tones are detected (before transcription)
 // This allows users to be notified immediately without waiting for voice confirmation
 func (engine *AlertEngine) TriggerPreAlerts(call *Call) {
@@ -161,6 +210,18 @@ func (engine *AlertEngine) TriggerPreAlerts(call *Call) {
 		}
 		matchedToneSets = []*ToneSet{call.ToneSequence.MatchedToneSet}
 	}
+
+	// Tone sets with keyword filters must wait for transcription before alerting (#334).
+	immediateSets := make([]*ToneSet, 0, len(matchedToneSets))
+	for _, ts := range matchedToneSets {
+		if ts != nil && len(ts.Keywords) == 0 {
+			immediateSets = append(immediateSets, ts)
+		}
+	}
+	if len(immediateSets) == 0 {
+		return
+	}
+	matchedToneSets = immediateSets
 
 	// Ensure System and Talkgroup database IDs are set (required for query)
 	// For tone-only calls (Call=0), these might not be set yet, so resolve them
@@ -326,7 +387,7 @@ func (engine *AlertEngine) TriggerPreAlerts(call *Call) {
 // TriggerToneAlerts triggers alerts for tone-detected calls
 // Creates one alert per matched tone set (for stacked tones from same or different calls)
 func (engine *AlertEngine) TriggerToneAlerts(call *Call) {
-	if call == nil || !call.HasTones {
+	if call == nil || call.ToneSequence == nil {
 		return
 	}
 
@@ -338,6 +399,23 @@ func (engine *AlertEngine) TriggerToneAlerts(call *Call) {
 			return
 		}
 		matchedToneSets = []*ToneSet{call.ToneSequence.MatchedToneSet}
+	}
+	if !call.HasTones {
+		// Allow keyword-only tone sets on alerting talkgroups without audio tones (#334).
+		hasKwOnly := false
+		for _, ts := range matchedToneSets {
+			if ts != nil && ts.IsKeywordOnly() {
+				hasKwOnly = true
+				break
+			}
+		}
+		if !hasKwOnly {
+			return
+		}
+	}
+	matchedToneSets = filterToneSetsByKeywords(matchedToneSets, call.Transcript)
+	if len(matchedToneSets) == 0 {
+		return
 	}
 
 	// Get all users with tone alerts enabled for this talkgroup from cache

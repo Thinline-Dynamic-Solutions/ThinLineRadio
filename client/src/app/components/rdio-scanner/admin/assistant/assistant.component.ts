@@ -21,10 +21,16 @@ import { Component, ElementRef, ViewChild, ChangeDetectionStrategy, ChangeDetect
 import { MatSnackBar } from '@angular/material/snack-bar';
 import {
     CopilotMessage,
+    CopilotPendingAction,
     CopilotStreamEvent,
     CopilotToolEvent,
+    CopilotTranscriptMessage,
+    CopilotTurnRequest,
     RdioScannerAdminService,
 } from '../admin.service';
+
+const CHAT_STORAGE_KEY = 'tlr-assistant-chat';
+const AUTO_APPROVE_STORAGE_KEY = 'tlr-assistant-auto-approve';
 
 @Component({
     selector: 'rdio-scanner-admin-assistant',
@@ -40,16 +46,20 @@ export class RdioScannerAdminAssistantComponent implements OnDestroy {
     error: string | null = null;
     statusText = '';
     activeTools: CopilotToolEvent[] = [];
-    awaitingConfirm = false;
+    autoApprove = false;
+
+    /** Pending changes currently unchecked by the admin (rejected on submit). */
+    excluded = new Set<string>();
 
     readonly suggestions = [
         'What should I check first on this server?',
-        'Show recent error logs from the last 24 hours',
-        'Are there any active system health alerts?',
-        'Audit talkgroup tags for mismatches',
-        'How do I configure Stripe webhooks?',
+        'Are there any active system health alerts? Fix what you can.',
+        'Find talkgroups with the wrong tag and correct them',
+        'Which systems have had no calls in the last 24 hours?',
+        'Show recent error logs and explain what is wrong',
     ];
 
+    private transcript: CopilotTranscriptMessage[] = [];
     private abort?: AbortController;
     private softTimeoutId?: ReturnType<typeof setTimeout>;
 
@@ -60,15 +70,36 @@ export class RdioScannerAdminAssistantComponent implements OnDestroy {
         private adminService: RdioScannerAdminService,
         private snackBar: MatSnackBar,
         private cdr: ChangeDetectorRef,
-    ) {}
+    ) {
+        this.autoApprove = localStorage.getItem(AUTO_APPROVE_STORAGE_KEY) === '1';
+        this.restore();
+    }
 
     ngOnDestroy(): void {
         this.cancelInFlight();
     }
 
+    /** The open approval request, if the latest assistant reply queued changes. */
+    get openPending(): CopilotPendingAction[] {
+        const last = this.messages[this.messages.length - 1];
+        if (!last || last.role !== 'assistant' || last.decided || !last.pending?.length) {
+            return [];
+        }
+        return last.pending;
+    }
+
+    get hasDangerousPending(): boolean {
+        return this.openPending.some(p => p.dangerous && !this.excluded.has(p.id));
+    }
+
     useSuggestion(text: string): void {
         this.input = text;
         this.inputEl?.nativeElement.focus();
+    }
+
+    setAutoApprove(on: boolean): void {
+        this.autoApprove = on;
+        localStorage.setItem(AUTO_APPROVE_STORAGE_KEY, on ? '1' : '0');
     }
 
     clearChat(): void {
@@ -80,10 +111,12 @@ export class RdioScannerAdminAssistantComponent implements OnDestroy {
         }
         this.cancelInFlight();
         this.messages = [];
+        this.transcript = [];
+        this.excluded.clear();
         this.error = null;
-        this.awaitingConfirm = false;
         this.activeTools = [];
         this.statusText = '';
+        this.persist();
     }
 
     cancel(): void {
@@ -95,22 +128,34 @@ export class RdioScannerAdminAssistantComponent implements OnDestroy {
         this.cdr.markForCheck();
     }
 
-    confirmApply(): void {
-        if (this.loading) {
-            return;
+    togglePending(id: string, checked: boolean): void {
+        if (checked) {
+            this.excluded.delete(id);
+        } else {
+            this.excluded.add(id);
         }
-        this.awaitingConfirm = false;
-        this.input = 'Yes, confirmed — proceed with confirmed=true and apply the change.';
-        void this.send();
     }
 
-    cancelApply(): void {
-        if (this.loading) {
+    approvePending(): void {
+        const pending = this.openPending;
+        if (!pending.length || this.loading) {
             return;
         }
-        this.awaitingConfirm = false;
-        this.input = 'Cancel — do not apply the change.';
-        void this.send();
+        const approve = pending.filter(p => !this.excluded.has(p.id)).map(p => p.id);
+        const reject = pending.filter(p => this.excluded.has(p.id)).map(p => p.id);
+        if (approve.length && this.hasDangerousPending
+            && !confirm('This includes changes that delete data or can\'t easily be undone. Apply them?')) {
+            return;
+        }
+        this.decide(approve, reject);
+    }
+
+    rejectPending(): void {
+        const pending = this.openPending;
+        if (!pending.length || this.loading) {
+            return;
+        }
+        this.decide([], pending.map(p => p.id));
     }
 
     async send(): Promise<void> {
@@ -118,14 +163,44 @@ export class RdioScannerAdminAssistantComponent implements OnDestroy {
         if (!text || this.loading) {
             return;
         }
-
-        this.error = null;
-        this.awaitingConfirm = false;
-        this.messages = [...this.messages, { role: 'user', content: text }];
+        // A new message replaces any approval request still open.
+        const stale = this.openPending.map(p => p.id);
+        this.markDecided('rejected');
         this.input = '';
+        this.messages = [...this.messages, { role: 'user', content: text }];
+        await this.runTurn({ transcript: this.transcript, message: text, reject: stale.length ? stale : undefined });
+    }
+
+    onKeydown(event: KeyboardEvent): void {
+        if (event.key === 'Enter' && !event.shiftKey) {
+            event.preventDefault();
+            void this.send();
+        }
+    }
+
+    private decide(approve: string[], reject: string[]): void {
+        this.markDecided(approve.length ? 'approved' : 'rejected');
+        const label = approve.length
+            ? `Approved ${approve.length} change${approve.length === 1 ? '' : 's'}${reject.length ? `, rejected ${reject.length}` : ''}`
+            : `Rejected ${reject.length} change${reject.length === 1 ? '' : 's'}`;
+        this.messages = [...this.messages, { role: 'user', content: label }];
+        void this.runTurn({ transcript: this.transcript, approve, reject });
+    }
+
+    private markDecided(decision: 'approved' | 'rejected'): void {
+        const last = this.messages[this.messages.length - 1];
+        if (last?.role === 'assistant' && last.pending?.length && !last.decided) {
+            this.messages = [...this.messages.slice(0, -1), { ...last, decided: decision }];
+        }
+        this.excluded.clear();
+    }
+
+    private async runTurn(request: Omit<CopilotTurnRequest, 'autoApprove'>): Promise<void> {
+        this.error = null;
         this.loading = true;
         this.statusText = 'Starting…';
         this.activeTools = [];
+        this.persist();
         this.scrollToBottom();
 
         this.abort = new AbortController();
@@ -133,34 +208,27 @@ export class RdioScannerAdminAssistantComponent implements OnDestroy {
             if (this.loading) {
                 this.snackBar.open('Still working — you can Cancel if this seems stuck.', 'OK', { duration: 5000 });
             }
-        }, 180_000);
+        }, 300_000);
 
-        const historyForApi = this.messages.map(m => ({ role: m.role, content: m.content }));
         const toolTranscript: CopilotToolEvent[] = [];
-
         try {
             const res = await this.adminService.copilotChatStream(
-                historyForApi,
+                { ...request, autoApprove: this.autoApprove },
                 (ev: CopilotStreamEvent) => this.onStreamEvent(ev, toolTranscript),
                 this.abort.signal,
             );
-            if (res.message?.content) {
-                const content = res.message.content;
-                this.messages = [
-                    ...this.messages,
-                    {
-                        role: 'assistant',
-                        content,
-                        tools: toolTranscript.length ? [...toolTranscript] : undefined,
-                    },
-                ];
-                if (!this.awaitingConfirm && /\b(confirm|go ahead|shall i|reply yes|confirmed=true)\b/i.test(content)) {
-                    this.awaitingConfirm = true;
-                }
+            if (res.transcript) {
+                this.transcript = res.transcript;
             }
-            if (res.toolsUsed?.length && !toolTranscript.length) {
-                this.snackBar.open(`Used tools: ${res.toolsUsed.join(', ')}`, 'OK', { duration: 4000 });
-            }
+            this.messages = [
+                ...this.messages,
+                {
+                    role: 'assistant',
+                    content: res.message.content || (res.pending?.length ? 'These changes are ready for your approval.' : 'Done.'),
+                    tools: toolTranscript.length ? [...toolTranscript] : undefined,
+                    pending: res.pending?.length ? res.pending : undefined,
+                },
+            ];
         } catch (e: unknown) {
             const msg = e instanceof Error ? e.message : 'Assistant request failed';
             if (msg !== 'Cancelled') {
@@ -176,15 +244,9 @@ export class RdioScannerAdminAssistantComponent implements OnDestroy {
             this.loading = false;
             this.statusText = '';
             this.activeTools = [];
+            this.persist();
             this.scrollToBottom();
             this.cdr.markForCheck();
-        }
-    }
-
-    onKeydown(event: KeyboardEvent): void {
-        if (event.key === 'Enter' && !event.shiftKey) {
-            event.preventDefault();
-            void this.send();
         }
     }
 
@@ -192,56 +254,57 @@ export class RdioScannerAdminAssistantComponent implements OnDestroy {
         switch (ev.type) {
             case 'status':
                 this.statusText = ev.message || 'Working…';
-                if (ev.needsConfirm) {
-                    this.awaitingConfirm = true;
-                }
                 break;
             case 'tool_start': {
-                const name = ev.tool || 'tool';
-                this.statusText = ev.message || `Running ${name}…`;
-                this.activeTools = [
-                    ...this.activeTools.filter(t => t.name !== name || t.status === 'done'),
-                    { name, status: 'running', summary: ev.message },
-                ];
-                const existing = toolTranscript.find(t => t.name === name && t.status === 'running');
-                if (!existing) {
-                    toolTranscript.push({ name, status: 'running' });
-                }
+                const label = ev.message || ev.tool || 'tool';
+                this.statusText = label;
+                this.activeTools = [...this.activeTools, { name: label, status: 'running' }];
+                toolTranscript.push({ name: label, status: 'running' });
                 break;
             }
             case 'tool_end': {
-                const name = ev.tool || 'tool';
-                this.activeTools = this.activeTools.map(t =>
-                    t.name === name && t.status === 'running'
-                        ? { ...t, status: 'done' as const, summary: ev.summary }
-                        : t,
-                );
-                const idx = toolTranscript.map((t, i) => ({ t, i }))
-                    .reverse()
-                    .find(x => x.t.name === name)?.i;
-                if (idx !== undefined) {
-                    toolTranscript[idx] = { name, status: 'done', summary: ev.summary };
+                const label = ev.message || ev.tool || 'tool';
+                const done: CopilotToolEvent = { name: label, status: 'done', summary: ev.summary };
+                const idx = this.activeTools.findIndex(t => t.status === 'running' && t.name === label);
+                this.activeTools = idx >= 0
+                    ? this.activeTools.map((x, i) => i === idx ? done : x)
+                    : [...this.activeTools, done];
+                const tIdx = toolTranscript.findIndex(t => t.status === 'running' && t.name === label);
+                if (tIdx >= 0) {
+                    toolTranscript[tIdx] = done;
                 } else {
-                    toolTranscript.push({ name, status: 'done', summary: ev.summary });
-                }
-                if (ev.needsConfirm) {
-                    this.awaitingConfirm = true;
+                    toolTranscript.push(done);
                 }
                 break;
             }
-            case 'message':
-            case 'done':
-                if (ev.needsConfirm) {
-                    this.awaitingConfirm = true;
-                } else if (ev.type === 'done') {
-                    // Keep awaitingConfirm if tools already signaled it this turn.
-                }
-                break;
             default:
-                break;
+                return;
         }
         this.scrollToBottom();
         this.cdr.markForCheck();
+    }
+
+    private persist(): void {
+        try {
+            sessionStorage.setItem(CHAT_STORAGE_KEY, JSON.stringify({ messages: this.messages, transcript: this.transcript }));
+        } catch {
+            // Storage full: keep the visible chat, drop the oldest tool history.
+            this.transcript = this.transcript.slice(Math.floor(this.transcript.length / 2));
+        }
+    }
+
+    private restore(): void {
+        try {
+            const raw = sessionStorage.getItem(CHAT_STORAGE_KEY);
+            if (!raw) {
+                return;
+            }
+            const saved = JSON.parse(raw) as { messages?: CopilotMessage[]; transcript?: CopilotTranscriptMessage[] };
+            this.messages = Array.isArray(saved.messages) ? saved.messages : [];
+            this.transcript = Array.isArray(saved.transcript) ? saved.transcript : [];
+        } catch {
+            sessionStorage.removeItem(CHAT_STORAGE_KEY);
+        }
     }
 
     private cancelInFlight(): void {

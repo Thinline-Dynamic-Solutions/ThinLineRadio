@@ -36,6 +36,14 @@
 .search-field {
     flex: 1 1 220px;
     max-width: 320px;
+}
+
+.page-size-field {
+    flex: 0 0 140px;
+}
+
+.search-field,
+.page-size-field {
     margin: 0 !important;
     font-size: 13px;
 

@@ -16,6 +16,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"sync"
@@ -54,6 +55,12 @@ func (scheduler *Scheduler) pruneDatabase() error {
 	// Prune calls using hierarchical retention: talkgroup > system > global pruneDays.
 	if err := scheduler.Controller.Calls.Prune(scheduler.Controller.Database, scheduler.Controller.Options.PruneDays); err != nil {
 		return fmt.Errorf("prune calls failed: %v", err)
+	}
+
+	if n, err := scheduler.Controller.AudioStore.SweepOrphansIfDue(context.Background(), scheduler.Controller.Database); err != nil {
+		scheduler.Controller.Logs.LogEvent(LogLevelWarn, fmt.Sprintf("audio storage: orphan cleanup stopped after %d file(s): %v", n, err))
+	} else if n > 0 {
+		scheduler.Controller.Logs.LogEvent(LogLevelInfo, fmt.Sprintf("audio storage: removed %d orphaned audio file(s)", n))
 	}
 
 	if scheduler.Controller.Options.PruneDays == 0 {

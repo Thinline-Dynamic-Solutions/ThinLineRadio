@@ -7,11 +7,9 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"sync"
+	"time"
 )
-
-type nopFlusher struct{}
-
-func (nopFlusher) Flush() {}
 
 // CopilotChatStreamHandler handles POST /api/admin/copilot/chat/stream (NDJSON events).
 func (admin *Admin) CopilotChatStreamHandler(w http.ResponseWriter, r *http.Request) {
@@ -26,20 +24,16 @@ func (admin *Admin) CopilotChatStreamHandler(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	var req struct {
-		Messages []struct {
-			Role    string `json:"role"`
-			Content string `json:"content"`
-		} `json:"messages"`
-	}
+	var req copilotChatRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		w.WriteHeader(http.StatusBadRequest)
 		json.NewEncoder(w).Encode(map[string]string{"error": "invalid request body"})
 		return
 	}
-	if len(req.Messages) == 0 {
+	run, err := req.toRunRequest(auth)
+	if err != nil {
 		w.WriteHeader(http.StatusBadRequest)
-		json.NewEncoder(w).Encode(map[string]string{"error": "messages required"})
+		json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
 		return
 	}
 	if strings.TrimSpace(admin.Controller.Options.OpenAIIntegration.APIKey) == "" {
@@ -50,49 +44,47 @@ func (admin *Admin) CopilotChatStreamHandler(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	flusher, ok := w.(http.Flusher)
-	if !ok {
-		// Fallback: unwrap nested ResponseWriters (middleware) until we find a Flusher.
-		if uw, ok := w.(interface{ Unwrap() http.ResponseWriter }); ok {
-			if f, ok := uw.Unwrap().(http.Flusher); ok {
-				flusher = f
-				ok = true
-			}
-		}
-	}
-	if !ok {
-		// Last resort: continue without flush (response still works, just less progressive).
-		flusher = nopFlusher{}
-	}
+	rc := http.NewResponseController(w)
+	_ = rc.SetWriteDeadline(time.Now().Add(2 * time.Hour))
 
 	w.Header().Set("Content-Type", "application/x-ndjson; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-cache, no-transform")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("X-Accel-Buffering", "no")
 	w.WriteHeader(http.StatusOK)
-	flusher.Flush()
+	_ = rc.Flush()
 
-	writeEvent := func(ev copilotStreamEvent) {
-		b, err := json.Marshal(ev)
+	var mu sync.Mutex
+	writeLine := func(v any) {
+		b, err := json.Marshal(v)
 		if err != nil {
 			return
 		}
-		b = append(b, '\n')
-		_, _ = w.Write(b)
-		flusher.Flush()
+		mu.Lock()
+		defer mu.Unlock()
+		_, _ = w.Write(append(b, '\n'))
+		_ = rc.Flush()
 	}
+	writeEvent := func(ev copilotStreamEvent) { writeLine(ev) }
 
-	msgs := make([]OpenAIChatMessage, 0, len(req.Messages))
-	for _, m := range req.Messages {
-		msgs = append(msgs, OpenAIChatMessage{Role: m.Role, Content: m.Content})
-	}
+	// Proxies drop silent streams while the model thinks or a long change runs.
+	stop := make(chan struct{})
+	defer close(stop)
+	go func() {
+		t := time.NewTicker(15 * time.Second)
+		defer t.Stop()
+		for {
+			select {
+			case <-stop:
+				return
+			case <-t.C:
+				writeLine(map[string]string{"type": "ping"})
+			}
+		}
+	}()
 
-	_, _, err := admin.runCopilotChat(copilotRunRequest{
-		Messages:  msgs,
-		AuthToken: auth,
-		Emit:      writeEvent,
-	})
-	if err != nil {
+	run.Emit = writeEvent
+	if _, err := admin.runCopilotChat(run); err != nil {
 		admin.Controller.Logs.LogEvent(LogLevelWarn, fmt.Sprintf("copilot stream: %s", err.Error()))
 		writeEvent(copilotStreamEvent{Type: "error", Error: err.Error()})
 	}

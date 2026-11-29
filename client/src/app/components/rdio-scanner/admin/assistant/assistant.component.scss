@@ -186,21 +186,111 @@
     }
 }
 
-.confirm-row {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px;
-    padding: 8px 10px;
-    border-radius: 8px;
-    background: rgba(25, 118, 210, 0.12);
-    border: 1px solid rgba(25, 118, 210, 0.35);
+details.tool-transcript {
+    display: block;
+
+    summary {
+        cursor: pointer;
+        color: #999;
+        font-size: 0.75rem;
+        margin-bottom: 4px;
+    }
+
+    .tool-chip {
+        margin: 0 6px 6px 0;
+    }
 }
 
-.confirm-label {
+.header-actions {
+    align-items: center;
+}
+
+.pending-card {
+    align-self: stretch;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    background: rgba(25, 118, 210, 0.1);
+    border: 1px solid rgba(25, 118, 210, 0.4);
+}
+
+.pending-header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
     color: #cfd8dc;
-    font-size: 0.85rem;
-    margin-right: 4px;
+    font-weight: 600;
+    font-size: 0.9rem;
+
+    mat-icon {
+        color: #90caf9;
+    }
+}
+
+.pending-item {
+    padding: 6px 8px;
+    border-radius: 6px;
+    background: rgba(0, 0, 0, 0.2);
+
+    &.dangerous {
+        border-left: 3px solid #ef9a9a;
+    }
+}
+
+.pending-title {
+    font-family: monospace;
+    font-size: 0.82rem;
+    color: #e8e8e8;
+    word-break: break-all;
+}
+
+.pending-badge {
+    margin-left: 8px;
+    padding: 1px 6px;
+    border-radius: 4px;
+    font-size: 0.7rem;
+    color: #ffcdd2;
+    background: rgba(239, 154, 154, 0.18);
+}
+
+.pending-detail {
+    margin: 6px 0 0;
+    max-height: 220px;
+    overflow: auto;
+    padding: 8px;
+    border-radius: 6px;
+    background: rgba(0, 0, 0, 0.3);
+    color: #cfd8dc;
+    font-size: 0.75rem;
+    line-height: 1.4;
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+
+.pending-actions {
+    display: flex;
+    gap: 8px;
+}
+
+.pending-decided {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: 8px;
+    font-size: 0.78rem;
+    color: #a5d6a7;
+
+    &.rejected {
+        color: #bbb;
+    }
+
+    mat-icon {
+        font-size: 16px;
+        width: 16px;
+        height: 16px;
+    }
 }
 
 .chat-error {

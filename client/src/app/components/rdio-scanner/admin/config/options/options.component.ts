@@ -29,7 +29,14 @@ import { RecoverAPIKeyDialogComponent } from './recover-api-key-dialog.component
 import { RelayAccountDialogComponent } from './relay-account-dialog.component';
 import { ServerPathBrowseDialogComponent, ServerPathBrowseDialogResult } from './server-path-browse-dialog.component';
 import { LocationDataService } from 'src/app/services/location-data.service';
-import { OPENAI_CHAT_MODEL_OPTIONS, OpenAIChatModelOption, RELAY_SERVER_URL, RdioScannerAdminService } from '../../admin.service';
+import {
+    AudioStorageStatus,
+    AudioStorageTestResult,
+    OPENAI_CHAT_MODEL_OPTIONS,
+    OpenAIChatModelOption,
+    RELAY_SERVER_URL,
+    RdioScannerAdminService,
+} from '../../admin.service';
 import {
     MappingBoundaryStats,
     MappingDiagnosticsItem,
@@ -40,7 +47,7 @@ import { DEFAULT_UI_ACCENT, UI_ACCENT_PRESETS, normalizeUIAccentColor } from '..
 
 export type OptionsPanelId =
     | 'alerts' | 'security' | 'branding' | 'notifications'
-    | 'thinlineServices' | 'integrations' | 'general' | 'stripe' | 'transcription' | 'userRegistration' | 'mapping';
+    | 'thinlineServices' | 'integrations' | 'general' | 'storage' | 'stripe' | 'transcription' | 'userRegistration' | 'mapping';
 
 /** Nav chips include Call Natures / Keyword Lists (not standard options save payloads). */
 export type OptionsNavId = OptionsPanelId | 'callNatures' | 'keywordLists';
@@ -186,6 +193,9 @@ const OPTIONS_PANEL_DEFS: Record<OptionsPanelId, OptionsPanelDef> = {
         ],
         systemsRetention: true,
     },
+    storage: {
+        keys: ['audioStorage'],
+    },
     stripe: {
         keys: [
             'stripePaywallEnabled', 'stripePublishableKey', 'stripeSecretKey',
@@ -214,6 +224,7 @@ const OPTIONS_PANEL_LABELS: Record<OptionsPanelId, string> = {
     thinlineServices: 'Thinline Radio Services',
     integrations: 'External Integrations',
     general: 'General Settings',
+    storage: 'Audio Storage',
     stripe: 'Stripe Payments',
     transcription: 'Transcription Settings',
     userRegistration: 'User Registration',
@@ -228,6 +239,7 @@ const OPTIONS_NAV: OptionsNavItem[] = [
     { id: 'thinlineServices', label: 'Thinline Services', icon: 'cloud', description: 'Relay API key, account status, push billing, suspension controls' },
     { id: 'integrations', label: 'Integrations', icon: 'extension', description: 'OpenAI, Gemini, and other external service credentials' },
     { id: 'general', label: 'General', icon: 'settings', description: 'Listener counts, pruning, time zones, and other server-wide options' },
+    { id: 'storage', label: 'Storage', icon: 'storage', description: 'Where call audio is kept: the database, a folder on this server, or S3-compatible storage' },
     { id: 'stripe', label: 'Stripe', icon: 'payments', description: 'Stripe keys, webhooks, and subscription payment settings' },
     { id: 'transcription', label: 'Transcription', icon: 'record_voice_over', description: 'Transcription engine, models, processing options, and transcript parser' },
     { id: 'userRegistration', label: 'Registration', icon: 'person_add', description: 'Public signup, invite codes, and registration controls' },
@@ -336,6 +348,16 @@ const OPTIONS_FIELD_LABELS: Record<string, string> = {
     configSyncEnabled: 'Config sync',
     configSyncPath: 'Config sync path',
     configSyncFileName: 'Config sync file name',
+    'audioStorage.mode': 'Audio storage location',
+    'audioStorage.path': 'Audio folder',
+    'audioStorage.s3Endpoint': 'S3 endpoint',
+    'audioStorage.s3Region': 'S3 region',
+    'audioStorage.s3Bucket': 'S3 bucket',
+    'audioStorage.s3Prefix': 'S3 key prefix',
+    'audioStorage.s3AccessKey': 'S3 access key',
+    'audioStorage.s3SecretKey': 'S3 secret key',
+    'audioStorage.s3PathStyle': 'S3 path-style URLs',
+    'audioStorage.s3CacheMB': 'S3 memory cache',
     stripePaywallEnabled: 'Stripe paywall',
     stripePublishableKey: 'Stripe publishable key',
     stripeSecretKey: 'Stripe secret key',
@@ -417,6 +439,11 @@ export class RdioScannerAdminOptionsComponent implements OnInit, AfterViewInit, 
     readonly optionsSubNav = OPTIONS_SUB_NAV;
     faviconUrl: string = '';
     window = window;
+    audioStorageStatus: AudioStorageStatus | null = null;
+    audioStorageCountsLoading = false;
+    audioStorageTestResult: AudioStorageTestResult | null = null;
+    audioStorageTesting = false;
+    private audioStoragePoll?: ReturnType<typeof setInterval>;
 
     // Central Management Integration
     centralConnectionStatus: 'success' | 'error' | null = null;
@@ -839,6 +866,9 @@ export class RdioScannerAdminOptionsComponent implements OnInit, AfterViewInit, 
 
     setActivePanel(id: OptionsNavId): void {
         this.activePanel = id;
+        if (id === 'storage') {
+            this.refreshAudioStorageStatus();
+        }
         const subs = this.subNavFor(id);
         this.activeSubPanel = subs[0]?.id ?? null;
         this.cdr.markForCheck();
@@ -941,6 +971,9 @@ export class RdioScannerAdminOptionsComponent implements OnInit, AfterViewInit, 
                 this.refreshPanelBaseline(panelId === 'integrations' ? 'transcription' : 'integrations');
             }
             this.snackBar.open(`${OPTIONS_PANEL_LABELS[panelId]} saved`, 'Close', { duration: 1500 });
+            if (panelId === 'storage') {
+                this.refreshAudioStorageStatus();
+            }
         } else {
             this.snackBar.open('Failed to save. Please try again.', 'Close', { duration: 4000 });
         }
@@ -974,6 +1007,7 @@ export class RdioScannerAdminOptionsComponent implements OnInit, AfterViewInit, 
                 'cloudflareAPIToken',
             ],
             openAIIntegration: ['apiKey'],
+            audioStorage: ['s3SecretKey'],
         };
 
         for (const [parent, fields] of Object.entries(secretFields)) {
@@ -1640,6 +1674,140 @@ export class RdioScannerAdminOptionsComponent implements OnInit, AfterViewInit, 
         this.stopRelayBillingPoll();
         this.stopRelayBillingWatch();
         this.stopThinLineWatch();
+        this.stopAudioStoragePoll();
+    }
+
+    get audioStorageMode(): string {
+        return this.form?.get('audioStorage.mode')?.value || 'database';
+    }
+
+    get audioStorageMoveTarget(): string {
+        return this.audioStorageModeLabel(this.audioStorageStatus?.mode || 'database');
+    }
+
+    audioStorageModeLabel(mode: string): string {
+        switch (mode) {
+            case 'filesystem': return 'the server folder';
+            case 's3': return 'S3 storage';
+            default: return 'the database';
+        }
+    }
+
+    audioMigrationPercent(): number {
+        const m = this.audioStorageStatus?.migration;
+        if (!m || !m.total) {
+            return 0;
+        }
+        return Math.min(100, Math.round(((m.moved + m.failed) / m.total) * 100));
+    }
+
+    refreshAudioStorageStatus(counts = false): void {
+        if (counts) {
+            this.audioStorageCountsLoading = true;
+        }
+        this.adminService.getAudioStorageStatus(counts).subscribe({
+            next: (status) => {
+                if (!counts && this.audioStorageStatus?.counts) {
+                    status.counts = this.audioStorageStatus.counts;
+                }
+                this.audioStorageStatus = status;
+                this.audioStorageCountsLoading = false;
+                if (status.migration?.running) {
+                    this.startAudioStoragePoll();
+                } else {
+                    this.stopAudioStoragePoll();
+                }
+                this.cdr.markForCheck();
+            },
+            error: () => {
+                this.audioStorageCountsLoading = false;
+                this.snackBar.open('Could not load audio storage status', 'Close', { duration: 4000 });
+                this.cdr.markForCheck();
+            },
+        });
+    }
+
+    testAudioStorageSettings(): void {
+        const config = { ...(this.form?.get('audioStorage')?.getRawValue() || {}) };
+        if (!config.s3SecretKey) {
+            delete config.s3SecretKey;
+        }
+        this.audioStorageTesting = true;
+        this.audioStorageTestResult = null;
+        this.adminService.testAudioStorage(config).subscribe({
+            next: (result) => {
+                this.audioStorageTestResult = result;
+                this.audioStorageTesting = false;
+                this.cdr.markForCheck();
+            },
+            error: (err) => {
+                this.audioStorageTestResult = { ok: false, error: err?.error?.error || 'Request failed' };
+                this.audioStorageTesting = false;
+                this.cdr.markForCheck();
+            },
+        });
+    }
+
+    startAudioStorageMigration(): void {
+        if (this.isPanelDirty('storage')) {
+            this.snackBar.open('Save the storage settings before moving audio', 'Close', { duration: 4000 });
+            return;
+        }
+        const target = this.audioStorageMoveTarget;
+        if (!window.confirm(`Move all existing call audio to ${target}? This runs in the background and can be stopped at any time. Calls stay playable while it runs.`)) {
+            return;
+        }
+        this.adminService.startAudioStorageMigration().subscribe({
+            next: (migration) => {
+                if (this.audioStorageStatus) {
+                    this.audioStorageStatus.migration = migration;
+                }
+                this.startAudioStoragePoll();
+                this.cdr.markForCheck();
+            },
+            error: (err) => {
+                this.snackBar.open(err?.error?.error || 'Could not start moving audio', 'Close', { duration: 4000 });
+            },
+        });
+    }
+
+    cancelAudioStorageMigration(): void {
+        this.adminService.cancelAudioStorageMigration().subscribe(() => this.refreshAudioStorageStatus());
+    }
+
+    sweepAudioStorage(): void {
+        this.adminService.sweepAudioStorage().subscribe({
+            next: () => this.snackBar.open('Cleanup started. The result is written to the server log.', 'Close', { duration: 4000 }),
+            error: () => this.snackBar.open('Could not start cleanup', 'Close', { duration: 4000 }),
+        });
+    }
+
+    formatStorageBytes(bytes: number | undefined | null): string {
+        if (bytes == null) {
+            return '—';
+        }
+        const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+        let value = bytes;
+        let unit = 0;
+        while (value >= 1024 && unit < units.length - 1) {
+            value /= 1024;
+            unit++;
+        }
+        return `${value.toFixed(unit === 0 ? 0 : 1)} ${units[unit]}`;
+    }
+
+    private startAudioStoragePoll(): void {
+        if (this.audioStoragePoll) {
+            return;
+        }
+        this.audioStoragePoll = setInterval(() => this.refreshAudioStorageStatus(), 2000);
+    }
+
+    private stopAudioStoragePoll(): void {
+        if (this.audioStoragePoll) {
+            clearInterval(this.audioStoragePoll);
+            this.audioStoragePoll = undefined;
+        }
     }
 
     @HostListener('document:visibilitychange')
@@ -2514,6 +2682,31 @@ export class RdioScannerAdminOptionsComponent implements OnInit, AfterViewInit, 
                 this.form.get('configSyncFileName')?.markAsDirty();
             }
             this.form.markAsDirty();
+            this.cdr.markForCheck();
+        });
+    }
+
+    browseAudioStoragePath(): void {
+        const control = this.form?.get('audioStorage.path');
+        const dialogRef = this.dialog.open(ServerPathBrowseDialogComponent, {
+            width: '780px',
+            maxWidth: '94vw',
+            maxHeight: '90vh',
+            panelClass: 'admin-dialog-panel',
+            backdropClass: 'admin-dialog-backdrop',
+            autoFocus: 'first-tabbable',
+            data: {
+                initialPath: (control?.value || this.audioStorageStatus?.filesystemRoot || '').trim(),
+                title: 'Audio folder (server)',
+                folderOnly: true,
+            },
+        });
+        dialogRef.afterClosed().subscribe((result: ServerPathBrowseDialogResult | null) => {
+            if (!result?.path || !control) {
+                return;
+            }
+            control.setValue(result.path);
+            control.markAsDirty();
             this.cdr.markForCheck();
         });
     }

@@ -66,6 +66,7 @@ type CallUnit struct {
 type Call struct {
 	Id                   uint64
 	Audio                []byte
+	AudioPath            string // where Audio is stored outside the database; empty = calls."audio"
 	AudioFilename        string
 	AudioMime            string
 	OriginalAudio        []byte // Original audio before AAC conversion (used for transcription)
@@ -715,10 +716,10 @@ func (calls *Calls) GetCall(id uint64) (*Call, error) {
 	call := Call{Id: id}
 
 	if calls.controller.Database.Config.DbType == DbTypePostgresql {
-		query = fmt.Sprintf(`SELECT c."audio", c."audioFilename", c."audioMime", c."siteRef", c."timestamp", STRING_AGG(CAST(COALESCE(cpt."talkgroupRef", 0) AS text), ','), sy."systemId", t."talkgroupId", c."frequency", c."toneSequence", c."hasTones", c."transcript", c."reviewedTranscript", c."trainingReviewStatus", c."transcriptConfidence", c."transcriptionStatus", c."alertSummary" FROM "calls" AS c LEFT JOIN "callPatches" AS cp on cp."callId" = c."callId" LEFT JOIN "talkgroups" AS cpt ON cpt."talkgroupId" = cp."talkgroupId" LEFT JOIN "systems" AS sy ON sy."systemId" = c."systemId" LEFT JOIN "talkgroups" AS t ON t."talkgroupId" = c."talkgroupId" WHERE c."callId" = %d GROUP BY c."callId", c."audio", c."audioFilename", c."audioMime", c."siteRef", c."timestamp", sy."systemId", t."talkgroupId", c."frequency", c."toneSequence", c."hasTones", c."transcript", c."reviewedTranscript", c."trainingReviewStatus", c."transcriptConfidence", c."transcriptionStatus", c."alertSummary"`, id)
+		query = fmt.Sprintf(`SELECT c."audio", c."audioPath", c."audioFilename", c."audioMime", c."siteRef", c."timestamp", STRING_AGG(CAST(COALESCE(cpt."talkgroupRef", 0) AS text), ','), sy."systemId", t."talkgroupId", c."frequency", c."toneSequence", c."hasTones", c."transcript", c."reviewedTranscript", c."trainingReviewStatus", c."transcriptConfidence", c."transcriptionStatus", c."alertSummary" FROM "calls" AS c LEFT JOIN "callPatches" AS cp on cp."callId" = c."callId" LEFT JOIN "talkgroups" AS cpt ON cpt."talkgroupId" = cp."talkgroupId" LEFT JOIN "systems" AS sy ON sy."systemId" = c."systemId" LEFT JOIN "talkgroups" AS t ON t."talkgroupId" = c."talkgroupId" WHERE c."callId" = %d GROUP BY c."callId", c."audio", c."audioPath", c."audioFilename", c."audioMime", c."siteRef", c."timestamp", sy."systemId", t."talkgroupId", c."frequency", c."toneSequence", c."hasTones", c."transcript", c."reviewedTranscript", c."trainingReviewStatus", c."transcriptConfidence", c."transcriptionStatus", c."alertSummary"`, id)
 
 	} else {
-		query = fmt.Sprintf(`SELECT c."audio", c."audioFilename", c."audioMime", c."siteRef", c."timestamp", GROUP_CONCAT(COALESCE(cpt."talkgroupRef", 0)), sy."systemId", t."talkgroupId", c."frequency", c."toneSequence", c."hasTones", c."transcript", c."reviewedTranscript", c."trainingReviewStatus", c."transcriptConfidence", c."transcriptionStatus", c."alertSummary" FROM "calls" AS c LEFT JOIN "callPatches" AS cp on cp."callId" = c."callId" LEFT JOIN "talkgroups" AS cpt ON cpt."talkgroupId" = cp."talkgroupId" LEFT JOIN "systems" AS sy ON sy."systemId" = c."systemId" LEFT JOIN "talkgroups" AS t ON t."talkgroupId" = c."talkgroupId" WHERE c."callId" = %d GROUP BY c."callId", c."audio", c."audioFilename", c."audioMime", c."siteRef", c."timestamp", sy."systemId", t."talkgroupId", c."frequency", c."toneSequence", c."hasTones", c."transcript", c."reviewedTranscript", c."trainingReviewStatus", c."transcriptConfidence", c."transcriptionStatus", c."alertSummary"`, id)
+		query = fmt.Sprintf(`SELECT c."audio", c."audioPath", c."audioFilename", c."audioMime", c."siteRef", c."timestamp", GROUP_CONCAT(COALESCE(cpt."talkgroupRef", 0)), sy."systemId", t."talkgroupId", c."frequency", c."toneSequence", c."hasTones", c."transcript", c."reviewedTranscript", c."trainingReviewStatus", c."transcriptConfidence", c."transcriptionStatus", c."alertSummary" FROM "calls" AS c LEFT JOIN "callPatches" AS cp on cp."callId" = c."callId" LEFT JOIN "talkgroups" AS cpt ON cpt."talkgroupId" = cp."talkgroupId" LEFT JOIN "systems" AS sy ON sy."systemId" = c."systemId" LEFT JOIN "talkgroups" AS t ON t."talkgroupId" = c."talkgroupId" WHERE c."callId" = %d GROUP BY c."callId", c."audio", c."audioPath", c."audioFilename", c."audioMime", c."siteRef", c."timestamp", sy."systemId", t."talkgroupId", c."frequency", c."toneSequence", c."hasTones", c."transcript", c."reviewedTranscript", c."trainingReviewStatus", c."transcriptConfidence", c."transcriptionStatus", c."alertSummary"`, id)
 	}
 
 	var toneSequenceJson sql.NullString
@@ -729,7 +730,7 @@ func (calls *Calls) GetCall(id uint64) (*Call, error) {
 	var transcriptionStatus sql.NullString
 	var alertSummary sql.NullString
 
-	if err = tx.QueryRow(query).Scan(&call.Audio, &call.AudioFilename, &call.AudioMime, &call.SiteRef, &timestamp, &patch, &systemId, &talkgroupId, &frequency, &toneSequenceJson, &call.HasTones, &transcript, &reviewedTranscript, &trainingReviewStatus, &transcriptConfidence, &transcriptionStatus, &alertSummary); err != nil && err != sql.ErrNoRows {
+	if err = tx.QueryRow(query).Scan(&call.Audio, &call.AudioPath, &call.AudioFilename, &call.AudioMime, &call.SiteRef, &timestamp, &patch, &systemId, &talkgroupId, &frequency, &toneSequenceJson, &call.HasTones, &transcript, &reviewedTranscript, &trainingReviewStatus, &transcriptConfidence, &transcriptionStatus, &alertSummary); err != nil && err != sql.ErrNoRows {
 		tx.Rollback()
 		return nil, formatError(err, query)
 	}
@@ -825,6 +826,8 @@ func (calls *Calls) GetCall(id uint64) (*Call, error) {
 		tx.Rollback()
 		return nil, formatError(err, "")
 	}
+
+	call.Audio = calls.loadAudio(call.AudioPath, call.Audio)
 
 	return &call, nil
 }
@@ -953,21 +956,28 @@ func (calls *Calls) GetCallsBulk(ids []uint64) []*Call {
 
 	// --- Query 2: audio blobs ---
 	audioRows, err := calls.controller.Database.Sql.Query(
-		`SELECT "callId", "audio", "audioFilename", "audioMime", "siteRef" FROM "calls" WHERE "callId" IN (` + inClause + `)`)
+		`SELECT "callId", "audio", "audioPath", "audioFilename", "audioMime", "siteRef" FROM "calls" WHERE "callId" IN (` + inClause + `)`)
 	if err == nil {
 		defer audioRows.Close()
 		for audioRows.Next() {
 			var cid uint64
 			var audio []byte
-			var filename, mime, siteRef string
-			if audioRows.Scan(&cid, &audio, &filename, &mime, &siteRef) == nil {
+			var audioPath, filename, mime, siteRef string
+			if audioRows.Scan(&cid, &audio, &audioPath, &filename, &mime, &siteRef) == nil {
 				if c, ok := byId[cid]; ok {
+					c.AudioPath = audioPath
 					c.Audio = audio
 					c.AudioFilename = filename
 					c.AudioMime = mime
 					c.SiteRef = siteRef
 				}
 			}
+		}
+	}
+
+	for _, c := range ordered {
+		if c.AudioPath != "" {
+			c.Audio = calls.loadAudio(c.AudioPath, c.Audio)
 		}
 	}
 
@@ -1019,7 +1029,7 @@ WHERE (%s) > 0
 	AND c."timestamp" < (? - CAST((%s) AS INTEGER) * %d))`, effectiveDaysExpr, effectiveDaysExpr, dayMs)
 	}
 
-	if _, err := db.Sql.Exec(query, nowMs); err != nil {
+	if _, err := calls.deleteCalls(db, query, nowMs); err != nil {
 		return fmt.Errorf("%s in %s", err, query)
 	}
 
@@ -1029,7 +1039,7 @@ WHERE (%s) > 0
 func (calls *Calls) PurgeAll(db *Database) error {
 	query := `DELETE FROM "calls"`
 
-	if _, err := db.Sql.Exec(query); err != nil {
+	if _, err := calls.deleteCalls(db, query); err != nil {
 		return fmt.Errorf("%s in %s", err, query)
 	}
 
@@ -1054,7 +1064,7 @@ func (calls *Calls) DeleteByIDs(db *Database, ids []uint64) error {
 
 	query := fmt.Sprintf(`DELETE FROM "calls" WHERE "callId" IN (%s)`, strings.Join(placeholders, ", "))
 
-	if _, err := db.Sql.Exec(query, args...); err != nil {
+	if _, err := calls.deleteCalls(db, query, args...); err != nil {
 		return fmt.Errorf("%s in %s", err, query)
 	}
 
@@ -1449,13 +1459,71 @@ func (calls *Calls) Search(searchOptions *CallsSearchOptions, client *Client) (*
 }
 
 func (calls *Calls) WriteCall(call *Call, db *Database) (uint64, error) {
+	store := calls.audioStore()
+	call.AudioPath = ""
+	if store != nil && len(call.Audio) > 0 {
+		audioPath, err := store.Save(context.Background(), call.Audio, call.Timestamp, call.AudioFilename, call.AudioMime)
+		if err != nil {
+			store.warn(fmt.Sprintf("audio storage: %s write failed, keeping call audio in the database: %v", store.Mode(), err))
+		}
+		call.AudioPath = audioPath
+	}
+
 	var id uint64
 	err := withPostgresIndexHeal(db, func() error {
 		var writeErr error
 		id, writeErr = calls.writeCall(call, db)
 		return writeErr
 	})
+	if err != nil && call.AudioPath != "" {
+		store.DeleteAsync([]string{call.AudioPath})
+		call.AudioPath = ""
+	}
 	return id, err
+}
+
+func (calls *Calls) audioStore() *AudioStore {
+	if calls == nil || calls.controller == nil {
+		return nil
+	}
+	return calls.controller.AudioStore
+}
+
+// loadAudio resolves a call row's audio from the database column or external storage.
+func (calls *Calls) loadAudio(audioPath string, dbAudio []byte) []byte {
+	if audioPath == "" {
+		return dbAudio
+	}
+	return calls.audioStore().LoadOrLog(audioPath, dbAudio)
+}
+
+// deleteCalls runs a DELETE on "calls" and removes the external audio of the
+// deleted rows. The statement must not already have a RETURNING clause.
+func (calls *Calls) deleteCalls(db *Database, deleteSQL string, args ...any) (int64, error) {
+	rows, err := db.Sql.Query(`WITH d AS (`+deleteSQL+` RETURNING "audioPath") SELECT "audioPath" FROM d`, args...)
+	if err != nil {
+		return 0, err
+	}
+	defer rows.Close()
+	var (
+		count int64
+		paths []string
+	)
+	for rows.Next() {
+		var audioPath string
+		if err := rows.Scan(&audioPath); err != nil {
+			return count, err
+		}
+		count++
+		if audioPath != "" {
+			paths = append(paths, audioPath)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return count, err
+	}
+	calls.audioStore().DeleteAsync(paths)
+	return count, nil
 }
 
 func (calls *Calls) writeCall(call *Call, db *Database) (uint64, error) {
@@ -1525,15 +1593,20 @@ func (calls *Calls) writeCall(call *Call, db *Database) (uint64, error) {
 		}
 	}
 
-	if db.Config.DbType == DbTypePostgresql {
-		query = fmt.Sprintf(`INSERT INTO "calls" ("audio", "audioFilename", "audioMime", "siteRef", "systemId", "talkgroupId", "systemRef", "talkgroupRef", "timestamp", "frequency", "toneSequence", "hasTones", "transcript", "transcriptConfidence", "transcriptionStatus", "transmissionId", "requestId", "signalJobId", "receivedAt", "audioDuration", "isDuplicate", "audioHash") VALUES ($1, $2, $3, %d, %d, %d, %d, %d, %d, %d, $4, %t, $5, %.2f, $6, $7, $8, $9, NOW(), %.4f, %t, $10) RETURNING "callId"`, siteRefInt, call.System.Id, call.Talkgroup.Id, call.System.SystemRef, call.Talkgroup.TalkgroupRef, call.Timestamp.UnixMilli(), frequencyValue, call.HasTones, call.TranscriptConfidence, call.Duration, call.IsDuplicate)
+	dbAudio := call.Audio
+	if call.AudioPath != "" {
+		dbAudio = []byte{}
+	}
 
-		err = tx.QueryRow(query, call.Audio, call.AudioFilename, call.AudioMime, toneSequenceJson, call.Transcript, call.TranscriptionStatus, call.TransmissionId, call.RequestId, call.SignalJobId, call.AudioHash).Scan(&call.Id)
+	if db.Config.DbType == DbTypePostgresql {
+		query = fmt.Sprintf(`INSERT INTO "calls" ("audio", "audioFilename", "audioMime", "siteRef", "systemId", "talkgroupId", "systemRef", "talkgroupRef", "timestamp", "frequency", "toneSequence", "hasTones", "transcript", "transcriptConfidence", "transcriptionStatus", "transmissionId", "requestId", "signalJobId", "receivedAt", "audioDuration", "isDuplicate", "audioHash", "audioPath") VALUES ($1, $2, $3, %d, %d, %d, %d, %d, %d, %d, $4, %t, $5, %.2f, $6, $7, $8, $9, NOW(), %.4f, %t, $10, $11) RETURNING "callId"`, siteRefInt, call.System.Id, call.Talkgroup.Id, call.System.SystemRef, call.Talkgroup.TalkgroupRef, call.Timestamp.UnixMilli(), frequencyValue, call.HasTones, call.TranscriptConfidence, call.Duration, call.IsDuplicate)
+
+		err = tx.QueryRow(query, dbAudio, call.AudioFilename, call.AudioMime, toneSequenceJson, call.Transcript, call.TranscriptionStatus, call.TransmissionId, call.RequestId, call.SignalJobId, call.AudioHash, call.AudioPath).Scan(&call.Id)
 
 	} else {
-		query = fmt.Sprintf(`INSERT INTO "calls" ("audio", "audioFilename", "audioMime", "siteRef", "systemId", "talkgroupId", "systemRef", "talkgroupRef", "timestamp", "frequency", "toneSequence", "hasTones", "transcript", "transcriptConfidence", "transcriptionStatus", "transmissionId", "requestId", "signalJobId", "receivedAt", "audioDuration", "isDuplicate", "audioHash") VALUES (?, ?, ?, %d, %d, %d, %d, %d, %d, %d, ?, %t, ?, %.2f, ?, ?, ?, ?, CURRENT_TIMESTAMP, %.4f, %t, ?)`, siteRefInt, call.System.Id, call.Talkgroup.Id, call.System.SystemRef, call.Talkgroup.TalkgroupRef, call.Timestamp.UnixMilli(), frequencyValue, call.HasTones, call.TranscriptConfidence, call.Duration, call.IsDuplicate)
+		query = fmt.Sprintf(`INSERT INTO "calls" ("audio", "audioFilename", "audioMime", "siteRef", "systemId", "talkgroupId", "systemRef", "talkgroupRef", "timestamp", "frequency", "toneSequence", "hasTones", "transcript", "transcriptConfidence", "transcriptionStatus", "transmissionId", "requestId", "signalJobId", "receivedAt", "audioDuration", "isDuplicate", "audioHash", "audioPath") VALUES (?, ?, ?, %d, %d, %d, %d, %d, %d, %d, ?, %t, ?, %.2f, ?, ?, ?, ?, CURRENT_TIMESTAMP, %.4f, %t, ?, ?)`, siteRefInt, call.System.Id, call.Talkgroup.Id, call.System.SystemRef, call.Talkgroup.TalkgroupRef, call.Timestamp.UnixMilli(), frequencyValue, call.HasTones, call.TranscriptConfidence, call.Duration, call.IsDuplicate)
 
-		if res, err = tx.Exec(query, call.Audio, call.AudioFilename, call.AudioMime, toneSequenceJson, call.Transcript, call.TranscriptionStatus, call.TransmissionId, call.RequestId, call.SignalJobId, call.AudioHash); err == nil {
+		if res, err = tx.Exec(query, dbAudio, call.AudioFilename, call.AudioMime, toneSequenceJson, call.Transcript, call.TranscriptionStatus, call.TransmissionId, call.RequestId, call.SignalJobId, call.AudioHash, call.AudioPath); err == nil {
 			if id, err := res.LastInsertId(); err == nil {
 				call.Id = uint64(id)
 			}

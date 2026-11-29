@@ -23,7 +23,7 @@ import { MatSelectChange } from '@angular/material/select';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { finalize } from 'rxjs/operators';
 import { Subscription } from 'rxjs';
-import { RdioScannerAdminService, Group, Tag, ToneHistoryAnalyzeResponse, ToneHistorySuggestion } from '../../../admin.service';
+import { RdioScannerAdminService, Group, Tag, ToneHistoryAnalyzeResponse, ToneHistoryPartialPattern, ToneHistorySuggestion, ToneSetRecentCall } from '../../../admin.service';
 import { RdioScannerToneSet } from '../../../../rdio-scanner';
 
 @Component({
@@ -77,9 +77,13 @@ export class RdioScannerAdminTalkgroupComponent implements OnInit, OnDestroy {
     toneHistoryError = false;
     toneHistoryComplete = false;
     toneHistorySuggestions: ToneHistorySuggestion[] = [];
-    toneHistoryPartialPatterns: { patternDesc: string; callCount: number }[] = [];
+    toneHistoryPartialPatterns: ToneHistoryPartialPattern[] = [];
     toneHistoryCallsRequired = 3;
     toneHistoryStats: Pick<ToneHistoryAnalyzeResponse, 'callsScanned' | 'callsWithTones' | 'callsWithCandidates' | 'discoverErrors' | 'patternsBelowThreshold' | 'lookbackHours'> | null = null;
+
+    toneSetRecentCalls: Record<string, ToneSetRecentCall[]> = {};
+    toneSetRecentLoading: Record<string, boolean> = {};
+    toneSetRecentOpen: Record<string, boolean> = {};
 
     get apikeys(): any[] {
         return this.form?.root.get('apikeys')?.value as any[] || [];
@@ -277,6 +281,8 @@ export class RdioScannerAdminTalkgroupComponent implements OnInit, OnDestroy {
             tolerance: [toneSet?.tolerance ?? 10],
             // TonesToActive downstream forwarding (per tone set)
             downstreamEnabled: [(toneSet as any)?.downstreamEnabled ?? false],
+            keywordsText: [Array.isArray((toneSet as any)?.keywords) ? (toneSet as any).keywords.join(', ') : ''],
+            keywordFallbackAll: [(toneSet as any)?.keywordFallbackAll ?? false],
             downstreamURL: [(toneSet as any)?.downstreamURL ?? ''],
             downstreamAPIKey: [(toneSet as any)?.downstreamAPIKey ?? ''],
             geoCity: [toneSet?.geoCity ?? ''],
@@ -666,6 +672,56 @@ export class RdioScannerAdminTalkgroupComponent implements OnInit, OnDestroy {
         }
         this.toneHistorySuggestions = this.toneHistorySuggestions.filter((s) => s !== suggestion);
         this.cdr.markForCheck();
+    }
+
+    addPartialToneSet(partial: ToneHistoryPartialPattern): void {
+        if (!this.form || !partial?.toneSet) {
+            return;
+        }
+        if (!this.form.get('toneDetectionEnabled')?.value) {
+            this.form.get('toneDetectionEnabled')?.setValue(true);
+        }
+        this.addToneSet({
+            ...partial.toneSet,
+            label: partial.label || partial.toneSet.label,
+        }, true);
+        this.toneHistoryPartialPatterns = this.toneHistoryPartialPatterns.filter((p) => p !== partial);
+        this.cdr.markForCheck();
+    }
+
+    toneSetIdOf(toneSet: AbstractControl): string {
+        return String(toneSet.get('id')?.value || '').trim();
+    }
+
+    toggleToneSetRecentCalls(toneSet: AbstractControl, event?: Event): void {
+        event?.stopPropagation();
+        const id = this.toneSetIdOf(toneSet);
+        if (!id) return;
+        const nextOpen = !this.toneSetRecentOpen[id];
+        this.toneSetRecentOpen[id] = nextOpen;
+        if (!nextOpen) {
+            this.cdr.markForCheck();
+            return;
+        }
+        const systemId = this.systemId ?? 0;
+        const talkgroupId = Number(this.form?.get('id')?.value || 0);
+        this.toneSetRecentLoading[id] = true;
+        this.cdr.markForCheck();
+        this.adminService.getToneSetRecentCalls(systemId, talkgroupId, id, 10)
+            .pipe(finalize(() => {
+                this.toneSetRecentLoading[id] = false;
+                this.cdr.markForCheck();
+            }))
+            .subscribe({
+                next: (res) => {
+                    this.toneSetRecentCalls[id] = res?.calls || [];
+                    this.cdr.markForCheck();
+                },
+                error: () => {
+                    this.toneSetRecentCalls[id] = [];
+                    this.cdr.markForCheck();
+                },
+            });
     }
 
     private isSuggestionCallId(suggestion: ToneHistorySuggestion, callId: number | null): boolean {

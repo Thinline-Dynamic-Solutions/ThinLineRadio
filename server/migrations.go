@@ -3419,6 +3419,27 @@ func migrateTalkgroupTranscriptionExclude(db *Database) error {
 	return nil
 }
 
+// migrateTalkgroupDuplicateDetectionExclude lets a talkgroup skip duplicate-call
+// suppression (single-site channels that never have true duplicates).
+func migrateTalkgroupDuplicateDetectionExclude(db *Database) error {
+	if _, err := db.Sql.Exec(`ALTER TABLE "talkgroups" ADD COLUMN IF NOT EXISTS "duplicateDetectionExclude" boolean NOT NULL DEFAULT false`); err != nil {
+		return fmt.Errorf("migrateTalkgroupDuplicateDetectionExclude: %w", err)
+	}
+	return nil
+}
+
+// migrateCallsAudioPath records where each call's audio lives when it is kept
+// outside the database ("fs:<key>" or "s3:<key>"; empty = calls."audio").
+func migrateCallsAudioPath(db *Database) error {
+	if _, err := db.Sql.Exec(`ALTER TABLE "calls" ADD COLUMN IF NOT EXISTS "audioPath" text NOT NULL DEFAULT ''`); err != nil {
+		return fmt.Errorf("migrateCallsAudioPath: %w", err)
+	}
+	if _, err := db.Sql.Exec(`CREATE INDEX IF NOT EXISTS "idx_calls_audioPath" ON "calls" ("audioPath") WHERE "audioPath" <> ''`); err != nil {
+		return fmt.Errorf("migrateCallsAudioPath index: %w", err)
+	}
+	return nil
+}
+
 // migrateTalkgroupAlertEveryCall lets an alerting talkgroup alert on keywords
 // instead of every voiced call. Defaults true so existing alerting talkgroups keep
 // alerting on every call.

@@ -1,0 +1,114 @@
+<div class="bundle">
+  <div class="bundle__head">
+    <div>
+      <div class="bundle__title">
+        <mat-icon>inventory_2</mat-icon>
+        <span>{{ bundle.name }}</span>
+      </div>
+      @if (bundle.description) {
+        <p class="bundle__desc">{{ bundle.description }}</p>
+      }
+    </div>
+    @if (canPickInterval) {
+      <div class="interval-toggle" role="group" aria-label="Billing period">
+        @for (iv of intervals; track iv) {
+          <button type="button" [class.selected]="interval === iv" [attr.aria-pressed]="interval === iv" (click)="setInterval(iv)">
+            {{ intervalLabel(iv) }}
+          </button>
+        }
+      </div>
+    }
+  </div>
+
+  @if (bundle.hasCeiling && !choosingTiers) {
+    <div class="ceiling-held">
+      <mat-icon>verified</mat-icon>
+      <div>
+        <strong>You have {{ bundle.ceiling?.name || 'All Access' }}</strong>
+        <span>It includes every tier in {{ bundle.name }}.</span>
+      </div>
+      <button type="button" class="ghost-btn" (click)="startChoosingTiers()">
+        Pick individual tiers instead
+      </button>
+    </div>
+  }
+
+  @if (showChecklist) {
+    <div class="members" role="group" [attr.aria-label]="bundle.name">
+      @for (m of bundle.members; track m.groupId) {
+        <button type="button" class="member"
+          [class.selected]="isSelected(m.groupId)"
+          [disabled]="!isSelected(m.groupId) && atCap"
+          [attr.aria-pressed]="isSelected(m.groupId)"
+          [title]="m.description || m.name"
+          (click)="toggle(m.groupId)">
+          <mat-icon>{{ isSelected(m.groupId) ? 'check_box' : 'check_box_outline_blank' }}</mat-icon>
+          <span>{{ m.name }}</span>
+        </button>
+      }
+    </div>
+
+    <div class="summary">
+      <div class="summary__count">
+        {{ selected.size }} selected
+        @if (bundle.maxMembers > 0) {
+          <span class="muted">of up to {{ bundle.maxMembers }}</span>
+        }
+      </div>
+      <div class="summary__price">
+        @if (currentPrice) {
+          <strong>{{ money(totalCents, currentPrice.currency) }}</strong><span class="muted">/{{ periodShort }}</span>
+          @if (subscribed && dirty && !bundle.hasCeiling) {
+            <span class="muted was">now {{ money(paidTotalCents, currentPrice.currency) }}/{{ periodShort }}</span>
+          }
+        } @else {
+          <span class="muted">Price unavailable</span>
+        }
+      </div>
+    </div>
+    @if (bundle.trialDays > 0 && !subscribed) {
+      <p class="trial"><mat-icon>schedule</mat-icon> {{ bundle.trialDays }}-day free trial</p>
+    }
+    @if (subscribed && dirty) {
+      <p class="muted note">Changes take effect now. Stripe prorates the difference on your next invoice.</p>
+    }
+  }
+
+  @if (bundle.ceiling && !bundle.hasCeiling) {
+    <div class="ceiling-offer" [class.recommended]="recommendCeiling">
+      <div>
+        <strong>{{ bundle.ceiling.name }}</strong>
+        @if (ceilingAmountText) {
+          <span class="ceiling-offer__price">{{ ceilingAmountText }}</span>
+        }
+        <span class="muted">
+          @if (atCap) {
+            You've reached the limit. Get every tier instead.
+          } @else if (recommendCeiling) {
+            Costs the same or less than your selection, and includes everything.
+          } @else {
+            {{ bundle.ceiling.description || 'Every tier, one price.' }}
+          }
+        </span>
+      </div>
+      <button type="button" class="ghost-btn" [disabled]="saving" (click)="takeCeiling()">
+        Get {{ bundle.ceiling.name }}
+      </button>
+    </div>
+  }
+
+  @if (showChecklist && (dirty || bundle.hasCeiling)) {
+    <div class="actions">
+      @if (bundle.hasCeiling) {
+        <button type="button" class="ghost-btn" (click)="cancelChoosingTiers()">Cancel</button>
+      }
+      <button mat-flat-button color="primary" type="button" [disabled]="!canSave" (click)="save()">
+        @if (saving) {
+          <mat-spinner diameter="18"></mat-spinner>
+        } @else {
+          {{ actionLabel }}
+        }
+      </button>
+    </div>
+  }
+</div>

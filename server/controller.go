@@ -44,6 +44,8 @@ type Controller struct {
 	Api                              *Api
 	Apikeys                          *Apikeys
 	Calls                            *Calls
+	AudioStore                       *AudioStore
+	AudioMigration                   *AudioMigration
 	Clients                          *Clients
 	Config                           *Config
 	Database                         *Database
@@ -238,6 +240,8 @@ func NewController(config *Config) *Controller {
 	controller.Admin = NewAdmin(controller)
 	controller.Api = NewApi(controller)
 	controller.Calls = NewCalls(controller)
+	controller.AudioStore = NewAudioStore(controller)
+	controller.AudioMigration = NewAudioMigration(controller)
 	controller.Database = NewDatabase(config)
 	controller.Users = NewUsers()
 	controller.UserGroups = NewUserGroups()
@@ -913,7 +917,8 @@ func (controller *Controller) IngestCall(call *Call) {
 		}
 	}
 
-	if !controller.Options.DisableDuplicateDetection && (system == nil || system.DuplicateDetectionEnabled) {
+	if !controller.Options.DisableDuplicateDetection && (system == nil || system.DuplicateDetectionEnabled) &&
+		(call.Talkgroup == nil || !call.Talkgroup.DuplicateDetectionExclude) {
 		// ── Duplicate detection ──────────────────────────────────────────────
 		// Pass 1–2: server receivedAt (cache + DB). Pass 3: radio/P25 timestamp.
 		// Soft RID on all passes: known different radio IDs are kept. Feeder /
@@ -1113,23 +1118,26 @@ func (controller *Controller) purgeLegacyDuplicates() {
 	total := 0
 	for {
 		var (
-			res sql.Result
+			n   int64
 			err error
 		)
 		if isPostgres {
-			res, err = controller.Database.Sql.Exec(
+			n, err = controller.Calls.deleteCalls(controller.Database,
 				fmt.Sprintf(`DELETE FROM "calls" WHERE "callId" IN (SELECT "callId" FROM "calls" WHERE "isDuplicate" = true LIMIT %d)`, batchSize),
 			)
 		} else {
+			var res sql.Result
 			res, err = controller.Database.Sql.Exec(
 				fmt.Sprintf(`DELETE FROM "calls" WHERE "isDuplicate" = 1 LIMIT %d`, batchSize),
 			)
+			if err == nil {
+				n, _ = res.RowsAffected()
+			}
 		}
 		if err != nil {
 			controller.Logs.LogEvent(LogLevelWarn, fmt.Sprintf("purgeLegacyDuplicates: %v", err))
 			return
 		}
-		n, _ := res.RowsAffected()
 		if n == 0 {
 			break
 		}

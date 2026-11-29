@@ -563,7 +563,28 @@ func (queue *TranscriptionQueue) processJob(workerId int, job TranscriptionJob) 
 				}
 
 				if call.Talkgroup != nil && call.Talkgroup.AlertsOnEveryCall() {
-					go queue.controller.AlertEngine.TriggerTranscriptAlerts(call)
+					// If keyword-only tone sets are configured on this alerting talkgroup (#334),
+					// route through TriggerToneAlerts so each department/unit gets its own alert.
+					var kwOnly []*ToneSet
+					for i := range call.Talkgroup.ToneSets {
+						if call.Talkgroup.ToneSets[i].IsKeywordOnly() {
+							ts := call.Talkgroup.ToneSets[i]
+							kwOnly = append(kwOnly, &ts)
+						}
+					}
+					if len(kwOnly) > 0 {
+						matched := filterToneSetsByKeywords(kwOnly, call.Transcript)
+						if len(matched) > 0 {
+							if call.ToneSequence == nil {
+								call.ToneSequence = &ToneSequence{}
+							}
+							call.ToneSequence.MatchedToneSets = matched
+							call.ToneSequence.MatchedToneSet = matched[0]
+							go queue.controller.AlertEngine.TriggerToneAlerts(call)
+						}
+					} else {
+						go queue.controller.AlertEngine.TriggerTranscriptAlerts(call)
+					}
 				} else {
 					// Check for pending tones from previous tone-only calls (from other calls)
 					attachedPending := queue.controller.checkAndAttachPendingTones(call)

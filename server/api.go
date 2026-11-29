@@ -599,6 +599,16 @@ func (api *Api) exitWithError(w http.ResponseWriter, status int, message string)
 	w.Write([]byte(fmt.Sprintf("%s\n", message)))
 }
 
+// exitWithJSONError is exitWithError for endpoints whose clients (the mobile
+// app) parse every error body as {"error": "..."}.
+func (api *Api) exitWithJSONError(w http.ResponseWriter, status int, message string) {
+	api.Controller.Logs.LogEvent(LogLevelError, fmt.Sprintf("api: %s", message))
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	json.NewEncoder(w).Encode(map[string]string{"error": message})
+}
+
 // exitWithErrorContext logs an error with additional context (IP, endpoint, user agent, etc.) and writes the error response
 func (api *Api) exitWithErrorContext(w http.ResponseWriter, r *http.Request, status int, message string) {
 	// Extract client IP (handle proxy headers)
@@ -1572,7 +1582,7 @@ func (api *Api) postVerifyRequiresPlanSelection(user *User) (requires bool, pric
 	if group == nil || !group.BillingEnabled {
 		return false, nil
 	}
-	pricingOptions = group.GetPricingOptions()
+	pricingOptions = group.GetVisiblePricingOptions()
 	if len(pricingOptions) == 0 {
 		return false, nil
 	}
@@ -2675,6 +2685,7 @@ func (api *Api) reconcilePaidMembershipsFromSubscription(user *User, sub *stripe
 		next = append(next, gid)
 	}
 	user.SetGroupIds(next)
+	api.recordBundleIssues(user, sub)
 }
 
 func (api *Api) handleCheckoutSessionCompleted(event stripe.Event) {
@@ -2967,7 +2978,7 @@ func (api *Api) CreateCheckoutSessionHandler(w http.ResponseWriter, r *http.Requ
 			return
 		}
 		trialDays := -1
-		for _, o := range group.GetPricingOptions() {
+		for _, o := range group.GetVisiblePricingOptions() {
 			if o.PriceId == it.priceId {
 				trialDays = o.TrialDays
 				break
@@ -3001,6 +3012,29 @@ func (api *Api) CreateCheckoutSessionHandler(w http.ResponseWriter, r *http.Requ
 		groupIds = append(groupIds, fmt.Sprintf("%d", group.Id))
 	}
 
+	// Bundles: one scaled line per bundle with selected member tiers, with
+	// member prices moved onto the checkout's billing period.
+	picks := make([]checkoutPick, len(resolved))
+	for i, rl := range resolved {
+		picks[i] = checkoutPick{GroupId: rl.group.Id, PriceId: rl.priceId}
+	}
+	adjustedPicks, bundleLines, err := api.newBundleEnv().planBundleCheckout(picks)
+	if err != nil {
+		api.exitWithError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	for i := range resolved {
+		resolved[i].priceId = adjustedPicks[i].PriceId
+	}
+	for _, bl := range bundleLines {
+		if bl.Bundle.TaxMode == "automatic" {
+			anyAutomaticTax = true
+		}
+		if bl.Bundle.TrialDays > maxTrialDays {
+			maxTrialDays = bl.Bundle.TrialDays
+		}
+	}
+
 	for _, rl := range resolved {
 		li := &stripe.CheckoutSessionLineItemParams{
 			Price:    stripe.String(rl.priceId),
@@ -3010,6 +3044,16 @@ func (api *Api) CreateCheckoutSessionHandler(w http.ResponseWriter, r *http.Requ
 		// fixed rates (Stripe cannot mix automatic and manual tax on one sub).
 		if !anyAutomaticTax && rl.taxMode == "fixed" && rl.group.StripeTaxRateId != "" {
 			li.TaxRates = stripe.StringSlice([]string{rl.group.StripeTaxRateId})
+		}
+		lineItems = append(lineItems, li)
+	}
+	for _, bl := range bundleLines {
+		li := &stripe.CheckoutSessionLineItemParams{
+			Price:    stripe.String(bl.PriceId),
+			Quantity: stripe.Int64(bl.Quantity),
+		}
+		if !anyAutomaticTax && bl.Bundle.TaxMode == "fixed" && bl.Bundle.StripeTaxRateId != "" {
+			li.TaxRates = stripe.StringSlice([]string{bl.Bundle.StripeTaxRateId})
 		}
 		lineItems = append(lineItems, li)
 	}
@@ -4784,10 +4828,12 @@ func (api *Api) AccountGetHandler(w http.ResponseWriter, r *http.Request) {
 	// Get subscription line items from Stripe: the first price (legacy
 	// currentPriceId) and the full set of billed price IDs (for per-group state).
 	subPriceIds := map[string]bool{}
+	var accountSubLines []subLine
 	if user.StripeSubscriptionId != "" && api.Controller.Options.StripeSecretKey != "" {
 		stripe.Key = api.Controller.Options.StripeSecretKey
 		sub, err := subscription.Get(user.StripeSubscriptionId, nil)
 		if err == nil && sub.Items != nil {
+			accountSubLines = subLinesFrom(sub)
 			for i, item := range sub.Items.Data {
 				if item == nil || item.Price == nil {
 					continue
@@ -4800,6 +4846,31 @@ func (api *Api) AccountGetHandler(w http.ResponseWriter, r *http.Request) {
 		} else if err != nil {
 			log.Printf("Failed to fetch subscription %s to get price IDs: %v", user.StripeSubscriptionId, err)
 		}
+	}
+
+	bundleEnv := api.newBundleEnv()
+	bundleIdOf := func(groupId uint64) string {
+		if b, _ := bundleEnv.bundleForGroup(groupId); b != nil {
+			return b.Id
+		}
+		return ""
+	}
+	bundleRoleOf := func(groupId uint64) string {
+		b, isCeiling := bundleEnv.bundleForGroup(groupId)
+		switch {
+		case b == nil:
+			return ""
+		case isCeiling:
+			return "ceiling"
+		}
+		return "member"
+	}
+	tierOptions := func(g *UserGroup) []PricingOption {
+		return api.bundleTierOptions(bundleEnv, g.Id, accountSubLines, g.GetVisiblePricingOptions())
+	}
+	coveredByCeiling := func(groupId uint64) bool {
+		b, isCeiling := bundleEnv.bundleForGroup(groupId)
+		return b != nil && !isCeiling && bundleEnv.stateOf(b, accountSubLines).ceiling != nil
 	}
 
 	// Per-group membership list (all tiers the user belongs to).
@@ -4825,14 +4896,16 @@ func (api *Api) AccountGetHandler(w http.ResponseWriter, r *http.Request) {
 			"paid":           priceId != "",
 			"priceId":        priceId,
 			"isPrimary":      g.Id == user.UserGroupId,
-			"pricingOptions": g.GetPricingOptions(),
+			"pricingOptions": tierOptions(g),
+			"bundleId":       bundleIdOf(g.Id),
+			"bundleRole":     bundleRoleOf(g.Id),
 		})
 	}
 
 	// Public self-billable tiers the user has not joined yet (for the add picker).
 	availableTiers := []map[string]interface{}{}
 	for _, g := range api.Controller.UserGroups.GetPublicRegistrationGroups() {
-		if g == nil || user.IsMemberOf(g.Id) || !g.IsSelfBillable() {
+		if g == nil || user.IsMemberOf(g.Id) || !g.IsSelfBillable() || coveredByCeiling(g.Id) {
 			continue
 		}
 		availableTiers = append(availableTiers, map[string]interface{}{
@@ -4840,7 +4913,9 @@ func (api *Api) AccountGetHandler(w http.ResponseWriter, r *http.Request) {
 			"name":           g.Name,
 			"description":    g.Description,
 			"billingEnabled": g.BillingEnabled,
-			"pricingOptions": g.GetPricingOptions(),
+			"pricingOptions": tierOptions(g),
+			"bundleId":       bundleIdOf(g.Id),
+			"bundleRole":     bundleRoleOf(g.Id),
 		})
 	}
 
@@ -4849,7 +4924,7 @@ func (api *Api) AccountGetHandler(w http.ResponseWriter, r *http.Request) {
 	if user.UserGroupId > 0 {
 		group := api.Controller.UserGroups.Get(user.UserGroupId)
 		if group != nil && group.BillingEnabled {
-			pricingOptions = group.GetPricingOptions()
+			pricingOptions = group.GetVisiblePricingOptions()
 		}
 	}
 
@@ -4919,6 +4994,7 @@ func (api *Api) AccountGetHandler(w http.ResponseWriter, r *http.Request) {
 		"memberships":               memberships,
 		"availableTiers":            availableTiers,
 		"unpaidCheckoutItems":       unpaidCheckoutItems,
+		"bundles":                   api.bundleAccountInfo(user, accountSubLines),
 	})
 }
 
@@ -4988,12 +5064,12 @@ func (api *Api) persistTierMembership(user *User) error {
 
 func (api *Api) SubscriptionGroupAddHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		api.exitWithError(w, http.StatusMethodNotAllowed, "Method not allowed")
+		api.exitWithJSONError(w, http.StatusMethodNotAllowed, "Method not allowed")
 		return
 	}
 	user := api.userFromRequestPin(r)
 	if user == nil {
-		api.exitWithError(w, http.StatusUnauthorized, "PIN required")
+		api.exitWithJSONError(w, http.StatusUnauthorized, "PIN required")
 		return
 	}
 	// Serialize tier mutations for this user so concurrent add/remove requests
@@ -5006,29 +5082,29 @@ func (api *Api) SubscriptionGroupAddHandler(w http.ResponseWriter, r *http.Reque
 		PriceId string `json:"priceId"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
-		api.exitWithError(w, http.StatusBadRequest, "Invalid JSON")
+		api.exitWithJSONError(w, http.StatusBadRequest, "Invalid JSON")
 		return
 	}
 
 	group := api.Controller.UserGroups.Get(request.GroupId)
 	if group == nil || !group.IsPublicRegistration || !group.IsSelfBillable() {
-		api.exitWithError(w, http.StatusBadRequest, "Tier is not available for self-service subscription")
+		api.exitWithJSONError(w, http.StatusBadRequest, "Tier is not available for self-service subscription")
 		return
 	}
 
 	// Free tier: membership-only, no Stripe.
 	if !group.BillingEnabled {
 		if user.IsMemberOf(request.GroupId) {
-			api.exitWithError(w, http.StatusBadRequest, "You already have this tier")
+			api.exitWithJSONError(w, http.StatusBadRequest, "You already have this tier")
 			return
 		}
 		if group.MaxUsers > 0 && api.Controller.UserGroups.GetUserCount(group.Id, api.Controller.Users) >= group.MaxUsers {
-			api.exitWithError(w, http.StatusForbidden, "This tier is full")
+			api.exitWithJSONError(w, http.StatusForbidden, "This tier is full")
 			return
 		}
 		user.AddGroup(request.GroupId)
 		if err := api.persistTierMembership(user); err != nil {
-			api.exitWithError(w, http.StatusInternalServerError, fmt.Sprintf("Failed to save membership: %v", err))
+			api.exitWithJSONError(w, http.StatusInternalServerError, fmt.Sprintf("Failed to save membership: %v", err))
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
@@ -5037,42 +5113,42 @@ func (api *Api) SubscriptionGroupAddHandler(w http.ResponseWriter, r *http.Reque
 	}
 
 	if group.BillingMode != "all_users" {
-		api.exitWithError(w, http.StatusBadRequest, "Tier is not available for self-service subscription")
+		api.exitWithJSONError(w, http.StatusBadRequest, "Tier is not available for self-service subscription")
 		return
 	}
 	validPrice := false
-	for _, o := range group.GetPricingOptions() {
+	for _, o := range group.GetVisiblePricingOptions() {
 		if o.PriceId == request.PriceId {
 			validPrice = true
 			break
 		}
 	}
 	if !validPrice {
-		api.exitWithError(w, http.StatusBadRequest, "Invalid price for tier")
+		api.exitWithJSONError(w, http.StatusBadRequest, "Invalid price for tier")
 		return
 	}
 	// Already a paid member? (Membership without a subscription item is stale and
 	// allowed to proceed so it can be (re)billed.)
 	if user.IsMemberOf(request.GroupId) && api.userPaysForGroup(user, group) {
-		api.exitWithError(w, http.StatusBadRequest, "You are already subscribed to this tier")
+		api.exitWithJSONError(w, http.StatusBadRequest, "You are already subscribed to this tier")
 		return
 	}
 	// Block paid self-add when the user's customer is a group-shared customer.
 	if primary := api.Controller.UserGroups.Get(user.UserGroupId); primary != nil && primary.BillingMode == "group_admin" {
-		api.exitWithError(w, http.StatusBadRequest, "Your billing is managed by a group admin; paid tiers cannot be self-added")
+		api.exitWithJSONError(w, http.StatusBadRequest, "Your billing is managed by a group admin; paid tiers cannot be self-added")
 		return
 	}
 
 	// Paid tiers honor the group's user cap too (free tiers check above).
 	if group.MaxUsers > 0 && !user.IsMemberOf(group.Id) &&
 		api.Controller.UserGroups.GetUserCount(group.Id, api.Controller.Users) >= group.MaxUsers {
-		api.exitWithError(w, http.StatusForbidden, "This tier is full")
+		api.exitWithJSONError(w, http.StatusForbidden, "This tier is full")
 		return
 	}
 
 	stripe.Key = api.Controller.Options.StripeSecretKey
 	if stripe.Key == "" {
-		api.exitWithError(w, http.StatusBadRequest, "Billing is not configured")
+		api.exitWithJSONError(w, http.StatusBadRequest, "Billing is not configured")
 		return
 	}
 
@@ -5080,13 +5156,40 @@ func (api *Api) SubscriptionGroupAddHandler(w http.ResponseWriter, r *http.Reque
 	if user.StripeSubscriptionId != "" {
 		if sub, err := subscription.Get(user.StripeSubscriptionId, nil); err == nil &&
 			(sub.Status == "active" || sub.Status == "trialing") {
+			env := api.newBundleEnv()
+			if b, isCeiling := env.bundleForGroup(group.Id); b != nil {
+				lines := subLinesFrom(sub)
+				st := env.stateOf(b, lines)
+				want := []uint64{}
+				if !isCeiling {
+					if st.ceiling != nil {
+						api.exitWithJSONError(w, http.StatusBadRequest,
+							fmt.Sprintf("You have %s, which already includes %s", env.groupName(b.CeilingGroupId), group.Name))
+						return
+					}
+					want = append(sortedGroupIds(st.members), group.Id)
+				}
+				ch, err := env.planBundleChange(b, lines, want, isCeiling, fixedTaxRateForBundle(b, sub))
+				if err != nil {
+					api.exitWithJSONError(w, http.StatusBadRequest, err.Error())
+					return
+				}
+				if _, err := api.applyBundleChange(user, sub, ch); err != nil {
+					api.exitWithJSONError(w, http.StatusInternalServerError, err.Error())
+					return
+				}
+				log.Printf("Added tier %q to user %s through bundle %q", group.Name, user.Email, b.Name)
+				w.Header().Set("Content-Type", "application/json")
+				json.NewEncoder(w).Encode(map[string]interface{}{"added": true, "groupIds": user.GroupIds()})
+				return
+			}
 			if _, err := subscriptionitem.New(&stripe.SubscriptionItemParams{
 				Subscription:      stripe.String(sub.ID),
 				Price:             stripe.String(request.PriceId),
 				Quantity:          stripe.Int64(1),
 				ProrationBehavior: stripe.String("create_prorations"),
 			}); err != nil {
-				api.exitWithError(w, http.StatusInternalServerError, fmt.Sprintf("Failed to add tier: %v", err))
+				api.exitWithJSONError(w, http.StatusInternalServerError, fmt.Sprintf("Failed to add tier: %v", err))
 				return
 			}
 			// Re-read the subscription so membership is reconciled from the
@@ -5095,7 +5198,7 @@ func (api *Api) SubscriptionGroupAddHandler(w http.ResponseWriter, r *http.Reque
 			// tier the user cannot access.
 			updated, e := subscription.Get(sub.ID, nil)
 			if e != nil {
-				api.exitWithError(w, http.StatusInternalServerError,
+				api.exitWithJSONError(w, http.StatusInternalServerError,
 					fmt.Sprintf("Tier was added to billing but could not be confirmed: %v", e))
 				return
 			}
@@ -5103,7 +5206,7 @@ func (api *Api) SubscriptionGroupAddHandler(w http.ResponseWriter, r *http.Reque
 			api.reconcilePaidMembershipsFromSubscription(user, sub)
 			user.PinExpiresAt = api.calculatePinExpiration(sub, false)
 			if err := api.persistTierMembership(user); err != nil {
-				api.exitWithError(w, http.StatusInternalServerError,
+				api.exitWithJSONError(w, http.StatusInternalServerError,
 					fmt.Sprintf("Tier was added to billing but saving your membership failed: %v", err))
 				return
 			}
@@ -5154,12 +5257,12 @@ func (api *Api) userPaysForGroup(user *User, group *UserGroup) bool {
 // last item.
 func (api *Api) SubscriptionGroupRemoveHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		api.exitWithError(w, http.StatusMethodNotAllowed, "Method not allowed")
+		api.exitWithJSONError(w, http.StatusMethodNotAllowed, "Method not allowed")
 		return
 	}
 	user := api.userFromRequestPin(r)
 	if user == nil {
-		api.exitWithError(w, http.StatusUnauthorized, "PIN required")
+		api.exitWithJSONError(w, http.StatusUnauthorized, "PIN required")
 		return
 	}
 	unlock := tierMutations.lock(user.Id)
@@ -5169,21 +5272,21 @@ func (api *Api) SubscriptionGroupRemoveHandler(w http.ResponseWriter, r *http.Re
 		GroupId uint64 `json:"groupId"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
-		api.exitWithError(w, http.StatusBadRequest, "Invalid JSON")
+		api.exitWithJSONError(w, http.StatusBadRequest, "Invalid JSON")
 		return
 	}
 	group := api.Controller.UserGroups.Get(request.GroupId)
 	if group == nil || !group.IsSelfBillable() {
-		api.exitWithError(w, http.StatusBadRequest, "Tier cannot be self-removed")
+		api.exitWithJSONError(w, http.StatusBadRequest, "Tier cannot be self-removed")
 		return
 	}
 	if !user.IsMemberOf(request.GroupId) {
-		api.exitWithError(w, http.StatusBadRequest, "You are not a member of this tier")
+		api.exitWithJSONError(w, http.StatusBadRequest, "You are not a member of this tier")
 		return
 	}
 	// The primary/home group cannot be self-removed if it is the user's only tier.
 	if user.UserGroupId == request.GroupId && len(user.GroupIds()) <= 1 {
-		api.exitWithError(w, http.StatusBadRequest, "You cannot leave your only tier")
+		api.exitWithJSONError(w, http.StatusBadRequest, "You cannot leave your only tier")
 		return
 	}
 
@@ -5191,7 +5294,7 @@ func (api *Api) SubscriptionGroupRemoveHandler(w http.ResponseWriter, r *http.Re
 	if !group.BillingEnabled {
 		user.RemoveGroup(request.GroupId)
 		if err := api.persistTierMembership(user); err != nil {
-			api.exitWithError(w, http.StatusInternalServerError, fmt.Sprintf("Failed to save membership: %v", err))
+			api.exitWithJSONError(w, http.StatusInternalServerError, fmt.Sprintf("Failed to save membership: %v", err))
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
@@ -5200,14 +5303,14 @@ func (api *Api) SubscriptionGroupRemoveHandler(w http.ResponseWriter, r *http.Re
 	}
 
 	if group.BillingMode != "all_users" {
-		api.exitWithError(w, http.StatusBadRequest, "Tier cannot be self-removed")
+		api.exitWithJSONError(w, http.StatusBadRequest, "Tier cannot be self-removed")
 		return
 	}
 	if user.StripeSubscriptionId == "" || api.Controller.Options.StripeSecretKey == "" {
 		// No active subscription — just drop the (unbilled) membership.
 		user.RemoveGroup(request.GroupId)
 		if err := api.persistTierMembership(user); err != nil {
-			api.exitWithError(w, http.StatusInternalServerError, fmt.Sprintf("Failed to save membership: %v", err))
+			api.exitWithJSONError(w, http.StatusInternalServerError, fmt.Sprintf("Failed to save membership: %v", err))
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
@@ -5218,7 +5321,7 @@ func (api *Api) SubscriptionGroupRemoveHandler(w http.ResponseWriter, r *http.Re
 	stripe.Key = api.Controller.Options.StripeSecretKey
 	sub, err := subscription.Get(user.StripeSubscriptionId, nil)
 	if err != nil || sub.Items == nil {
-		api.exitWithError(w, http.StatusBadRequest, "Could not load subscription")
+		api.exitWithJSONError(w, http.StatusBadRequest, "Could not load subscription")
 		return
 	}
 	// Find the subscription item whose price belongs to the group.
@@ -5234,14 +5337,39 @@ func (api *Api) SubscriptionGroupRemoveHandler(w http.ResponseWriter, r *http.Re
 		}
 	}
 	if itemId == "" {
-		api.exitWithError(w, http.StatusBadRequest, "This tier is not on your subscription")
+		api.exitWithJSONError(w, http.StatusBadRequest, "This tier is not on your subscription")
 		return
 	}
 
-	if len(sub.Items.Data) <= 1 {
+	env := api.newBundleEnv()
+	lines := subLinesFrom(sub)
+	if b, isCeiling := env.bundleForGroup(group.Id); b != nil && !isCeiling {
+		want := []uint64{}
+		for _, gid := range sortedGroupIds(env.stateOf(b, lines).members) {
+			if gid != group.Id {
+				want = append(want, gid)
+			}
+		}
+		ch, err := env.planBundleChange(b, lines, want, false, "")
+		if err != nil {
+			api.exitWithJSONError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		canceled, err := api.applyBundleChange(user, sub, ch)
+		if err != nil {
+			api.exitWithJSONError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		log.Printf("Removed tier %q from user %s through bundle %q (canceled=%v)", group.Name, user.Email, b.Name, canceled)
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]interface{}{"removed": true, "canceled": canceled, "groupIds": user.GroupIds()})
+		return
+	}
+
+	if env.nonBundleLineCount(lines) <= 1 {
 		// Last item → cancel the whole subscription.
 		if _, err := subscription.Cancel(sub.ID, nil); err != nil {
-			api.exitWithError(w, http.StatusInternalServerError, fmt.Sprintf("Failed to cancel subscription: %v", err))
+			api.exitWithJSONError(w, http.StatusInternalServerError, fmt.Sprintf("Failed to cancel subscription: %v", err))
 			return
 		}
 		user.StripeSubscriptionId = ""
@@ -5254,7 +5382,7 @@ func (api *Api) SubscriptionGroupRemoveHandler(w http.ResponseWriter, r *http.Re
 			}
 		}
 		if err := api.persistTierMembership(user); err != nil {
-			api.exitWithError(w, http.StatusInternalServerError,
+			api.exitWithJSONError(w, http.StatusInternalServerError,
 				fmt.Sprintf("Subscription was canceled but saving your membership failed: %v", err))
 			return
 		}
@@ -5268,14 +5396,14 @@ func (api *Api) SubscriptionGroupRemoveHandler(w http.ResponseWriter, r *http.Re
 	if _, err := subscriptionitem.Del(itemId, &stripe.SubscriptionItemParams{
 		ProrationBehavior: stripe.String("create_prorations"),
 	}); err != nil {
-		api.exitWithError(w, http.StatusInternalServerError, fmt.Sprintf("Failed to remove tier: %v", err))
+		api.exitWithJSONError(w, http.StatusInternalServerError, fmt.Sprintf("Failed to remove tier: %v", err))
 		return
 	}
 	// Re-read so membership reflects the post-deletion line items; reconciling
 	// from the stale object would leave the removed tier in place locally.
 	updated, e := subscription.Get(sub.ID, nil)
 	if e != nil {
-		api.exitWithError(w, http.StatusInternalServerError,
+		api.exitWithJSONError(w, http.StatusInternalServerError,
 			fmt.Sprintf("Tier was removed from billing but could not be confirmed: %v", e))
 		return
 	}
@@ -5283,7 +5411,7 @@ func (api *Api) SubscriptionGroupRemoveHandler(w http.ResponseWriter, r *http.Re
 	api.reconcilePaidMembershipsFromSubscription(user, sub)
 	user.PinExpiresAt = api.calculatePinExpiration(sub, false)
 	if err := api.persistTierMembership(user); err != nil {
-		api.exitWithError(w, http.StatusInternalServerError,
+		api.exitWithJSONError(w, http.StatusInternalServerError,
 			fmt.Sprintf("Tier was removed from billing but saving your membership failed: %v", err))
 		return
 	}
@@ -7354,9 +7482,9 @@ func (api *Api) AdminCreateGroupHandler(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	// Validate pricing options (max 3, all fields required)
-	if len(request.PricingOptions) > 3 {
-		api.exitWithError(w, http.StatusBadRequest, "Maximum 3 pricing options allowed")
+	// Validate pricing options (max 3 offered, plus hidden legacy prices; all fields required)
+	if msg := validatePricingOptionCounts(request.PricingOptions); msg != "" {
+		api.exitWithError(w, http.StatusBadRequest, msg)
 		return
 	}
 	for i, opt := range request.PricingOptions {
@@ -7697,9 +7825,9 @@ func (api *Api) AdminUpdateGroupHandler(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	// Validate pricing options (max 3, all fields required)
-	if len(request.PricingOptions) > 3 {
-		api.exitWithError(w, http.StatusBadRequest, "Maximum 3 pricing options allowed")
+	// Validate pricing options (max 3 offered, plus hidden legacy prices; all fields required)
+	if msg := validatePricingOptionCounts(request.PricingOptions); msg != "" {
+		api.exitWithError(w, http.StatusBadRequest, msg)
 		return
 	}
 	for i, opt := range request.PricingOptions {
@@ -9586,6 +9714,7 @@ func (api *Api) PublicRegistrationInfoHandler(w http.ResponseWriter, r *http.Req
 	}
 
 	// Build a tier per public group with pricing + an access summary.
+	bundleEnv := api.newBundleEnv()
 	tiers := make([]map[string]interface{}, 0, len(publicGroups))
 	for _, g := range publicGroups {
 		channels := api.groupAvailableChannels(g)
@@ -9602,7 +9731,7 @@ func (api *Api) PublicRegistrationInfoHandler(w http.ResponseWriter, r *http.Req
 			"billingEnabled": g.BillingEnabled,
 			"billingMode":    g.BillingMode,
 			"selfBillable":   g.IsSelfBillable(),
-			"pricingOptions": g.GetPricingOptions(),
+			"pricingOptions": api.bundleTierOptions(bundleEnv, g.Id, nil, g.GetVisiblePricingOptions()),
 			"systemCount":    len(channels),
 			"talkgroupCount": talkgroupCount,
 		})
@@ -9614,7 +9743,7 @@ func (api *Api) PublicRegistrationInfoHandler(w http.ResponseWriter, r *http.Req
 		"name":           first.Name,
 		"description":    first.Description,
 		"billingEnabled": first.BillingEnabled,
-		"pricingOptions": first.GetPricingOptions(),
+		"pricingOptions": api.bundleTierOptions(bundleEnv, first.Id, nil, first.GetVisiblePricingOptions()),
 		"tiers":          tiers,
 	}
 

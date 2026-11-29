@@ -170,6 +170,7 @@ type Options struct {
 	TranscriptionConfig           TranscriptionConfig `json:"transcriptionConfig"`
 	OpenAIIntegration             OpenAIIntegration   `json:"openAIIntegration"`
 	MappingIntegration            MappingIntegration  `json:"mappingIntegration"`
+	AudioStorage                  AudioStorageConfig  `json:"audioStorage"`
 	AutoLearnToneSetConfig        AutoLearnToneSetConfig `json:"autoLearnToneSetConfig"`
 	TranscriptionEnhancement      bool                `json:"transcriptionEnhancement"`
 	TranscriptionFailureThreshold uint                `json:"transcriptionFailureThreshold"`
@@ -252,6 +253,9 @@ type Options struct {
 	// refresh token, which is what re-authenticates silently after restart.
 	RelayAccountUsername     string `json:"relayAccountUsername"`
 	RelayAccountRefreshToken string `json:"relayAccountRefreshToken"`
+	// SubscriptionBundles price groups of tiers together (see subscription_bundle.go).
+	// Saved only through the bundles admin endpoint.
+	SubscriptionBundles []SubscriptionBundle `json:"subscriptionBundles"`
 	// NominatimGatewayURL caches the last-known-good gateway URL learned from
 	// the relay's /api/geocode/status poll. Persisted so a restart while the
 	// relay is briefly misconfigured/unreachable doesn't silently disable
@@ -325,6 +329,8 @@ type OpenAIIntegration struct {
 	APIKey  string `json:"apiKey"`
 	BaseURL string `json:"baseUrl"`
 	Model   string `json:"model"` // chat model for naming (default gpt-5.4-mini)
+	// AssistantModel overrides Model for the Admin Assistant; empty uses Model.
+	AssistantModel string `json:"assistantModel,omitempty"`
 }
 
 const (
@@ -1265,6 +1271,10 @@ func (options *Options) FromMap(m map[string]any) *Options {
 		applyOpenAIIntegrationFromMap(&options.OpenAIIntegration, oai)
 	}
 
+	if as, ok := m["audioStorage"].(map[string]any); ok {
+		applyAudioStorageFromMap(&options.AudioStorage, as)
+	}
+
 	mappingHadSendLocation := false
 	if mi, ok := m["mappingIntegration"].(map[string]any); ok {
 		_, mappingHadSendLocation = mi["sendLocationContext"]
@@ -1291,6 +1301,9 @@ func applyOpenAIIntegrationFromMap(cfg *OpenAIIntegration, m map[string]any) {
 	}
 	if v, ok := m["model"].(string); ok {
 		cfg.Model = v
+	}
+	if v, ok := m["assistantModel"].(string); ok {
+		cfg.AssistantModel = strings.TrimSpace(v)
 	}
 }
 
@@ -1439,6 +1452,7 @@ func (options *Options) Read(db *Database) error {
 	options.PruneDays = defaults.options.pruneDays
 	options.PruneTime = ""
 	options.TimeZone = ""
+	options.AudioStorage = defaultAudioStorageConfig()
 	options.ShowListenersCount = defaults.options.showListenersCount
 	options.SortTalkgroups = defaults.options.sortTalkgroups
 	options.Time12hFormat = defaults.options.time12hFormat
@@ -1980,6 +1994,11 @@ func (options *Options) Read(db *Database) error {
 			if err := json.Unmarshal([]byte(value.String), &cfg); err == nil {
 				options.OpenAIIntegration = cfg
 			}
+		case "audioStorage":
+			var raw map[string]any
+			if err := json.Unmarshal([]byte(value.String), &raw); err == nil {
+				applyAudioStorageFromMap(&options.AudioStorage, raw)
+			}
 		case "mappingIntegration":
 			var raw map[string]any
 			if err := json.Unmarshal([]byte(value.String), &raw); err == nil {
@@ -2174,6 +2193,11 @@ func (options *Options) Read(db *Database) error {
 				case string:
 					options.RelayAccountRefreshToken = v
 				}
+			}
+		case "subscriptionBundles":
+			var bundles []SubscriptionBundle
+			if err = json.Unmarshal([]byte(value.String), &bundles); err == nil {
+				options.SubscriptionBundles = bundles
 			}
 		case "nominatimGatewayURL":
 			if err = json.Unmarshal([]byte(value.String), &f); err == nil {
@@ -2499,6 +2523,7 @@ func (options *Options) Write(db *Database) error {
 	set("relayServerAPIKey", options.RelayServerAPIKey)
 	set("relayAccountUsername", options.RelayAccountUsername)
 	set("relayAccountRefreshToken", options.RelayAccountRefreshToken)
+	set("subscriptionBundles", options.SubscriptionBundles)
 	set("nominatimGatewayURL", options.NominatimGatewayURL)
 	set("nominatimSubscriptionStatus", options.NominatimSubscriptionStatus)
 	set("relayListenerEmailsInitialSyncDone", options.RelayListenerEmailsInitialSyncDone)
@@ -2524,6 +2549,7 @@ func (options *Options) Write(db *Database) error {
 	// Persist entire transcription config as a single JSON blob
 	set("transcriptionConfig", options.TranscriptionConfig)
 	set("openAIIntegration", options.OpenAIIntegration)
+	set("audioStorage", options.AudioStorage)
 	set("mappingIntegration", options.MappingIntegration)
 	set("autoLearnToneSetConfig", options.AutoLearnToneSetConfig)
 	set("transcriptionEnhancement", options.TranscriptionEnhancement)

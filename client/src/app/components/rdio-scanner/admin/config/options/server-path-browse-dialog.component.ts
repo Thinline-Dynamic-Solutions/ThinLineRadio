@@ -27,6 +27,8 @@ export interface ServerPathBrowseDialogData {
     /** Initial file name for config sync. */
     initialFileName?: string;
     title?: string;
+    /** Pick a folder only (no file name field). */
+    folderOnly?: boolean;
 }
 
 export interface ServerPathBrowseDialogResult {
@@ -93,17 +95,19 @@ export interface ServerPathBrowseDialogResult {
         </div>
       }
 
-      <div class="fs-browse-filename-row">
-        <mat-form-field appearance="outline" class="fs-browse-path" subscriptSizing="dynamic">
-          <mat-label>File name</mat-label>
-          <input matInput [(ngModel)]="fileName" placeholder="ThinLineRadioV7-config.json" autocomplete="off">
-        </mat-form-field>
-      </div>
+      @if (!data.folderOnly) {
+        <div class="fs-browse-filename-row">
+          <mat-form-field appearance="outline" class="fs-browse-path" subscriptSizing="dynamic">
+            <mat-label>File name</mat-label>
+            <input matInput [(ngModel)]="fileName" placeholder="ThinLineRadioV7-config.json" autocomplete="off">
+          </mat-form-field>
+        </div>
+      }
     </mat-dialog-content>
     <mat-dialog-actions align="end">
       <button mat-button type="button" (click)="cancel()">Cancel</button>
       <button mat-raised-button color="primary" type="button"
-        [disabled]="loading || !currentPath || !fileName.trim()"
+        [disabled]="loading || !currentPath || (!data.folderOnly && !fileName.trim())"
         (click)="selectCurrent()">
         Use this location
       </button>
@@ -335,7 +339,9 @@ export class ServerPathBrowseDialogComponent implements OnInit {
 
     selectCurrent(): void {
         const name = this.fileName.trim();
-        if (this.currentPath && name) {
+        if (this.currentPath && this.data.folderOnly) {
+            this.dialogRef.close({ path: this.currentPath, fileName: '' });
+        } else if (this.currentPath && name) {
             this.dialogRef.close({ path: this.currentPath, fileName: name });
         }
     }

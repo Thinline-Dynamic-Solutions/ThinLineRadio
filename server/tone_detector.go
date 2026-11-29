@@ -71,6 +71,20 @@ type ToneSet struct {
 	Patterns []TonePattern `json:"patterns,omitempty"`
 	// AlertTone is a beep or warble alert tone; normally set on a pattern.
 	AlertTone *AlertToneSpec `json:"alertTone,omitempty"`
+	// Optional transcript keyword filter(s) (#334). When non-empty, this tone set
+	// waits for transcription and only fires when the transcript contains one of
+	// these keywords (case-insensitive). If no tones are configured, it acts as a
+	// keyword-based alert split on an Alerting Talkgroup.
+	Keywords           []string `json:"keywords,omitempty"`
+	KeywordFallbackAll bool     `json:"keywordFallbackAll,omitempty"`
+}
+
+// IsKeywordOnly reports whether this tone set has keywords configured and no
+// audio tone patterns (used to split Alerting Talkgroup alerts by transcript).
+func (ts ToneSet) IsKeywordOnly() bool {
+	return len(ts.Keywords) > 0 &&
+		ts.ATone == nil && ts.BTone == nil && ts.LongTone == nil && ts.AlertTone == nil &&
+		len(ts.Patterns) == 0
 }
 
 // TonePattern is an A/B pair, a single A or B tone, a long tone, or an alert tone.

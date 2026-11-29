@@ -545,7 +545,7 @@ func (controller *Controller) autoAddLearnedToneSet(system *System, talkgroup *T
 
 	label := controller.suggestToneLearnLabel(system, talkgroup, cand, records)
 	if label == "" || label == "UNKNOWN" {
-		label = fmt.Sprintf("Learned %s", strings.ToUpper(string(cand.PatternType)))
+		label = toneLearnFallbackLabel(talkgroup, cand)
 	}
 
 	toneSet := cand.ToneSetDraft

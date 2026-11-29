@@ -35,8 +35,13 @@ type ToneHistorySuggestion struct {
 }
 
 type ToneHistoryPartialPattern struct {
-	PatternDesc string `json:"patternDesc"`
-	CallCount   int    `json:"callCount"`
+	PatternType string                  `json:"patternType,omitempty"`
+	PatternDesc string                  `json:"patternDesc"`
+	CallCount   int                     `json:"callCount"`
+	CallIds     []uint64                `json:"callIds,omitempty"`
+	Label       string                  `json:"label,omitempty"`
+	ToneSet     *ToneSet                `json:"toneSet,omitempty"`
+	Samples     []ToneHistorySampleCall `json:"samples,omitempty"`
 }
 
 type ToneHistoryAnalyzeResponse struct {
@@ -63,6 +68,7 @@ const (
 type toneHistoryCallInput struct {
 	callId             uint64
 	audio              []byte
+	audioPath          string
 	audioMime          string
 	audioFilename      string
 	transcript         string
@@ -216,7 +222,7 @@ func (controller *Controller) analyzeTalkgroupToneHistory(systemId, talkgroupId 
 			resp.CallsScanned++
 
 			mime := toneHistoryAudioMime(call.audioMime, call.audioFilename)
-			tones, err := detector.Discover(call.audio, mime)
+			tones, err := detector.Discover(controller.Calls.loadAudio(call.audioPath, call.audio), mime)
 			if err != nil {
 				resp.DiscoverErrors++
 				if firstDiscoverErr == "" {
@@ -398,9 +404,9 @@ func (controller *Controller) fetchToneHistoryCallBatch(systemId, talkgroupId ui
 
 	var query string
 	if controller.Database.Config.DbType == DbTypePostgresql {
-		query = `SELECT "callId", "audio", "audioMime", "audioFilename", "transcript", "reviewedTranscript", "timestamp" FROM "calls" WHERE "systemId" = $1 AND "talkgroupId" = $2 AND "timestamp" >= $3 AND length("audio") > 0 ORDER BY "timestamp" DESC LIMIT $4`
+		query = `SELECT "callId", "audio", "audioPath", "audioMime", "audioFilename", "transcript", "reviewedTranscript", "timestamp" FROM "calls" WHERE "systemId" = $1 AND "talkgroupId" = $2 AND "timestamp" >= $3 AND (length("audio") > 0 OR "audioPath" <> '') ORDER BY "timestamp" DESC LIMIT $4`
 	} else {
-		query = `SELECT "callId", "audio", "audioMime", "audioFilename", "transcript", "reviewedTranscript", "timestamp" FROM "calls" WHERE "systemId" = ? AND "talkgroupId" = ? AND "timestamp" >= ? AND length("audio") > 0 ORDER BY "timestamp" DESC LIMIT ?`
+		query = `SELECT "callId", "audio", "audioPath", "audioMime", "audioFilename", "transcript", "reviewedTranscript", "timestamp" FROM "calls" WHERE "systemId" = ? AND "talkgroupId" = ? AND "timestamp" >= ? AND (length("audio") > 0 OR "audioPath" <> '') ORDER BY "timestamp" DESC LIMIT ?`
 	}
 
 	rows, err := controller.Database.Sql.Query(query, systemId, talkgroupId, since, fetchLimit)
@@ -414,13 +420,14 @@ func (controller *Controller) fetchToneHistoryCallBatch(systemId, talkgroupId ui
 		var (
 			callId             uint64
 			audio              []byte
+			audioPath          string
 			audioMime          string
 			audioFilename      string
 			transcript         sql.NullString
 			reviewedTranscript sql.NullString
 			timestamp          int64
 		)
-		if err := rows.Scan(&callId, &audio, &audioMime, &audioFilename, &transcript, &reviewedTranscript, &timestamp); err != nil {
+		if err := rows.Scan(&callId, &audio, &audioPath, &audioMime, &audioFilename, &transcript, &reviewedTranscript, &timestamp); err != nil {
 			return nil, fmt.Errorf("scan call: %w", err)
 		}
 		if exclude[callId] {
@@ -429,6 +436,7 @@ func (controller *Controller) fetchToneHistoryCallBatch(systemId, talkgroupId ui
 		row := toneHistoryCallInput{
 			callId:        callId,
 			audio:         audio,
+			audioPath:     audioPath,
 			audioMime:     audioMime,
 			audioFilename: audioFilename,
 			timestamp:     timestamp,
@@ -450,6 +458,46 @@ func (controller *Controller) fetchToneHistoryCallBatch(systemId, talkgroupId ui
 	return out, nil
 }
 
+func toneLearnFallbackLabel(talkgroup *Talkgroup, cand toneLearnCandidate) string {
+	var freqPart string
+	switch cand.PatternType {
+	case toneLearnPatternABPair:
+		freqPart = fmt.Sprintf("%.0f-%.0f", cand.AFrequency, cand.BFrequency)
+	case toneLearnPatternLong:
+		freqPart = fmt.Sprintf("%.0fHz", cand.LongFrequency)
+	default:
+		freqPart = strings.ToUpper(string(cand.PatternType))
+	}
+	prefix := ""
+	if talkgroup != nil {
+		prefix = strings.TrimSpace(talkgroup.Label)
+		if prefix == "" {
+			prefix = strings.TrimSpace(talkgroup.Name)
+		}
+	}
+	if prefix != "" {
+		return fmt.Sprintf("%s %s", prefix, freqPart)
+	}
+	return fmt.Sprintf("Learned %s", freqPart)
+}
+
+func collectToneHistorySamples(records []toneLearnCallRecord, maxSamples int) []ToneHistorySampleCall {
+	samples := make([]ToneHistorySampleCall, 0, maxSamples)
+	seenText := make(map[string]bool)
+	for _, r := range records {
+		text := strings.TrimSpace(r.Transcript)
+		if text == "" || seenText[text] {
+			continue
+		}
+		seenText[text] = true
+		samples = append(samples, ToneHistorySampleCall{CallId: r.CallId, Transcript: text})
+		if len(samples) >= maxSamples {
+			break
+		}
+	}
+	return samples
+}
+
 func (controller *Controller) buildToneHistorySuggestions(sys *System, talkgroup *Talkgroup, cfg AutoLearnToneSetConfig, aggregates map[string]*toneHistoryAgg, resp *ToneHistoryAnalyzeResponse) {
 	resp.Suggestions = []ToneHistorySuggestion{}
 	resp.PartialPatterns = []ToneHistoryPartialPattern{}
@@ -458,10 +506,22 @@ func (controller *Controller) buildToneHistorySuggestions(sys *System, talkgroup
 	for _, agg := range aggregates {
 		if len(agg.records) < cfg.CallsRequired {
 			resp.PatternsBelowThreshold++
-			if len(resp.PartialPatterns) < 10 {
+			if len(resp.PartialPatterns) < 10 && !toneSetExistsOnTalkgroup(talkgroup.ToneSets, agg.cand, cfg.FrequencyToleranceHz) {
+				callIds := make([]uint64, len(agg.records))
+				for i, r := range agg.records {
+					callIds[i] = r.CallId
+				}
+				label := toneLearnFallbackLabel(talkgroup, agg.cand)
+				ts := agg.cand.ToneSetDraft
+				ts.Label = label
 				resp.PartialPatterns = append(resp.PartialPatterns, ToneHistoryPartialPattern{
+					PatternType: string(agg.cand.PatternType),
 					PatternDesc: toneLearnPatternDescription(agg.cand),
 					CallCount:   len(agg.records),
+					CallIds:     callIds,
+					Label:       label,
+					ToneSet:     &ts,
+					Samples:     collectToneHistorySamples(agg.records, 5),
 				})
 			}
 			continue
@@ -475,7 +535,7 @@ func (controller *Controller) buildToneHistorySuggestions(sys *System, talkgroup
 
 		label := controller.suggestToneLearnLabel(sys, talkgroup, agg.cand, agg.records)
 		if label == "" || label == "UNKNOWN" {
-			label = fmt.Sprintf("Learned %s", strings.ToUpper(string(agg.cand.PatternType)))
+			label = toneLearnFallbackLabel(talkgroup, agg.cand)
 		}
 
 		toneSet := agg.cand.ToneSetDraft
@@ -488,20 +548,7 @@ func (controller *Controller) buildToneHistorySuggestions(sys *System, talkgroup
 
 		// Attach a few representative transcripts so the operator can sanity-check
 		// what dispatch said on the calls that produced this tone set.
-		const maxSamples = 5
-		samples := make([]ToneHistorySampleCall, 0, maxSamples)
-		seenText := make(map[string]bool)
-		for _, r := range agg.records {
-			text := strings.TrimSpace(r.Transcript)
-			if text == "" || seenText[text] {
-				continue
-			}
-			seenText[text] = true
-			samples = append(samples, ToneHistorySampleCall{CallId: r.CallId, Transcript: text})
-			if len(samples) >= maxSamples {
-				break
-			}
-		}
+		samples := collectToneHistorySamples(agg.records, 5)
 
 		resp.Suggestions = append(resp.Suggestions, ToneHistorySuggestion{
 			PatternType: string(agg.cand.PatternType),
@@ -548,4 +595,127 @@ func (admin *Admin) ToneHistoryAnalyzeHandler(w http.ResponseWriter, r *http.Req
 	} else {
 		w.WriteHeader(http.StatusInternalServerError)
 	}
+}
+
+type ToneSetRecentCall struct {
+	CallId       uint64 `json:"callId"`
+	Timestamp    int64  `json:"timestamp"`
+	Transcript   string `json:"transcript"`
+	AlertSummary string `json:"alertSummary,omitempty"`
+}
+
+// ToneSetRecentCallsHandler returns the most recent calls matched to a tone set
+// (with their transcripts) so admins can identify or verify a tone set.
+func (admin *Admin) ToneSetRecentCallsHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		w.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+	token := admin.GetAuthorization(r)
+	if !admin.ValidateToken(token) {
+		w.WriteHeader(http.StatusUnauthorized)
+		return
+	}
+	var req struct {
+		SystemId    uint64 `json:"systemId"`
+		TalkgroupId uint64 `json:"talkgroupId"`
+		ToneSetId   string `json:"toneSetId"`
+		Limit       int    `json:"limit"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.ToneSetId == "" {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		w.Write([]byte(`{"error":"toneSetId is required"}`))
+		return
+	}
+	limit := req.Limit
+	if limit <= 0 || limit > 25 {
+		limit = 10
+	}
+
+	db := admin.Controller.Database
+	if db == nil || db.Sql == nil {
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(`{"calls":[]}`))
+		return
+	}
+
+	results := make([]ToneSetRecentCall, 0, limit)
+	seen := make(map[uint64]bool)
+
+	// 1. Check alerts table first (indexed by toneSetId + createdAt, includes linked voice transcripts).
+	var alertQuery string
+	var alertArgs []any
+	if db.Config.DbType == DbTypePostgresql {
+		alertQuery = `SELECT a."callId", COALESCE(c."timestamp", a."createdAt"), COALESCE(NULLIF(c."transcript", ''), a."transcriptSnippet", ''), COALESCE(c."alertSummary", '') FROM "alerts" a LEFT JOIN "calls" c ON c."callId" = a."callId" WHERE a."toneSetId" = $1`
+		alertArgs = append(alertArgs, req.ToneSetId)
+		if req.SystemId > 0 {
+			alertQuery += fmt.Sprintf(` AND a."systemId" = $%d`, len(alertArgs)+1)
+			alertArgs = append(alertArgs, req.SystemId)
+		}
+		if req.TalkgroupId > 0 {
+			alertQuery += fmt.Sprintf(` AND a."talkgroupId" = $%d`, len(alertArgs)+1)
+			alertArgs = append(alertArgs, req.TalkgroupId)
+		}
+		alertQuery += fmt.Sprintf(` ORDER BY a."createdAt" DESC LIMIT $%d`, len(alertArgs)+1)
+		alertArgs = append(alertArgs, limit)
+	} else {
+		alertQuery = `SELECT a."callId", COALESCE(c."timestamp", a."createdAt"), COALESCE(NULLIF(c."transcript", ''), a."transcriptSnippet", ''), COALESCE(c."alertSummary", '') FROM "alerts" a LEFT JOIN "calls" c ON c."callId" = a."callId" WHERE a."toneSetId" = ?`
+		alertArgs = append(alertArgs, req.ToneSetId)
+		if req.SystemId > 0 {
+			alertQuery += ` AND a."systemId" = ?`
+			alertArgs = append(alertArgs, req.SystemId)
+		}
+		if req.TalkgroupId > 0 {
+			alertQuery += ` AND a."talkgroupId" = ?`
+			alertArgs = append(alertArgs, req.TalkgroupId)
+		}
+		alertQuery += ` ORDER BY a."createdAt" DESC LIMIT ?`
+		alertArgs = append(alertArgs, limit)
+	}
+
+	if rows, err := db.Sql.Query(alertQuery, alertArgs...); err == nil {
+		for rows.Next() {
+			var item ToneSetRecentCall
+			if err := rows.Scan(&item.CallId, &item.Timestamp, &item.Transcript, &item.AlertSummary); err == nil {
+				if !seen[item.CallId] {
+					seen[item.CallId] = true
+					item.Transcript = strings.TrimSpace(item.Transcript)
+					results = append(results, item)
+				}
+			}
+		}
+		rows.Close()
+	}
+
+	// 2. If fewer than limit found, also scan recent toned calls on that talkgroup whose toneSequence JSON references this toneSetId.
+	if len(results) < limit && req.SystemId > 0 && req.TalkgroupId > 0 {
+		need := limit - len(results)
+		needle := fmt.Sprintf(`"%s"`, req.ToneSetId)
+		var callQuery string
+		var callArgs []any
+		if db.Config.DbType == DbTypePostgresql {
+			callQuery = `SELECT "callId", "timestamp", COALESCE("transcript", ''), COALESCE("alertSummary", '') FROM "calls" WHERE "systemId" = $1 AND "talkgroupId" = $2 AND "hasTones" = true AND "toneSequence" LIKE $3 ORDER BY "timestamp" DESC LIMIT $4`
+			callArgs = []any{req.SystemId, req.TalkgroupId, "%" + needle + "%", need + len(seen)}
+		} else {
+			callQuery = `SELECT "callId", "timestamp", COALESCE("transcript", ''), COALESCE("alertSummary", '') FROM "calls" WHERE "systemId" = ? AND "talkgroupId" = ? AND "hasTones" = 1 AND "toneSequence" LIKE ? ORDER BY "timestamp" DESC LIMIT ?`
+			callArgs = []any{req.SystemId, req.TalkgroupId, "%" + needle + "%", need + len(seen)}
+		}
+		if rows, err := db.Sql.Query(callQuery, callArgs...); err == nil {
+			for rows.Next() && len(results) < limit {
+				var item ToneSetRecentCall
+				if err := rows.Scan(&item.CallId, &item.Timestamp, &item.Transcript, &item.AlertSummary); err == nil {
+					if !seen[item.CallId] {
+						seen[item.CallId] = true
+						item.Transcript = strings.TrimSpace(item.Transcript)
+						results = append(results, item)
+					}
+				}
+			}
+			rows.Close()
+		}
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]any{"calls": results})
 }

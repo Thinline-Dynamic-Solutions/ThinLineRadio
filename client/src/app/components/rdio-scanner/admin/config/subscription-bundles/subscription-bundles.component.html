@@ -1,0 +1,164 @@
+<div class="bundles-admin">
+  <div class="header-actions">
+    <div>
+      <h3>Subscription bundles</h3>
+      <p class="mat-caption intro">
+        Let listeners build their own plan from several tiers (for example counties) under one scaled price,
+        such as $5/month for up to 5, then $1 for each one after, with an optional All Access tier.
+      </p>
+    </div>
+    <div class="header-buttons">
+      <button mat-stroked-button type="button" (click)="load(true)" [disabled]="loading || dirty"
+        matTooltip="Look up every bundle and tier price in Stripe">
+        <mat-icon>fact_check</mat-icon>
+        Check Stripe prices
+      </button>
+      <button mat-raised-button color="primary" type="button" (click)="addBundle()">
+        <mat-icon>add</mat-icon>
+        New bundle
+      </button>
+    </div>
+  </div>
+
+  <details class="setup-help">
+    <summary>How to set up a bundle in Stripe</summary>
+    <ol>
+      <li>Create a recurring price for the bundle with <strong>graduated</strong> tiers, for example a $5.00 flat
+        fee for units 1–5 and $1.00 per unit after. Make a monthly one, an annual one, or both.
+        Don't add bundle prices to any group.</li>
+      <li>On every member tier (group), add a <strong>$0</strong> price for each billing period you offer. Each
+        tier needs its own $0 prices. Set its display amount to something like "Included in bundle".</li>
+      <li>Optionally pick an All Access tier, a normal paid group that replaces every member tier.</li>
+      <li>Existing subscribers on older per-tier prices: keep those prices on the group and mark them
+        <strong>Hidden</strong> in User Groups so they keep access but new listeners can't pick them.</li>
+    </ol>
+  </details>
+
+  @if (warnings.length) {
+    <div class="notice notice--warn">
+      <mat-icon>warning_amber</mat-icon>
+      <ul>
+        @for (w of warnings; track w) {
+          <li>{{ w }}</li>
+        }
+      </ul>
+    </div>
+  }
+
+  @if (loading) {
+    <div class="loading"><mat-spinner diameter="32"></mat-spinner></div>
+  } @else {
+    @if (!bundles.length) {
+      <p class="empty">No bundles yet. Every paid tier is priced on its own.</p>
+    }
+
+    @for (bundle of bundles; track bundle; let i = $index) {
+      <section class="bundle-card">
+        <header class="bundle-card__head">
+          <h4>{{ bundle.name || 'New bundle' }}</h4>
+          <button mat-icon-button color="warn" type="button" (click)="removeBundle(i)" matTooltip="Remove bundle">
+            <mat-icon>delete</mat-icon>
+          </button>
+        </header>
+
+        <div class="grid">
+          <mat-form-field appearance="outline">
+            <mat-label>Name</mat-label>
+            <input matInput [(ngModel)]="bundle.name" (ngModelChange)="markDirty()" placeholder="County Bundle" autocomplete="off">
+          </mat-form-field>
+          <mat-form-field appearance="outline">
+            <mat-label>Max tiers per subscriber</mat-label>
+            <input matInput type="number" min="0" [(ngModel)]="bundle.maxMembers" (ngModelChange)="markDirty()" autocomplete="off">
+            <mat-hint>0 means no cap</mat-hint>
+          </mat-form-field>
+          <mat-form-field appearance="outline" class="span-2">
+            <mat-label>Description</mat-label>
+            <input matInput [(ngModel)]="bundle.description" (ngModelChange)="markDirty()"
+              placeholder="$5/month covers up to 5 counties, $1 for each one after" autocomplete="off">
+            <mat-hint>Shown to listeners above the tier list</mat-hint>
+          </mat-form-field>
+          <mat-form-field appearance="outline">
+            <mat-label>Monthly bundle price ID</mat-label>
+            <input matInput [(ngModel)]="bundle.monthlyPriceId" (ngModelChange)="markDirty()" placeholder="price_..." autocomplete="off">
+          </mat-form-field>
+          <mat-form-field appearance="outline">
+            <mat-label>Annual bundle price ID</mat-label>
+            <input matInput [(ngModel)]="bundle.annualPriceId" (ngModelChange)="markDirty()" placeholder="price_..." autocomplete="off">
+          </mat-form-field>
+          <mat-form-field appearance="outline" class="span-2">
+            <mat-label>Member tiers</mat-label>
+            <mat-select multiple [(ngModel)]="bundle.memberGroupIds" (ngModelChange)="markDirty()">
+              @for (g of memberChoices(bundle); track g.id) {
+                <mat-option [value]="g.id">{{ g.name }}</mat-option>
+              }
+            </mat-select>
+            <mat-hint>Billing-enabled groups with $0 prices. A group can belong to one bundle.</mat-hint>
+          </mat-form-field>
+          <mat-form-field appearance="outline">
+            <mat-label>All Access tier (optional)</mat-label>
+            <mat-select [(ngModel)]="bundle.ceilingGroupId" (ngModelChange)="markDirty()">
+              <mat-option [value]="0">None</mat-option>
+              @for (g of ceilingChoices(bundle); track g.id) {
+                <mat-option [value]="g.id">{{ g.name }}</mat-option>
+              }
+            </mat-select>
+            <mat-hint>Replaces every member tier at its own price</mat-hint>
+          </mat-form-field>
+          <mat-form-field appearance="outline">
+            <mat-label>Trial period</mat-label>
+            <mat-select [(ngModel)]="bundle.trialDays" (ngModelChange)="markDirty()">
+              @for (d of trialChoices; track d) {
+                <mat-option [value]="d">{{ d === 0 ? 'No trial' : d + (d === 1 ? ' day' : ' days') }}</mat-option>
+              }
+            </mat-select>
+          </mat-form-field>
+          <mat-form-field appearance="outline">
+            <mat-label>Tax collection</mat-label>
+            <mat-select [(ngModel)]="bundle.taxMode" (ngModelChange)="markDirty()">
+              <mat-option value="none">None</mat-option>
+              <mat-option value="automatic">Automatic (Stripe Tax)</mat-option>
+              <mat-option value="fixed">Fixed rate</mat-option>
+            </mat-select>
+          </mat-form-field>
+          @if (bundle.taxMode === 'fixed') {
+            <mat-form-field appearance="outline">
+              <mat-label>Stripe Tax Rate ID</mat-label>
+              <input matInput [(ngModel)]="bundle.stripeTaxRateId" (ngModelChange)="markDirty()" placeholder="txr_..." autocomplete="off">
+            </mat-form-field>
+          }
+        </div>
+      </section>
+    }
+
+    <div class="form-actions">
+      @if (dirty) {
+        <span class="unsaved">Unsaved changes</span>
+        <button mat-button type="button" (click)="load(false)" [disabled]="saving">Discard</button>
+      }
+      <button mat-raised-button color="primary" type="button" (click)="save()" [disabled]="saving || !dirty">
+        {{ saving ? 'Saving…' : 'Save bundles' }}
+      </button>
+    </div>
+
+    @if (mismatches.length) {
+      <section class="mismatches">
+        <h4>Billing mismatches</h4>
+        <p class="mat-caption">
+          These subscriptions don't match their bundle, usually after an edit in the Stripe dashboard.
+          Listeners keep access; fix the subscription in Stripe.
+        </p>
+        @for (m of mismatches; track m.userId) {
+          <div class="mismatch-row">
+            <strong>{{ m.email }}</strong>
+            <span class="detected">{{ m.detected | date:'short' }}</span>
+            <ul>
+              @for (issue of m.issues; track issue) {
+                <li>{{ issue }}</li>
+              }
+            </ul>
+          </div>
+        }
+      </section>
+    }
+  }
+</div>

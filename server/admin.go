@@ -2704,6 +2704,16 @@ func (admin *Admin) OptionsPatchHandler(w http.ResponseWriter, r *http.Request) 
 		}
 	}
 
+	if raw, ok := partial["audioStorage"].(map[string]any); ok {
+		cfg := admin.Controller.AudioStore.config()
+		applyAudioStorageFromMap(&cfg, raw)
+		if err := admin.Controller.AudioStore.validateAudioStorageConfig(cfg); err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			json.NewEncoder(w).Encode(map[string]string{"error": "Audio storage: " + err.Error()})
+			return
+		}
+	}
+
 	admin.mutex.Lock()
 	err := admin.Controller.Options.ApplyPartial(admin.Controller.Database, partial)
 	admin.mutex.Unlock()
