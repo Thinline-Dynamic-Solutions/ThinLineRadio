@@ -2056,6 +2056,7 @@ func (admin *Admin) ConfigHandler(w http.ResponseWriter, r *http.Request) {
 						existingGroup.AutoEnableNewTalkgroups = getBoolFromMap(groupMap, "autoEnableNewTalkgroups", false)
 						existingGroup.IsFreeGroup = getBoolFromMap(groupMap, "isFreeGroup", false)
 						existingGroup.AdFreeExcluded = getBoolFromMap(groupMap, "adFreeExcluded", false)
+						existingGroup.ReplacedByPaid = getBoolFromMap(groupMap, "replacedByPaid", false)
 						if features, ok := importedGroupFeatures(groupMap); ok {
 							existingGroup.Features = features
 						}
@@ -2096,6 +2097,7 @@ func (admin *Admin) ConfigHandler(w http.ResponseWriter, r *http.Request) {
 							AutoEnableNewTalkgroups: getBoolFromMap(groupMap, "autoEnableNewTalkgroups", false),
 							IsFreeGroup:             getBoolFromMap(groupMap, "isFreeGroup", false),
 							AdFreeExcluded:          getBoolFromMap(groupMap, "adFreeExcluded", false),
+							ReplacedByPaid:          getBoolFromMap(groupMap, "replacedByPaid", false),
 						}
 						if features, ok := importedGroupFeatures(groupMap); ok {
 							group.Features = features
@@ -3607,6 +3609,7 @@ func (admin *Admin) GetConfig() map[string]any {
 			"autoEnableNewTalkgroups": group.AutoEnableNewTalkgroups,
 			"isFreeGroup":             group.IsFreeGroup,
 			"adFreeExcluded":          group.AdFreeExcluded,
+			"replacedByPaid":          group.ReplacedByPaid,
 			"features":                group.GetFeatures(),
 			"createdAt":               group.CreatedAt,
 		})

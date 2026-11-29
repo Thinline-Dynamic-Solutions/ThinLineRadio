@@ -439,6 +439,7 @@ func (db *Database) migrate() error {
 		{"migrateSdrtrunkNotControlChannels", migrateSdrtrunkNotControlChannels},
 		{"migrateSystemHealthAlertMute", migrateSystemHealthAlertMute},
 		{"migrateUserGroupAdFreeExcluded", migrateUserGroupAdFreeExcluded},
+		{"migrateUserGroupReplacedByPaid", migrateUserGroupReplacedByPaid},
 		{"migrateTalkgroupAlertEveryCall", migrateTalkgroupAlertEveryCall},
 		{"migrateTalkgroupDuplicateDetectionExclude", migrateTalkgroupDuplicateDetectionExclude},
 		{"migrateCallsAudioPath", migrateCallsAudioPath},

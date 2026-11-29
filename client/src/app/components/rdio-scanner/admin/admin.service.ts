@@ -338,6 +338,8 @@ export interface UserGroup {
     isFreeGroup?: boolean;
     /** Members are not covered by server-wide ad-free; the mobile app shows them ads. */
     adFreeExcluded?: boolean;
+    /** Fallback tier: members leave it while they hold a paid tier and return when none are left. */
+    replacedByPaid?: boolean;
     features?: UserGroupFeatures;
     billingEnabled?: boolean;
     billingMode?: string;
@@ -2556,6 +2558,7 @@ export class RdioScannerAdminService implements OnDestroy {
             isPublicRegistration: this.ngFormBuilder.control(userGroup?.isPublicRegistration),
             isFreeGroup: this.ngFormBuilder.control(userGroup?.isFreeGroup ?? false),
             adFreeExcluded: this.ngFormBuilder.control(userGroup?.adFreeExcluded ?? false),
+            replacedByPaid: this.ngFormBuilder.control(userGroup?.replacedByPaid ?? false),
             features: this.ngFormBuilder.group({
                 liveFeed: this.ngFormBuilder.control(userGroup?.features?.liveFeed ?? true),
                 replay: this.ngFormBuilder.control(userGroup?.features?.replay ?? true),

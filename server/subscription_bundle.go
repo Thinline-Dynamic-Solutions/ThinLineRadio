@@ -715,6 +715,7 @@ func (api *Api) cancelSubscriptionAndDropPaid(user *User, sub *stripe.Subscripti
 			user.RemoveGroup(gid)
 		}
 	}
+	api.applyFallbackGroups(user)
 	return nil
 }
 

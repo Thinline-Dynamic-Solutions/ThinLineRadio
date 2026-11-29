@@ -3515,6 +3515,16 @@ func migrateUserGroupAdFreeExcluded(db *Database) error {
 	return nil
 }
 
+// migrateUserGroupReplacedByPaid adds the per-group "fallback tier" flag:
+// members leave the group while they hold a paid membership and return to it
+// when their last paid membership ends.
+func migrateUserGroupReplacedByPaid(db *Database) error {
+	if _, err := db.Sql.Exec(`ALTER TABLE "userGroups" ADD COLUMN IF NOT EXISTS "replacedByPaid" boolean NOT NULL DEFAULT false`); err != nil {
+		return fmt.Errorf("migrateUserGroupReplacedByPaid: %w", err)
+	}
+	return nil
+}
+
 // migratePublicApi adds user-scoped public REST API keys, capabilities, usage audit,
 // and outbound alert webhook destinations (separate from uploader apikeys).
 func migratePublicApi(db *Database) error {

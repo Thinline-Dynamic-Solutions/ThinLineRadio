@@ -166,6 +166,12 @@
         <p class="mat-caption" style="margin-top: -8px; margin-bottom: 12px;">
           When this server pays for ad-free, members of this group are not counted or billed as ad-free seats, and the mobile app shows them ads unless they have their own app store subscription. Users who are also in a group without this setting stay ad-free.
         </p>
+        @if (!groupForm.get('billingEnabled')?.value) {
+          <mat-checkbox formControlName="replacedByPaid">Replaced by paid tiers</mat-checkbox>
+          <p class="mat-caption" style="margin-top: -8px; margin-bottom: 12px;">
+            Fallback tier. Members are removed from this group while they hold any paid tier, so only what they pay for applies, and are put back when their last paid tier ends. Use it on your free or delayed signup tier.
+          </p>
+        }
         <mat-checkbox formControlName="billingEnabled" [disabled]="groupForm.get('isFreeGroup')?.value">Billing Enabled</mat-checkbox>
         @if (groupForm.get('billingEnabled')?.value && !groupForm.get('isFreeGroup')?.value) {
           <div class="form-section">

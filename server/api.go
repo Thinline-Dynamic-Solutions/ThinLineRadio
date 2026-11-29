@@ -2278,6 +2278,8 @@ func (api *Api) handleSubscriptionEvent(rawData []byte, status string) {
 				user.RemoveGroup(gid)
 			}
 		}
+		// Return the user to any fallback tiers now that nothing paid is left.
+		api.applyFallbackGroups(user)
 	} else {
 		recSub := sub
 		if recSub.Items == nil || len(recSub.Items.Data) == 0 {
@@ -2685,6 +2687,9 @@ func (api *Api) reconcilePaidMembershipsFromSubscription(user *User, sub *stripe
 		next = append(next, gid)
 	}
 	user.SetGroupIds(next)
+	// Swap fallback tiers (e.g. the free tier) out while paid tiers are held,
+	// and back in once none are left.
+	api.applyFallbackGroups(user)
 	api.recordBundleIssues(user, sub)
 }
 
@@ -5098,6 +5103,10 @@ func (api *Api) SubscriptionGroupAddHandler(w http.ResponseWriter, r *http.Reque
 			api.exitWithJSONError(w, http.StatusBadRequest, "You already have this tier")
 			return
 		}
+		if isFallbackGroup(group) && userHasPaidMembership(user, api.Controller.UserGroups.Get) {
+			api.exitWithJSONError(w, http.StatusBadRequest, "Your paid plan already replaces this tier")
+			return
+		}
 		if group.MaxUsers > 0 && api.Controller.UserGroups.GetUserCount(group.Id, api.Controller.Users) >= group.MaxUsers {
 			api.exitWithJSONError(w, http.StatusForbidden, "This tier is full")
 			return
@@ -5381,6 +5390,7 @@ func (api *Api) SubscriptionGroupRemoveHandler(w http.ResponseWriter, r *http.Re
 				user.RemoveGroup(gid)
 			}
 		}
+		api.applyFallbackGroups(user)
 		if err := api.persistTierMembership(user); err != nil {
 			api.exitWithJSONError(w, http.StatusInternalServerError,
 				fmt.Sprintf("Subscription was canceled but saving your membership failed: %v", err))
@@ -7400,6 +7410,7 @@ func (api *Api) AdminGroupsHandler(w http.ResponseWriter, r *http.Request) {
 			"autoEnableNewTalkgroups": group.AutoEnableNewTalkgroups,
 			"isFreeGroup":             group.IsFreeGroup,
 			"adFreeExcluded":          group.AdFreeExcluded,
+			"replacedByPaid":          group.ReplacedByPaid,
 			"features":                group.GetFeatures(),
 			"createdAt":               group.CreatedAt,
 		})
@@ -7450,6 +7461,7 @@ func (api *Api) AdminCreateGroupHandler(w http.ResponseWriter, r *http.Request) 
 		AutoEnableNewTalkgroups bool               `json:"autoEnableNewTalkgroups"`
 		IsFreeGroup             bool               `json:"isFreeGroup"`
 		AdFreeExcluded          bool               `json:"adFreeExcluded"`
+		ReplacedByPaid          bool               `json:"replacedByPaid"`
 		Features                *UserGroupFeatures `json:"features"`
 		// Group admin assignment
 		AssignExistingUserAsAdmin bool   `json:"assignExistingUserAsAdmin"`
@@ -7537,6 +7549,7 @@ func (api *Api) AdminCreateGroupHandler(w http.ResponseWriter, r *http.Request) 
 		AutoEnableNewTalkgroups: request.AutoEnableNewTalkgroups,
 		IsFreeGroup:             request.IsFreeGroup,
 		AdFreeExcluded:          request.AdFreeExcluded,
+		ReplacedByPaid:          request.ReplacedByPaid,
 		Features:                featuresJSON,
 		CreatedAt:               time.Now().Unix(),
 	}
@@ -7801,6 +7814,7 @@ func (api *Api) AdminUpdateGroupHandler(w http.ResponseWriter, r *http.Request) 
 		AutoEnableNewTalkgroups bool               `json:"autoEnableNewTalkgroups"`
 		IsFreeGroup             bool               `json:"isFreeGroup"`
 		AdFreeExcluded          bool               `json:"adFreeExcluded"`
+		ReplacedByPaid          bool               `json:"replacedByPaid"`
 		Features                *UserGroupFeatures `json:"features"`
 	}
 
@@ -7872,6 +7886,7 @@ func (api *Api) AdminUpdateGroupHandler(w http.ResponseWriter, r *http.Request) 
 	group.AutoEnableNewTalkgroups = request.AutoEnableNewTalkgroups
 	group.IsFreeGroup = request.IsFreeGroup
 	group.AdFreeExcluded = request.AdFreeExcluded
+	group.ReplacedByPaid = request.ReplacedByPaid
 	if request.Features != nil {
 		group.Features = request.Features.ToJSON()
 	}
