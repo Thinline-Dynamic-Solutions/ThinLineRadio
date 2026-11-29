@@ -356,6 +356,7 @@ export class RdioScannerMobileWebHubComponent implements OnInit, OnDestroy {
                 if (res.added) {
                     this.snackBar.open('Tier added to your subscription', 'Close', { duration: 3000 });
                     this.loadAccountInfo();
+                    setTimeout(() => window.location.reload(), 1500);
                 } else if (res.needsCheckout && priceId) {
                     if (!this.config) {
                         const existing = this.rdioScannerService.getConfig?.();
@@ -405,9 +406,10 @@ export class RdioScannerMobileWebHubComponent implements OnInit, OnDestroy {
             headers,
             params: { pin: encodeURIComponent(pin) },
         }).subscribe({
-            next: () => {
-                this.snackBar.open('Tier removed', 'Close', { duration: 3000 });
+            next: (res: any) => {
+                this.snackBar.open(res?.canceled ? 'Subscription canceled' : 'Tier removed', 'Close', { duration: 3000 });
                 this.loadAccountInfo();
+                setTimeout(() => window.location.reload(), 1500);
             },
             error: (error) => {
                 this.snackBar.open(serverErrorText(error) || 'Failed to remove tier', 'Close', { duration: 5000 });

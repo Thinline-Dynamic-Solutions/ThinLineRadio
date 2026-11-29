@@ -1210,7 +1210,7 @@ export class RdioScannerSettingsComponent implements OnDestroy, OnInit {
                 this.addingTier = false;
                 if (res.added) {
                     this.snackBar.open('Tier added to your subscription', 'Close', { duration: 3000 });
-                    this.loadAccountInfo();
+                    this.refreshAfterPlanChange();
                 } else if (res.needsCheckout && priceId) {
                     if (!this.ensureCheckoutConfig()) {
                         return;
@@ -1327,7 +1327,7 @@ export class RdioScannerSettingsComponent implements OnDestroy, OnInit {
         }).subscribe({
             next: (res: any) => {
                 this.snackBar.open(res?.canceled ? 'Subscription canceled' : 'Tier removed', 'Close', { duration: 3000 });
-                this.loadAccountInfo();
+                this.refreshAfterPlanChange();
             },
             error: (error) => {
                 this.snackBar.open(serverErrorText(error) || 'Failed to remove tier', 'Close', { duration: 5000 });
@@ -1335,6 +1335,16 @@ export class RdioScannerSettingsComponent implements OnDestroy, OnInit {
         });
     }
     
+    /**
+     * Reloads the app after a plan change so the scanner reconnects with the
+     * new access, features and PIN state instead of keeping the old session.
+     * The short delay lets the confirmation snackbar be seen first.
+     */
+    refreshAfterPlanChange(): void {
+        this.loadAccountInfo();
+        setTimeout(() => window.location.reload(), 1500);
+    }
+
     onCheckoutSuccess(event: any): void {
         console.log('Checkout successful:', event);
         this.showCheckout = false;
