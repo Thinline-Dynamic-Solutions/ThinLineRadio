@@ -1,5 +1,22 @@
 # Change log
 
+## Version 26.12.02 - Released November 28, 2026
+
+### Changed
+
+- **Admin Assistant uses the newest OpenAI models**
+  - When the Admin Assistant model is left blank, it now picks the best model your API key can use, starting with GPT-6.2 Sol and falling back through GPT-6.1 Sol, GPT-6 Sol, GPT-5.6 Sol, GPT-5.5 and older models. It no longer runs on the small naming model. If a model isn't available on your key, it moves to the next one automatically.
+  - On OpenAI's own API, the assistant now talks to OpenAI through the newer Responses API. GPT-5.6 and later only allow tool use there. Other OpenAI-compatible endpoints keep working as before.
+  - Set a model name under Options only to force a specific one, such as GPT-6.2 Astra for the hardest work (about four times the cost of Sol).
+
+### Fixed
+
+- **Admin Assistant recovers from failed steps instead of repeating them**
+  - It no longer re-runs a step that already failed, or fires several copies of the same step at once. When it keeps hitting the same error, it changes approach, and if it's truly stuck it stops and explains what it tried, the exact error and what to try next.
+  - Database errors now come back with the table's real columns and a plain hint about the cause. That includes the common mix-up between stored epoch times and dates.
+  - It now knows how call times are stored, so questions like "what's the oldest audio we have" or "which talkgroups went quiet in the last 30 to 60 days" are answered from the actual call time instead of the date a column was added. Large-table lookups use fast queries instead of scanning every call.
+  - Newer reasoning models no longer get a temperature setting they reject.
+
 ## Version 26.12.01 - Released November 28, 2026
 
 ### Added

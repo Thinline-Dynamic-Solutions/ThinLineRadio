@@ -82,7 +82,7 @@ func (admin *Admin) copilotToolDBQuery(argsJSON string) (string, error) {
 		rows, err := db.QueryContext(ctx, cleaned)
 		if err != nil {
 			admin.logCopilotSQL(cleaned, false, err.Error())
-			b, _ := json.Marshal(map[string]any{"ok": false, "error": err.Error()})
+			b, _ := json.Marshal(copilotSQLFailure(db, tables, err, nil))
 			return string(b), nil
 		}
 		defer rows.Close()
@@ -107,7 +107,7 @@ func (admin *Admin) copilotToolDBQuery(argsJSON string) (string, error) {
 		rows, err := db.QueryContext(ctx, cleaned)
 		if err != nil {
 			admin.logCopilotSQL(cleaned, false, err.Error())
-			b, _ := json.Marshal(map[string]any{"ok": false, "applied": false, "error": err.Error()})
+			b, _ := json.Marshal(copilotSQLFailure(db, tables, err, map[string]any{"applied": false}))
 			return string(b), nil
 		}
 		cols, results, more, scanErr := copilotScanRows(rows, limit, copilotSQLTouchesKeyTable(tables))
@@ -125,7 +125,7 @@ func (admin *Admin) copilotToolDBQuery(argsJSON string) (string, error) {
 	res, err := db.ExecContext(ctx, cleaned)
 	if err != nil {
 		admin.logCopilotSQL(cleaned, false, err.Error())
-		b, _ := json.Marshal(map[string]any{"ok": false, "applied": false, "error": err.Error()})
+		b, _ := json.Marshal(copilotSQLFailure(db, tables, err, map[string]any{"applied": false}))
 		return string(b), nil
 	}
 	affected, _ := res.RowsAffected()
@@ -138,6 +138,66 @@ func (admin *Admin) copilotToolDBQuery(argsJSON string) (string, error) {
 		"reloaded":     reloaded,
 	})
 	return string(b), nil
+}
+
+// copilotSQLFailure builds a failed-query result with what the model needs to
+// fix it: the column types of the tables involved and a hint for common type
+// mistakes.
+func copilotSQLFailure(db *sql.DB, tables []string, err error, extra map[string]any) map[string]any {
+	out := map[string]any{"ok": false, "error": err.Error()}
+	for k, v := range extra {
+		out[k] = v
+	}
+	if cols := copilotSQLColumnTypes(db, tables); len(cols) > 0 {
+		out["columns"] = cols
+	}
+	if hint := copilotSQLErrorHint(err.Error()); hint != "" {
+		out["hint"] = hint
+	}
+	return out
+}
+
+func copilotSQLColumnTypes(db *sql.DB, tables []string) map[string][]string {
+	out := map[string][]string{}
+	if db == nil {
+		return out
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	for i, t := range tables {
+		if i >= 4 || t == "*" {
+			break
+		}
+		rows, err := db.QueryContext(ctx, `SELECT column_name, data_type FROM information_schema.columns WHERE table_schema = 'public' AND table_name = $1 ORDER BY ordinal_position`, t)
+		if err != nil {
+			continue
+		}
+		var cols []string
+		for rows.Next() {
+			var name, typ string
+			if rows.Scan(&name, &typ) == nil && typ != "bytea" {
+				cols = append(cols, name+" "+typ)
+			}
+		}
+		rows.Close()
+		if len(cols) > 0 {
+			out[t] = cols
+		}
+	}
+	return out
+}
+
+func copilotSQLErrorHint(errText string) string {
+	e := strings.ToLower(errText)
+	switch {
+	case strings.Contains(e, "bigint") && (strings.Contains(e, "timestamp") || strings.Contains(e, "interval") || strings.Contains(e, "date")):
+		return `Time columns here are bigint Unix epochs, not timestamps. "calls"."timestamp" and "logs" times are milliseconds: compare with (EXTRACT(EPOCH FROM NOW() - INTERVAL '30 days') * 1000)::bigint, or convert with to_timestamp("timestamp" / 1000.0). Other ...At columns are often seconds (10 digits instead of 13): check a sample value first.`
+	case strings.Contains(e, "column") && strings.Contains(e, "does not exist"):
+		return `Use the exact camelCase column names listed in "columns", double-quoted, e.g. "talkgroupId".`
+	case strings.Contains(e, "relation") && strings.Contains(e, "does not exist"):
+		return `Table names are camelCase and must be double-quoted, e.g. "talkgroups". Run db_schema with no table to list them.`
+	}
+	return ""
 }
 
 // copilotScanRows returns rows as arrays (one per row, in column order) so

@@ -115,6 +115,10 @@ type OpenAIChatMessage struct {
 	ToolCalls  []OpenAIToolCall   `json:"tool_calls,omitempty"`
 	ToolCallID string           `json:"tool_call_id,omitempty"`
 	Name       string           `json:"name,omitempty"`
+
+	// reasoningItems carries Responses API reasoning between tool rounds of
+	// one run; it is never serialized.
+	reasoningItems []json.RawMessage
 }
 
 // OpenAIToolCall is a function invocation requested by the model.
@@ -136,23 +140,25 @@ type openAIToolDef struct {
 	} `json:"function"`
 }
 
-// resolvedAssistantModel is the model the Admin Assistant runs on. Any name is
-// accepted so OpenAI-compatible endpoints can serve their own models.
-func (oai OpenAIIntegration) resolvedAssistantModel() string {
-	if m := strings.TrimSpace(oai.AssistantModel); m != "" {
-		return m
-	}
-	return oai.resolvedChatModel()
-}
-
 // openAIModelAcceptsTemperature reports whether a model takes a custom
-// temperature; reasoning models reject anything but the default.
+// temperature; reasoning models (gpt-5 and later, o-series) reject anything
+// but the default.
 func openAIModelAcceptsTemperature(model string) bool {
 	m := strings.ToLower(model)
-	for _, prefix := range []string{"gpt-5", "o1", "o3", "o4"} {
+	for _, prefix := range []string{"o1", "o3", "o4"} {
 		if strings.HasPrefix(m, prefix) {
 			return false
 		}
+	}
+	if rest, ok := strings.CutPrefix(m, "gpt-"); ok {
+		major := 0
+		for _, r := range rest {
+			if r < '0' || r > '9' {
+				break
+			}
+			major = major*10 + int(r-'0')
+		}
+		return major < 5
 	}
 	return true
 }
@@ -169,6 +175,9 @@ func (controller *Controller) openAIChatCompletionModel(model string, messages [
 	}
 
 	baseURL := resolveOpenAIBaseURL(oai.BaseURL)
+	if openAIUsesResponsesAPI(baseURL) {
+		return controller.openAIResponsesCompletion(baseURL, apiKey, model, messages, tools)
+	}
 
 	payload := map[string]any{
 		"model":    model,

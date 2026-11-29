@@ -1180,14 +1180,14 @@
           <div class="row">
             <p>
               <span class="mat-body">Admin Assistant model</span><br>
-              <span class="mat-caption">Model the Admin Assistant runs on. Larger models handle multi-step server changes much better than mini models. Leave blank to use the chat model above. Any model name your API endpoint serves is accepted.</span>
+              <span class="mat-caption">Leave blank and the Admin Assistant uses the strongest model your API key can access, falling back automatically if one isn't available. Set a model name only to force a specific one.</span>
             </p>
             <mat-form-field floatLabel="auto">
-              <input type="text" matInput formControlName="assistantModel" placeholder="Same as chat model" list="assistant-model-suggestions" autocomplete="off">
+              <input type="text" matInput formControlName="assistantModel" placeholder="Automatic (best available)" list="assistant-model-suggestions" autocomplete="off">
               <datalist id="assistant-model-suggestions">
-                <option value="gpt-5.4"></option>
-                <option value="gpt-5.4-mini"></option>
-                <option value="gpt-4o"></option>
+                <option value="gpt-6.2-sol"></option>
+                <option value="gpt-6.2-astra"></option>
+                <option value="gpt-5.5"></option>
               </datalist>
             </mat-form-field>
           </div>

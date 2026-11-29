@@ -5,6 +5,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"strings"
 	"sync"
 
@@ -54,6 +55,7 @@ type copilotRunResult struct {
 	ToolsUsed  []string
 	Pending    []*copilotPending
 	Transcript []OpenAIChatMessage
+	Model      string
 }
 
 func (admin *Admin) runCopilotChat(req copilotRunRequest) (*copilotRunResult, error) {
@@ -82,18 +84,32 @@ func (admin *Admin) runCopilotChat(req copilotRunRequest) (*copilotRunResult, er
 	shell := admin.Controller.Config != nil && admin.Controller.Config.AssistantShell
 	system := admin.copilotSystemPrompt(shell)
 	tools := copilotToolDefinitions(shell)
-	model := admin.Controller.Options.OpenAIIntegration.resolvedAssistantModel()
+	models := admin.Controller.copilotAssistantModels()
 
 	call := func(withTools []openAIToolDef) (*OpenAIChatMessage, error) {
 		msgs := make([]OpenAIChatMessage, 0, len(history)+1)
 		msgs = append(msgs, OpenAIChatMessage{Role: "system", Content: system})
 		msgs = append(msgs, history...)
-		return admin.Controller.openAIChatCompletionModel(model, msgs, withTools)
+		reply, used, err := admin.Controller.copilotCompletion(models, msgs, withTools)
+		if err == nil {
+			res.Model = used
+		}
+		if err == nil && used != "" && used != models[0] {
+			// Keep the rest of this turn on the model that worked.
+			models = []string{used}
+		}
+		return reply, err
 	}
 
+	guard := newCopilotLoopGuard()
 	for round := 0; ; round++ {
-		if round >= copilotMaxToolRounds {
-			history = append(history, OpenAIChatMessage{Role: "user", Content: "(Tool budget for this message is used up. Summarize what you did, what you found, and exactly what is left so the admin can say continue.)"})
+		stuck := guard.stuck()
+		if round >= copilotMaxToolRounds || stuck {
+			note := "(Tool budget for this message is used up. Summarize what you did, what you found, and exactly what is left so the admin can say continue.)"
+			if stuck {
+				note = "(You keep getting the same error, so stop calling tools. Tell the admin plainly what you were trying, the exact error, what you think causes it, and what you'd try next.)"
+			}
+			history = append(history, OpenAIChatMessage{Role: "user", Content: note})
 			reply, err := call(nil)
 			if err != nil {
 				return nil, err
@@ -121,7 +137,7 @@ func (admin *Admin) runCopilotChat(req copilotRunRequest) (*copilotRunResult, er
 			emit(copilotStreamEvent{Type: "status", Message: strings.TrimSpace(reply.Content)})
 		}
 		history = append(history, *reply)
-		history = append(history, admin.copilotRunToolCalls(req, reply.ToolCalls, emit, res)...)
+		history = append(history, admin.copilotRunToolCalls(req, reply.ToolCalls, emit, res, guard)...)
 	}
 
 	if len(res.Pending) > 0 {
@@ -136,25 +152,47 @@ func (admin *Admin) runCopilotChat(req copilotRunRequest) (*copilotRunResult, er
 // copilotRunToolCalls runs one round of tool calls. Changes are held for
 // approval unless the admin turned on auto-approve (dangerous ones always
 // wait). Reads run in parallel; a round with any change runs in order.
-func (admin *Admin) copilotRunToolCalls(req copilotRunRequest, calls []OpenAIToolCall, emit copilotEmitFunc, res *copilotRunResult) []OpenAIChatMessage {
+func (admin *Admin) copilotRunToolCalls(req copilotRunRequest, calls []OpenAIToolCall, emit copilotEmitFunc, res *copilotRunResult, guard *copilotLoopGuard) []OpenAIChatMessage {
 	type job struct {
 		tc     OpenAIToolCall
 		class  copilotClass
 		result string
+		key    string
+		dupOf  *job
 	}
 	jobs := make([]*job, len(calls))
 	anyWrite := false
+	firstByKey := map[string]*job{}
 	for i, tc := range calls {
 		c := copilotClassifyTool(tc.Function.Name, tc.Function.Arguments)
-		jobs[i] = &job{tc: tc, class: c}
-		res.ToolsUsed = append(res.ToolsUsed, tc.Function.Name)
+		j := &job{tc: tc, class: c, key: copilotCallKey(tc.Function.Name, tc.Function.Arguments)}
+		if first, ok := firstByKey[j.key]; ok {
+			j.dupOf = first
+		} else {
+			firstByKey[j.key] = j
+			res.ToolsUsed = append(res.ToolsUsed, tc.Function.Name)
+		}
+		jobs[i] = j
 		if c.Write {
 			anyWrite = true
 		}
 	}
 
 	run := func(j *job) {
+		if j.dupOf != nil {
+			return
+		}
 		name := j.tc.Function.Name
+		if prior, ok := guard.priorFailure(j.key); ok {
+			b, _ := json.Marshal(map[string]any{
+				"ok":       false,
+				"repeated": true,
+				"error":    prior,
+				"note":     "You already made this exact call in this conversation turn and it failed with this error. Running it again will fail the same way. Change the call, check the schema or code, or explain the problem to the admin.",
+			})
+			j.result = string(b)
+			return
+		}
 		if j.class.Write && (!req.AutoApprove || j.class.Dangerous) {
 			p := copilotPendingActions.add(req.AuthToken, name, j.tc.Function.Arguments, j.class)
 			res.Pending = append(res.Pending, p)
@@ -191,9 +229,109 @@ func (admin *Admin) copilotRunToolCalls(req copilotRunRequest, calls []OpenAIToo
 
 	out := make([]OpenAIChatMessage, 0, len(jobs))
 	for _, j := range jobs {
+		if j.dupOf != nil {
+			j.result = `{"duplicate":true,"note":"Same call as another one in this step; see its result."}`
+		} else if errText := copilotResultError(j.result); errText != "" {
+			if n := guard.recordFailure(j.key, errText); n >= 2 {
+				j.result = copilotAppendNote(j.result, fmt.Sprintf("This same error has now happened %d times. Stop retrying variations of the same idea: read the error, check column types with db_schema or the handler with read_code, and change approach.", n))
+			}
+		}
 		out = append(out, OpenAIChatMessage{Role: "tool", ToolCallID: j.tc.ID, Content: j.result})
 	}
 	return out
+}
+
+// copilotLoopGuard notices when the model keeps making calls that fail the
+// same way, so one wrong assumption can't burn the whole tool budget.
+type copilotLoopGuard struct {
+	mu         sync.Mutex
+	failedKeys map[string]string
+	errCounts  map[string]int
+}
+
+const copilotStuckErrorRepeats = 6
+
+func newCopilotLoopGuard() *copilotLoopGuard {
+	return &copilotLoopGuard{failedKeys: map[string]string{}, errCounts: map[string]int{}}
+}
+
+func (g *copilotLoopGuard) priorFailure(key string) (string, bool) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	e, ok := g.failedKeys[key]
+	return e, ok
+}
+
+// recordFailure stores a failed call and returns how many times this error
+// has been seen in the current turn.
+func (g *copilotLoopGuard) recordFailure(key, errText string) int {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.failedKeys[key] = errText
+	sig := copilotErrorSignature(errText)
+	g.errCounts[sig]++
+	return g.errCounts[sig]
+}
+
+func (g *copilotLoopGuard) stuck() bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	for _, n := range g.errCounts {
+		if n >= copilotStuckErrorRepeats {
+			return true
+		}
+	}
+	return false
+}
+
+func copilotCallKey(name, args string) string {
+	var v any
+	if json.Unmarshal([]byte(args), &v) == nil {
+		if b, err := json.Marshal(v); err == nil {
+			args = string(b)
+		}
+	}
+	return name + "\x00" + strings.Join(strings.Fields(args), " ")
+}
+
+// copilotErrorSignature drops quoted values and numbers so the same mistake
+// made with different literals still counts as the same error.
+var copilotErrSigNoise = regexp.MustCompile(`"[^"]*"|'[^']*'|\d+`)
+
+func copilotErrorSignature(errText string) string {
+	s := copilotErrSigNoise.ReplaceAllString(strings.ToLower(errText), "_")
+	if len(s) > 160 {
+		s = s[:160]
+	}
+	return s
+}
+
+// copilotResultError returns the error text of a failed tool result, or "".
+func copilotResultError(result string) string {
+	var m map[string]any
+	if json.Unmarshal([]byte(result), &m) != nil {
+		return ""
+	}
+	if m["queued"] == true || m["needsConfirm"] == true {
+		return ""
+	}
+	if e, ok := m["error"].(string); ok && strings.TrimSpace(e) != "" {
+		return e
+	}
+	return ""
+}
+
+func copilotAppendNote(result, note string) string {
+	var m map[string]any
+	if json.Unmarshal([]byte(result), &m) != nil {
+		return result
+	}
+	m["guidance"] = note
+	b, err := json.Marshal(m)
+	if err != nil {
+		return result
+	}
+	return string(b)
 }
 
 // copilotApplyDecisions runs the changes the admin approved and records
