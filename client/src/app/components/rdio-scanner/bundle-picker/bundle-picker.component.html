@@ -70,7 +70,7 @@
       <p class="trial"><mat-icon>schedule</mat-icon> {{ bundle.trialDays }}-day free trial</p>
     }
     @if (subscribed && dirty) {
-      <p class="muted note">Changes take effect now. Stripe prorates the difference on your next invoice.</p>
+      <p class="muted note">You'll review the price before anything changes.</p>
     }
   }
 
@@ -112,3 +112,18 @@
     </div>
   }
 </div>
+
+@if (review) {
+  <rdio-scanner-plan-review
+    [rows]="review.rows"
+    [preview]="review.preview"
+    [loading]="review.loading"
+    [busy]="saving"
+    [error]="review.error"
+    [replaceable]="reviewReplaceable"
+    [replacing]="review.replacing"
+    (replacingChange)="setReplacing($event)"
+    (confirmed)="confirmReview()"
+    (dismissed)="dismissReview()">
+  </rdio-scanner-plan-review>
+}

@@ -36,6 +36,7 @@ import { AppFontService } from '../app-font.service';
 import { AppAccentService } from '../app-accent.service';
 import { DEFAULT_UI_ACCENT, UI_ACCENT_PRESETS, normalizeUIAccentColor } from '../app-accent.util';
 import { serverErrorText } from '../bundle-picker/bundle-picker.component';
+import { PlanChangePreview, PlanChangeRow, ReplaceablePlan } from '../plan-review/plan-review.component';
 
 export type SettingsTab = 'audio' | 'appearance' | 'account';
 export type AudioSection = 'livefeed' | 'alerts';
@@ -1284,20 +1285,98 @@ export class RdioScannerSettingsComponent implements OnDestroy, OnInit {
 
     /** Add a public tier. Paid tiers with an active subscription are added
      *  server-side with proration; otherwise a combined checkout is shown. */
+    /** Regular paid plans the listener holds, which a bundle change can replace. */
+    get replaceablePlans(): ReplaceablePlan[] {
+        return (this.accountInfo?.memberships || [])
+            .filter((m: any) => m.paid && !m.bundleId)
+            .map((m: any) => ({ groupId: m.groupId, name: m.name }));
+    }
+
+    /** Adding a paid tier to a live subscription waits here for review. */
+    tierReview: {
+        groupId: number;
+        priceId: string;
+        rows: PlanChangeRow[];
+        preview: PlanChangePreview | null;
+        loading: boolean;
+        error: string;
+    } | null = null;
+
     addTier(groupId: number, priceId?: string): void {
         const pin = this.getPin();
         if (!pin) {
             this.snackBar.open('Please log in to manage your subscription', 'Close', { duration: 3000 });
             return;
         }
+        if (!this.isSubscribed) {
+            this.doAddTier(groupId, priceId);
+            return;
+        }
+        const tier = (this.accountInfo?.availableTiers || []).find((t: any) => t.groupId === groupId);
+        const review = {
+            groupId,
+            priceId: priceId || '',
+            rows: [{ label: 'Adding', names: [tier?.name || 'this tier'] }],
+            preview: null as PlanChangePreview | null,
+            loading: true,
+            error: '',
+        };
+        this.tierReview = review;
+        this.http.post<any>('/api/subscription/groups/add', { groupId, priceId: priceId || '', preview: true }, {
+            headers: this.getAuthHeaders(),
+            params: { pin: encodeURIComponent(pin) },
+        }).subscribe({
+            next: (res) => {
+                if (this.tierReview !== review) {
+                    return;
+                }
+                if (res?.preview) {
+                    review.loading = false;
+                    review.preview = res.preview;
+                } else {
+                    // Free tier, or no live subscription after all: nothing to review.
+                    this.tierReview = null;
+                    this.doAddTier(groupId, priceId);
+                }
+            },
+            error: (err) => {
+                if (this.tierReview !== review) {
+                    return;
+                }
+                review.loading = false;
+                review.error = serverErrorText(err) || 'Could not work out the price of this change.';
+            },
+        });
+    }
+
+    confirmTierReview(): void {
+        const r = this.tierReview;
+        if (!r?.preview) {
+            return;
+        }
+        this.doAddTier(r.groupId, r.priceId, r.preview.prorationDate);
+    }
+
+    dismissTierReview(): void {
+        if (!this.addingTier) {
+            this.tierReview = null;
+        }
+    }
+
+    private doAddTier(groupId: number, priceId?: string, prorationDate = 0): void {
+        const pin = this.getPin();
+        if (!pin) {
+            return;
+        }
         this.addingTier = true;
         const headers = this.getAuthHeaders();
-        this.http.post<any>('/api/subscription/groups/add', { groupId, priceId: priceId || '' }, {
+        this.http.post<any>('/api/subscription/groups/add', { groupId, priceId: priceId || '', prorationDate }, {
             headers,
             params: { pin: encodeURIComponent(pin) },
         }).subscribe({
             next: (res) => {
                 this.addingTier = false;
+                this.tierReview = null;
                 if (res.added) {
                     this.snackBar.open('Tier added to your subscription', 'Close', { duration: 3000 });
                     this.refreshAfterPlanChange(true);
@@ -1324,6 +1403,11 @@ export class RdioScannerSettingsComponent implements OnDestroy, OnInit {
             },
             error: (error) => {
                 this.addingTier = false;
+                if (this.tierReview) {
+                    // Keep the review open so the listener sees why nothing changed.
+                    this.tierReview.error = serverErrorText(error) || 'Failed to add tier';
+                    return;
+                }
                 this.snackBar.open(serverErrorText(error) || 'Failed to add tier', 'Close', { duration: 5000 });
             },
         });

@@ -9,6 +9,7 @@
 import { ChangeDetectionStrategy, ChangeDetectorRef, Component, EventEmitter, Input, OnChanges, Output, SimpleChanges } from '@angular/core';
 import { HttpClient, HttpHeaders } from '@angular/common/http';
 import { MatSnackBar } from '@angular/material/snack-bar';
+import { PlanChangePreview, PlanChangeRow, ReplaceablePlan } from '../plan-review/plan-review.component';
 
 export interface BundlePriceTier {
     upTo: number;
@@ -111,6 +112,18 @@ export class RdioScannerBundlePickerComponent implements OnChanges {
     /** Emitted instead of a plain confirm when emptying the bundle would cancel the subscription. */
     @Output() cancelAllRequested = new EventEmitter<() => void>();
     @Output() checkout = new EventEmitter<BundleCheckoutItem[]>();
+    /** Regular paid plans the listener holds, offered for replacement when the change adds coverage. */
+    @Input() replaceable: ReplaceablePlan[] = [];
+
+    /** A change to a live subscription waiting for the listener to review it. */
+    review: {
+        change: { groupIds: number[]; ceiling: boolean };
+        rows: PlanChangeRow[];
+        replacing: number[];
+        preview: PlanChangePreview | null;
+        loading: boolean;
+        error: string;
+    } | null = null;
 
     selected = new Set<number>();
     interval = 'month';
@@ -274,27 +287,149 @@ export class RdioScannerBundlePickerComponent implements OnChanges {
     }
 
     save(): void {
-        if (this.selected.size === 0 && this.subscribed && !this.bundle.hasCeiling) {
-            if (this.lastPaid) {
-                this.cancelAllRequested.emit(() => this.submit({ groupIds: [], ceiling: false }));
-                return;
-            }
-            if (!confirm(`Remove every tier in ${this.bundle.name}? You will lose access to their channels.`)) {
-                return;
-            }
+        if (this.selected.size === 0 && this.subscribed && !this.bundle.hasCeiling && this.lastPaid) {
+            this.cancelAllRequested.emit(() => this.submit({ groupIds: [], ceiling: false }));
+            return;
         }
-        this.submit({ groupIds: [...this.selected], ceiling: false });
+        this.startChange({ groupIds: [...this.selected], ceiling: false });
     }
 
     takeCeiling(): void {
-        const name = this.bundle.ceiling?.name || 'All Access';
-        if (this.subscribed && !confirm(`Switch to ${name}? Your individual selections will be replaced and the price difference prorated.`)) {
-            return;
-        }
-        this.submit({ groupIds: [], ceiling: true });
+        this.startChange({ groupIds: [], ceiling: true });
     }
 
-    private submit(change: { groupIds: number[]; ceiling: boolean }): void {
+    /**
+     * Changes to a live subscription are reviewed first: what changes, what
+     * Stripe charges now and at renewal, and which other plans to replace.
+     * Without a subscription the change goes to Stripe Checkout, which is its
+     * own review.
+     */
+    private startChange(change: { groupIds: number[]; ceiling: boolean }): void {
+        if (!this.subscribed) {
+            this.submit(change);
+            return;
+        }
+        const adds = this.addsCoverage(change);
+        this.review = {
+            change,
+            rows: this.changeRows(change),
+            // Switching to this bundle from a regular plan usually means
+            // replacing it; the listener can untick to keep both.
+            replacing: adds ? this.replaceable.map((p) => p.groupId) : [],
+            preview: null,
+            loading: true,
+            error: '',
+        };
+        this.cdr.markForCheck();
+        this.loadPreview();
+    }
+
+    /** Replaceable plans are only offered when the change adds coverage. */
+    get reviewReplaceable(): ReplaceablePlan[] {
+        return this.review && this.addsCoverage(this.review.change) ? this.replaceable : [];
+    }
+
+    setReplacing(ids: number[]): void {
+        if (!this.review) {
+            return;
+        }
+        this.review.replacing = ids;
+        this.review.loading = true;
+        this.review.preview = null;
+        this.review.error = '';
+        this.cdr.markForCheck();
+        this.loadPreview();
+    }
+
+    dismissReview(): void {
+        if (!this.saving) {
+            this.review = null;
+            this.cdr.markForCheck();
+        }
+    }
+
+    confirmReview(): void {
+        const r = this.review;
+        if (!r?.preview) {
+            return;
+        }
+        this.submit(r.change, r.replacing, r.preview.prorationDate);
+    }
+
+    private loadPreview(): void {
+        const r = this.review;
+        if (!r) {
+            return;
+        }
+        const headers = new HttpHeaders().set('Authorization', `Bearer ${this.pin}`);
+        const replacing = [...r.replacing];
+        this.http.post<any>('/api/subscription/bundle', {
+            bundleId: this.bundle.id,
+            groupIds: r.change.groupIds,
+            ceiling: r.change.ceiling,
+            interval: this.interval,
+            replaceGroupIds: replacing,
+            preview: true,
+        }, { headers }).subscribe({
+            next: (res) => {
+                if (this.review !== r || `${r.replacing}` !== `${replacing}`) {
+                    return; // superseded by a newer preview
+                }
+                r.loading = false;
+                if (res?.preview) {
+                    r.preview = res.preview;
+                } else {
+                    r.error = 'Could not work out the price of this change.';
+                }
+                this.cdr.markForCheck();
+            },
+            error: (err) => {
+                if (this.review !== r) {
+                    return;
+                }
+                r.loading = false;
+                r.error = serverErrorText(err) || 'Could not work out the price of this change.';
+                this.cdr.markForCheck();
+            },
+        });
+    }
+
+    private addsCoverage(change: { groupIds: number[]; ceiling: boolean }): boolean {
+        if (change.ceiling) {
+            return !this.bundle.hasCeiling;
+        }
+        const held = new Set(this.bundle.hasCeiling ? [] : this.bundle.paidGroupIds || []);
+        return change.groupIds.some((id) => !held.has(id));
+    }
+
+    private changeRows(change: { groupIds: number[]; ceiling: boolean }): PlanChangeRow[] {
+        const name = (id: number) => this.bundle.members.find((m) => m.groupId === id)?.name || `#${id}`;
+        const ceilingName = this.bundle.ceiling?.name || 'All Access';
+        if (change.ceiling) {
+            return [{ label: 'Switching to', names: [ceilingName] }];
+        }
+        const rows: PlanChangeRow[] = [];
+        if (this.bundle.hasCeiling) {
+            rows.push({ label: 'Leaving', names: [ceilingName] });
+            if (change.groupIds.length) {
+                rows.push({ label: 'Choosing', names: change.groupIds.map(name) });
+            }
+            return rows;
+        }
+        const held = new Set(this.bundle.paidGroupIds || []);
+        const want = new Set(change.groupIds);
+        const added = change.groupIds.filter((id) => !held.has(id));
+        const removed = [...held].filter((id) => !want.has(id));
+        if (added.length) {
+            rows.push({ label: 'Adding', names: added.map(name) });
+        }
+        if (removed.length) {
+            rows.push({ label: 'Removing', names: removed.map(name) });
+        }
+        return rows;
+    }
+
+    private submit(change: { groupIds: number[]; ceiling: boolean }, replaceGroupIds: number[] = [], prorationDate = 0): void {
         if (!this.pin) {
             this.snackBar.open('Please log in to manage your subscription', 'Close', { duration: 3000 });
             return;
@@ -307,12 +442,15 @@ export class RdioScannerBundlePickerComponent implements OnChanges {
             groupIds: change.groupIds,
             ceiling: change.ceiling,
             interval: this.interval,
+            replaceGroupIds,
+            prorationDate,
         }, { headers }).subscribe({
             next: (res) => {
                 this.saving = false;
+                this.review = null;
                 if (res?.updated) {
                     this.snackBar.open(res.canceled ? 'Subscription canceled' : 'Plan updated', 'Close', { duration: 3000 });
-                    this.changed.emit({ planChanged: !!res.canceled || change.ceiling !== this.bundle.hasCeiling });
+                    this.changed.emit({ planChanged: !!res.canceled || change.ceiling !== this.bundle.hasCeiling || replaceGroupIds.length > 0 });
                 } else if (res?.needsCheckout && res.items?.length) {
                     this.checkout.emit(res.items);
                 }
@@ -320,6 +458,12 @@ export class RdioScannerBundlePickerComponent implements OnChanges {
             },
             error: (err) => {
                 this.saving = false;
+                if (this.review) {
+                    // Keep the review open so the listener sees why nothing changed.
+                    this.review.error = serverErrorText(err) || 'Could not update your plan';
+                    this.cdr.markForCheck();
+                    return;
+                }
                 this.snackBar.open(serverErrorText(err) || 'Could not update your plan', 'Close', { duration: 6000 });
                 this.cdr.markForCheck();
             },

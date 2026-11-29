@@ -109,6 +109,7 @@
                 [bundle]="b"
                 [pin]="accountPin"
                 [subscribed]="isSubscribed"
+                [replaceable]="replaceablePlans"
                 (changed)="loadAccountInfo()"
                 (checkout)="onBundleCheckout($event)">
               </rdio-scanner-bundle-picker>
@@ -263,3 +264,15 @@
     </div>
   }
 </div>
+
+@if (tierReview) {
+  <rdio-scanner-plan-review
+    [rows]="tierReview.rows"
+    [preview]="tierReview.preview"
+    [loading]="tierReview.loading"
+    [busy]="addingTier"
+    [error]="tierReview.error"
+    (confirmed)="confirmTierReview()"
+    (dismissed)="dismissTierReview()">
+  </rdio-scanner-plan-review>
+}

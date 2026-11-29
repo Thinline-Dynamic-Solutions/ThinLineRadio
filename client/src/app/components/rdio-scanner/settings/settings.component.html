@@ -642,6 +642,7 @@
                   [pin]="accountPin"
                   [subscribed]="isSubscribed"
                   [lastPaid]="bundleHoldsAllPaid(b.id)"
+                  [replaceable]="replaceablePlans"
                   (cancelAllRequested)="openCancelWarning($event)"
                   (changed)="refreshAfterPlanChange($event.planChanged)"
                   (checkout)="onBundleCheckout($event)">
@@ -1021,4 +1022,16 @@
       <button type="button" class="ghost-btn ghost-btn--danger" (click)="confirmCancelWarning()">Cancel subscription</button>
     </div>
   </div>
+}
+
+@if (tierReview) {
+  <rdio-scanner-plan-review
+    [rows]="tierReview.rows"
+    [preview]="tierReview.preview"
+    [loading]="tierReview.loading"
+    [busy]="addingTier"
+    [error]="tierReview.error"
+    (confirmed)="confirmTierReview()"
+    (dismissed)="dismissTierReview()">
+  </rdio-scanner-plan-review>
 }

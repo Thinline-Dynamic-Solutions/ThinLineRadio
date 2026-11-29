@@ -1,0 +1,79 @@
+<div class="review__backdrop" (click)="dismissed.emit()"></div>
+<div class="review" role="dialog" aria-modal="true" aria-labelledby="plan-review-title">
+  <h3 id="plan-review-title"><mat-icon>fact_check</mat-icon> Review your change</h3>
+
+  @if (rows.length) {
+    <dl class="review__rows">
+      @for (r of rows; track r.label) {
+        <div>
+          <dt>{{ r.label }}</dt>
+          <dd>{{ r.names.join(', ') }}</dd>
+        </div>
+      }
+    </dl>
+  }
+
+  @if (replaceable.length) {
+    <div class="review__replace">
+      <div class="review__section-title">Your other plans</div>
+      @for (p of replaceable; track p.groupId) {
+        <label class="review__check">
+          <input type="checkbox" [checked]="isReplacing(p.groupId)" [disabled]="busy" (change)="toggleReplace(p.groupId)">
+          <span>Replace <strong>{{ p.name }}</strong> with this plan</span>
+        </label>
+      }
+      @if (keptPlans.length) {
+        <p class="review__hint">You'll keep paying for {{ keptPlans.length === 1 ? keptPlans[0].name : 'those plans' }} as well.</p>
+      } @else {
+        <p class="review__hint">Replaced plans end now, and you're credited for the time you've already paid for. Make sure the new plan covers everything you listen to.</p>
+      }
+    </div>
+  }
+
+  <div class="review__money">
+    @if (loading) {
+      <mat-spinner diameter="22"></mat-spinner>
+    } @else if (error) {
+      <p class="review__error">{{ error }}</p>
+    } @else if (preview) {
+      <div class="review__amount">
+        @if (preview.trialing) {
+          <span>Nothing is charged during your free trial.</span>
+        } @else if (preview.dueNow > 0) {
+          <span>Charged now</span><strong>{{ money(preview.dueNow) }}</strong>
+        } @else if (preview.dueNow < 0) {
+          <span>Credited to your account</span><strong>{{ money(abs(preview.dueNow)) }}</strong>
+        } @else {
+          <span>Nothing is charged now.</span>
+        }
+      </div>
+      @if (renewalDate()) {
+        <div class="review__amount review__amount--muted">
+          <span>Then on {{ renewalDate() | date:'longDate' }}</span><strong>{{ money(preview.renewal) }}</strong>
+        </div>
+      }
+      @if (!preview.trialing && preview.dueNow !== 0) {
+        <p class="review__hint">
+          @if (preview.dueNow > 0) {
+            Prorated for the rest of your current billing period and charged to your card on file. Any credit on your account is applied first.
+          } @else {
+            The credit comes off your next invoice automatically.
+          }
+        </p>
+      }
+    }
+  </div>
+
+  <div class="review__actions">
+    <button type="button" class="review__btn" [disabled]="busy" (click)="dismissed.emit()">Cancel</button>
+    <button type="button" class="review__btn review__btn--primary" cdkFocusInitial [disabled]="busy || loading || !!error || !preview" (click)="confirmed.emit()">
+      @if (busy) {
+        <mat-spinner diameter="16"></mat-spinner>
+      } @else if (preview && !preview.trialing && preview.dueNow > 0) {
+        Confirm and pay {{ money(preview.dueNow) }}
+      } @else {
+        Confirm change
+      }
+    </button>
+  </div>
+</div>
