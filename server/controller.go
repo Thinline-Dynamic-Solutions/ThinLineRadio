@@ -4112,8 +4112,14 @@ func (controller *Controller) userEffectiveDelay(user *User, call *Call, default
 	// Across the groups that actually grant access to this call, use the most
 	// permissive (minimum) configured group delay. Fall back to the user's own
 	// delay when no group configures one.
+	//
+	// A granting group with no delay configured counts as defaultDelay (live
+	// when the server default is 0). Previously such groups were skipped, so a
+	// user in a live paid tier plus a delayed free tier covering the same
+	// system got the free tier's delay on calls they were paying to hear live.
 	best := defaultDelay
-	found := false
+	granting := false
+	configured := false
 	for _, group := range controller.userGroups(user) {
 		if !group.HasSystemAccess(uint64(call.System.SystemRef)) ||
 			!group.HasTalkgroupAccess(uint64(call.System.SystemRef), call.Talkgroup.TalkgroupRef) {
@@ -4121,13 +4127,14 @@ func (controller *Controller) userEffectiveDelay(user *User, call *Call, default
 		}
 		groupDelay := group.EffectiveDelay(call, defaultDelay)
 		if groupDelay != defaultDelay || group.Delay > 0 || len(group.systemDelaysMap) > 0 || len(group.talkgroupDelaysMap) > 0 {
-			if !found || groupDelay < best {
-				best = groupDelay
-				found = true
-			}
+			configured = true
+		}
+		if !granting || groupDelay < best {
+			best = groupDelay
+			granting = true
 		}
 	}
-	if found {
+	if configured {
 		return best
 	}
 
