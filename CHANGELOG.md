@@ -1,5 +1,16 @@
 # Change log
 
+## Version 26.12.06 - Released November 30, 2026
+
+Subscription improvements contributed by [@msullivan1993](https://github.com/msullivan1993) ([#367](https://github.com/Thinline-Dynamic-Solutions/ThinLineRadio/pull/367), [#370](https://github.com/Thinline-Dynamic-Solutions/ThinLineRadio/pull/370)).
+
+### Added
+
+- **Subscription bundles on the Sign Up page** ([#366](https://github.com/Thinline-Dynamic-Solutions/ThinLineRadio/issues/366))
+  - New listeners can now pick a subscription bundle (All Access or individual member tiers, Monthly or Annual, with a running price) directly during sign-up instead of signing up on a free tier and changing plans afterward.
+- **Monthly ↔ Annual billing switch for bundle subscribers** ([#369](https://github.com/Thinline-Dynamic-Solutions/ThinLineRadio/issues/369))
+  - Added `POST /api/subscription/interval` and account-page controls so live subscribers can switch between monthly and annual billing in place with a review preview, proration credit, and billing cycle restart.
+
 ## Version 26.12.05 - Released November 29, 2026
 
 ### Fixed
