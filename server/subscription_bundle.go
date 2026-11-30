@@ -998,7 +998,16 @@ func (api *Api) bundleAccountInfo(user *User, lines []subLine) []map[string]inte
 			if g == nil {
 				continue
 			}
-			members = append(members, map[string]interface{}{"groupId": g.Id, "name": g.Name, "description": g.Description})
+			member := map[string]interface{}{"groupId": g.Id, "name": g.Name, "description": g.Description}
+			// Per-period prices let signup (which has no subscription to read
+			// an interval from) put the member on the chosen billing period.
+			if pid, err := env.tierPriceForInterval(g.Id, "month", ""); err == nil {
+				member["monthlyPriceId"] = pid
+			}
+			if pid, err := env.tierPriceForInterval(g.Id, "year", ""); err == nil {
+				member["annualPriceId"] = pid
+			}
+			members = append(members, member)
 			if user != nil && user.IsMemberOf(gid) {
 				selected = append(selected, gid)
 			}
@@ -1042,6 +1051,46 @@ func (api *Api) bundleAccountInfo(user *User, lines []subLine) []map[string]inte
 		out = append(out, entry)
 	}
 	return out
+}
+
+// signupSelectable reports whether a group can be picked at signup through a
+// bundle (as a member or its All Access tier) even though it is not itself
+// public: it must be billed per listener so checkout can sell it.
+func (env bundleEnv) signupSelectable(g *UserGroup) bool {
+	if g == nil || !g.BillingEnabled || !g.IsSelfBillable() {
+		return false
+	}
+	b, _ := env.bundleForGroup(g.Id)
+	return b != nil
+}
+
+// signupBundleError checks a signup's picks against each bundle: All Access
+// and individual tiers of the same bundle are exclusive, and the member cap
+// applies, so a new account never holds a selection checkout would refuse.
+func (env bundleEnv) signupBundleError(groupIds []uint64) error {
+	chosen := map[uint64]bool{}
+	for _, gid := range groupIds {
+		chosen[gid] = true
+	}
+	for i := range env.bundles {
+		b := &env.bundles[i]
+		n := 0
+		for _, gid := range b.MemberGroupIds {
+			if chosen[gid] {
+				n++
+			}
+		}
+		if n == 0 {
+			continue
+		}
+		if b.CeilingGroupId != 0 && chosen[b.CeilingGroupId] {
+			return fmt.Errorf("Choose either %s or individual tiers from %s, not both", env.groupName(b.CeilingGroupId), b.Name)
+		}
+		if b.MaxMembers > 0 && n > b.MaxMembers {
+			return env.capError(b)
+		}
+	}
+	return nil
 }
 
 // ---------------------------------------------------------------------------

@@ -437,7 +437,7 @@
               @if (!success && !isInviteOnlyMode && !cmMode) {
                 <div class="public-registration-info">
                   <!-- Single tier: show it as a heading (classic single-group signup) -->
-                  @if (tiers.length < 2 && publicGroupInfo?.name) {
+                  @if (!showTierPicker() && publicGroupInfo?.name) {
                     <div class="info-section">
                       <h3>{{ publicGroupInfo.name }}</h3>
                       @if (publicGroupInfo?.description) {
@@ -446,10 +446,63 @@
                     </div>
                   }
                   <!-- Multiple tiers: let the user pick one or more -->
-                  @if (tiers.length > 1) {
+                  @if (showTierPicker()) {
                     <div class="tiers-section">
-                      <h4>Choose your tiers</h4>
-                      <p class="tiers-hint">Select one or more tiers. Paid tiers are billed together on a single subscription.</p>
+                      <h4>{{ bundles.length ? 'Choose your plan' : 'Choose your tiers' }}</h4>
+                      <p class="tiers-hint">Select one or more. Paid choices are billed together on a single subscription.</p>
+                      @if (bundles.length && signupIntervals().length > 1) {
+                        <div class="bundle-interval" role="radiogroup" aria-label="Billing period">
+                          @for (iv of signupIntervals(); track iv) {
+                            <button type="button" class="bundle-interval__btn" [class.bundle-interval__btn--on]="signupInterval === iv"
+                              [attr.aria-checked]="signupInterval === iv" role="radio" (click)="setSignupInterval(iv)">
+                              {{ iv === 'year' ? 'Annual' : 'Monthly' }}
+                            </button>
+                          }
+                        </div>
+                      }
+                      @for (b of bundles; track b.id) {
+                        <div class="tier-option bundle-option" [class.tier-option--selected]="bundlePickIds(b).length > 0">
+                          <div class="bundle-head">
+                            <span class="tier-title">{{ b.name }}</span>
+                            @if (b.trialDays) {
+                              <span class="chip-trial">{{ b.trialDays }}-day trial</span>
+                            }
+                          </div>
+                          @if (b.description) {
+                            <p class="tier-desc bundle-desc">{{ b.description }}</p>
+                          }
+                          @if (b.ceiling) {
+                            <label class="tier-check bundle-ceiling">
+                              <input type="checkbox" [checked]="!!bundleCeiling[b.id]" (change)="toggleBundleCeiling(b)">
+                              <span class="tier-copy">
+                                <span class="tier-title">{{ b.ceiling.name }}</span>
+                                <span class="tier-meta">Everything in {{ b.name }}, including new additions &mdash; {{ ceilingPriceLabel(b) }}</span>
+                              </span>
+                            </label>
+                          }
+                          @if (!bundleCeiling[b.id]) {
+                            <p class="bundle-pick-hint">
+                              {{ b.ceiling ? 'Or pick individual ones' : 'Pick the ones you want' }} &mdash; from {{ bundleStartingLabel(b) }}
+                            </p>
+                            <div class="bundle-members">
+                              @for (m of b.members; track m.groupId) {
+                                <label class="bundle-member" [class.bundle-member--on]="isBundleMember(b, m.groupId)" [title]="m.description || m.name">
+                                  <input type="checkbox" [checked]="isBundleMember(b, m.groupId)" (change)="toggleBundleMember(b, m.groupId)">
+                                  <span>{{ m.name }}</span>
+                                </label>
+                              }
+                            </div>
+                            @if (bundlePickIds(b).length) {
+                              <p class="bundle-total" [class.bundle-total--over]="bundleOverCap(b)">
+                                {{ bundlePickIds(b).length }} selected &mdash; {{ bundleTotalLabel(b) }}
+                                @if (bundleOverCap(b)) {
+                                  <span> &middot; up to {{ b.maxMembers }}; choose {{ b.ceiling?.name || 'All Access' }} for more</span>
+                                }
+                              </p>
+                            }
+                          }
+                        </div>
+                      }
                       @for (t of tiers; track t) {
                         <div class="tier-option" [class.tier-option--selected]="selectedTiers[t.groupId]">
                           <label class="tier-check">
@@ -515,7 +568,7 @@
                     </div>
                   }
                   <!-- Pricing Information (single-tier only; plan is chosen after signup on /setup/plan) -->
-                  @if (tiers.length < 2 && publicGroupInfo?.billingEnabled && publicGroupInfo?.pricingOptions && publicGroupInfo.pricingOptions.length > 0) {
+                  @if (!showTierPicker() && publicGroupInfo?.billingEnabled && publicGroupInfo?.pricingOptions && publicGroupInfo.pricingOptions.length > 0) {
                     <div class="pricing-section">
                       <h4>Pricing Plans</h4>
                       <p class="pricing-hint">You’ll choose a plan after creating your account.</p>
