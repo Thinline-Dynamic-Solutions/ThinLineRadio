@@ -1,5 +1,13 @@
 # Change log
 
+## Version 26.12.05 - Released November 29, 2026
+
+### Fixed
+
+- **Remove the last paid plan from the phone browser account page** ([#364](https://github.com/Thinline-Dynamic-Solutions/ThinLineRadio/issues/364))
+  - The phone browser account page now shows **Remove** on the last paid plan when a fallback tier is configured, using the same rule as the desktop settings page.
+  - Removing the last paid plan first warns that it cancels the subscription, with the date access ends and the tier the account moves to.
+
 ## Version 26.12.04 - Released November 29, 2026
 
 Subscription billing improvements contributed by [@msullivan1993](https://github.com/msullivan1993) ([#353](https://github.com/Thinline-Dynamic-Solutions/ThinLineRadio/pull/353), [#355](https://github.com/Thinline-Dynamic-Solutions/ThinLineRadio/pull/355), [#357](https://github.com/Thinline-Dynamic-Solutions/ThinLineRadio/pull/357), [#359](https://github.com/Thinline-Dynamic-Solutions/ThinLineRadio/pull/359)).
