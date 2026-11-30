@@ -1687,6 +1687,28 @@ kbd {
   }
 }
 
+.locked-panel__login {
+  appearance: none;
+  display: block;
+  margin: 10px auto 0;
+  padding: 4px 8px;
+  border: none;
+  background: transparent;
+  color: var(--tlr-text-soft);
+  font-family: inherit;
+  font-size: 13px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+
+  &:hover { color: var(--tlr-text); }
+
+  &:focus-visible {
+    outline: 2px solid var(--tlr-text);
+    outline-offset: 2px;
+  }
+}
+
 .link-btn {
   appearance: none;
   display: inline-flex;

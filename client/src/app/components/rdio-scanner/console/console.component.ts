@@ -97,6 +97,7 @@ export class RdioScannerConsoleComponent implements OnChanges, OnDestroy, OnInit
     @Output() toggleFullscreen = new EventEmitter<void>();
     @Output() signOut = new EventEmitter<void>();
     @Output() requestSubscribe = new EventEmitter<void>();
+    @Output() requestLogin = new EventEmitter<void>();
 
     /** Skips user-visible side effects when this view is not active. */
     @Input() viewActive = true;
@@ -921,6 +922,10 @@ export class RdioScannerConsoleComponent implements OnChanges, OnDestroy, OnInit
 
     onUpgradeSubscribe(): void {
         this.requestSubscribe.emit();
+    }
+
+    onLogIn(): void {
+        this.requestLogin.emit();
     }
 
     showHelp(): void {

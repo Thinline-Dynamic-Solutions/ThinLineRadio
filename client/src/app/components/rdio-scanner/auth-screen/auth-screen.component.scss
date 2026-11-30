@@ -154,6 +154,26 @@ $text-hint:     #61697a;
   }
 }
 
+.auth-switch {
+  margin: 14px 0 0;
+  text-align: center;
+  font-size: 13px;
+  opacity: 0.8;
+}
+
+.auth-switch__link {
+  appearance: none;
+  padding: 0 2px;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
 // ─── Tabs ─────────────────────────────────────────────────────────────────────
 .auth-tabs {
   display: flex;

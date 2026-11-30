@@ -38,6 +38,8 @@ import { RdioScannerTurnstileComponent } from '../turnstile/turnstile.component'
 })
 export class RdioScannerAuthScreenComponent implements OnInit, OnDestroy {
   @Input() preferRegister = false;
+  /** Free listeners opened this screen themselves and can go back to listening. */
+  @Input() dismissible = false;
   @Output() authenticated = new EventEmitter<void>();
   @Output() dismissed = new EventEmitter<void>();
 

@@ -143,6 +143,53 @@
         </div>
       </mat-menu>
     </header>
+  } @else if (freeListening) {
+    <header class="topbar">
+      <div class="topbar__brand">
+        @if (!toolbarLogoError && toolbarLogoUrl) {
+          <img
+            [src]="toolbarLogoUrl"
+            [style.border-radius]="getToolbarLogoBorderRadius()"
+            class="topbar__logo"
+            alt=""
+            (error)="onToolbarLogoError($event)"
+            (load)="toolbarLogoError = false">
+        }
+        <div class="topbar__titles">
+          <span class="topbar__name">{{ branding || 'ThinLine Radio' }}</span>
+          <span class="topbar__sub">
+            <img class="topbar__tlr" src="assets/icons/tlr-logo.png" alt="" draggable="false">
+            ThinLine Radio · v{{ version }}
+          </span>
+        </div>
+      </div>
+
+      <div class="status-pill" [attr.data-state]="feedState" [matTooltip]="feedStateTooltip">
+        <span class="status-pill__dot"></span>
+        <span class="status-pill__label">{{ feedStateLabel }}</span>
+      </div>
+
+      <div class="topbar__actions">
+        <button type="button" class="icon-btn"
+          (click)="toggleFullscreen.emit()"
+          matTooltip="Fullscreen"
+          aria-label="Fullscreen">
+          <mat-icon>fullscreen</mat-icon>
+        </button>
+        <button type="button" class="pill-btn pill-btn--quiet"
+          (click)="onLogIn()"
+          matTooltip="Log in to your account">
+          <mat-icon>login</mat-icon>
+          <span>Log in</span>
+        </button>
+        <button type="button" class="pill-btn pill-btn--accent"
+          (click)="onUpgradeSubscribe()"
+          matTooltip="Create an account">
+          <mat-icon>person_add</mat-icon>
+          <span>Sign up</span>
+        </button>
+      </div>
+    </header>
   }
 
   <!-- ═══════════════════════════════════════════════════════════════════
@@ -737,6 +784,11 @@
             <mat-icon>workspace_premium</mat-icon>
             {{ compact ? 'Upgrade to view' : upgradeLockLabel }}
           </button>
+          @if (freeListening && !compact) {
+            <button type="button" class="locked-panel__login" (click)="onLogIn()">
+              Already have an account? Log in
+            </button>
+          }
         } @else {
           <p class="locked-panel__note">Not included in your plan.</p>
         }

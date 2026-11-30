@@ -46,6 +46,8 @@ export class RdioScannerComponent implements OnDestroy, OnInit {
     userAuthenticated = false;
     freeListening = false;
     showSubscribeAuth = false;
+    /** Free listeners asked to sign up (Upgrade, Sign up) rather than log in. */
+    authPreferRegister = true;
     private pinAuthRequired = false;
     private connectionLimitAlertShown = false;
 
@@ -104,6 +106,12 @@ export class RdioScannerComponent implements OnDestroy, OnInit {
     }
 
     onRequestSubscribe(): void {
+        this.authPreferRegister = true;
+        this.showSubscribeAuth = true;
+    }
+
+    onRequestLogin(): void {
+        this.authPreferRegister = false;
         this.showSubscribeAuth = true;
     }
 

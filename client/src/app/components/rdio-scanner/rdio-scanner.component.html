@@ -9,7 +9,8 @@
   <!-- Auth Screen (required sign-in, or free-listener subscribe overlay) -->
   @if (!hasVerificationToken() && ((authRequired && !userAuthenticated) || showSubscribeAuth)) {
     <rdio-scanner-auth-screen
-      [preferRegister]="showSubscribeAuth"
+      [preferRegister]="showSubscribeAuth && authPreferRegister"
+      [dismissible]="showSubscribeAuth"
       (authenticated)="onUserAuthenticated()"
       (dismissed)="showSubscribeAuth = false">
     </rdio-scanner-auth-screen>
@@ -29,7 +30,8 @@
         <rdio-scanner-console
           (toggleFullscreen)="toggleFullscreen()"
           (signOut)="onSignOut()"
-          (requestSubscribe)="onRequestSubscribe()">
+          (requestSubscribe)="onRequestSubscribe()"
+          (requestLogin)="onRequestLogin()">
         </rdio-scanner-console>
       </rdio-scanner-chassis>
     </div>

@@ -4,6 +4,11 @@
 
 ### Fixed
 
+- **Log in and Sign up for free group listeners** ([#365](https://github.com/Thinline-Dynamic-Solutions/ThinLineRadio/issues/365))
+  - Visitors listening on a free group now get a top bar with **Log in** and **Sign up** buttons, so existing subscribers on a new device or browser can sign in.
+  - **Log in** opens the sign-in screen on the Sign In tab. **Sign up** and **Upgrade** open the Sign up tab, which now has an "Already have an account? Sign in" link.
+  - Locked tabs show an "Already have an account? Log in" link under "Sign up to unlock".
+
 - **Remove the last paid plan from the phone browser account page** ([#364](https://github.com/Thinline-Dynamic-Solutions/ThinLineRadio/issues/364))
   - The phone browser account page now shows **Remove** on the last paid plan when a fallback tier is configured, using the same rule as the desktop settings page.
   - Removing the last paid plan first warns that it cancels the subscription, with the date access ends and the tier the account moves to.

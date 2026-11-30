@@ -1,6 +1,6 @@
 <div class="auth-screen" [class.cm-mode]="cmMode">
   <div class="auth-container">
-    @if (preferRegister) {
+    @if (dismissible) {
       <div class="auth-continue-free">
         <button mat-button type="button" (click)="dismissed.emit()">Continue free listening</button>
       </div>
@@ -801,6 +801,12 @@
                       <span>Sign Up</span>
                     }
                   </button>
+                  @if (!cmMode) {
+                    <p class="auth-switch">
+                      Already have an account?
+                      <button type="button" class="auth-switch__link" (click)="setAuthMode('login')">Sign in</button>
+                    </p>
+                  }
                 </form>
               }
               <!-- Success screen — lives outside the form so !success on the form doesn't hide it -->
