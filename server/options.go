@@ -127,6 +127,7 @@ type Options struct {
 	EmailVerificationRequired   bool   `json:"emailVerificationRequired"`
 	StripePaywallEnabled        bool   `json:"stripePaywallEnabled"`
 	StripeAllowPromotionCodes   bool   `json:"stripeAllowPromotionCodes"` // promotion code box on Stripe Checkout
+	StripeCollectReferral       bool   `json:"stripeCollectReferral"`     // optional "Referred by (email)" field on Stripe Checkout
 	EmailServiceEnabled         bool   `json:"emailServiceEnabled"`
 	EmailServiceType            string `json:"emailServiceType"` // "emailjs" or "smtp"
 	EmailServiceApiKey          string `json:"emailServiceApiKey"`
@@ -623,6 +624,13 @@ func (options *Options) FromMap(m map[string]any) *Options {
 		options.StripeAllowPromotionCodes = v
 	default:
 		options.StripeAllowPromotionCodes = defaults.options.stripeAllowPromotionCodes
+	}
+
+	switch v := m["stripeCollectReferral"].(type) {
+	case bool:
+		options.StripeCollectReferral = v
+	default:
+		options.StripeCollectReferral = defaults.options.stripeCollectReferral
 	}
 
 	switch v := m["emailServiceEnabled"].(type) {
@@ -1801,6 +1809,13 @@ func (options *Options) Read(db *Database) error {
 					options.StripeAllowPromotionCodes = v
 				}
 			}
+		case "stripeCollectReferral":
+			if err = json.Unmarshal([]byte(value.String), &f); err == nil {
+				switch v := f.(type) {
+				case bool:
+					options.StripeCollectReferral = v
+				}
+			}
 		case "emailServiceEnabled":
 			if err = json.Unmarshal([]byte(value.String), &f); err == nil {
 				switch v := f.(type) {
@@ -2490,6 +2505,7 @@ func (options *Options) Write(db *Database) error {
 	set("centralManagementServerID", options.CentralManagementServerID)
 	set("stripePaywallEnabled", options.StripePaywallEnabled)
 	set("stripeAllowPromotionCodes", options.StripeAllowPromotionCodes)
+	set("stripeCollectReferral", options.StripeCollectReferral)
 	set("emailServiceEnabled", options.EmailServiceEnabled)
 	set("emailServiceApiKey", options.EmailServiceApiKey)
 	set("emailServiceDomain", options.EmailServiceDomain)

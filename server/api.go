@@ -3147,6 +3147,17 @@ func (api *Api) CreateCheckoutSessionHandler(w http.ResponseWriter, r *http.Requ
 	if api.Controller.Options.StripeAllowPromotionCodes {
 		params.AllowPromotionCodes = stripe.Bool(true)
 	}
+	if api.Controller.Options.StripeCollectReferral {
+		params.CustomFields = append(params.CustomFields, &stripe.CheckoutSessionCustomFieldParams{
+			Key:      stripe.String("referred_by"),
+			Optional: stripe.Bool(true),
+			Type:     stripe.String("text"),
+			Label: &stripe.CheckoutSessionCustomFieldLabelParams{
+				Type:   stripe.String("custom"),
+				Custom: stripe.String("Referred by (email)"),
+			},
+		})
+	}
 	params.ClientReferenceID = stripe.String(fmt.Sprintf("%d", user.Id))
 	params.Metadata = map[string]string{
 		"rdio_user_id":    fmt.Sprintf("%d", user.Id),

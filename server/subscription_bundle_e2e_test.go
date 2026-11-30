@@ -727,6 +727,31 @@ func TestBundleE2ECheckoutPromotionCodesAndLineOrder(t *testing.T) {
 	}
 }
 
+func TestBundleE2ECheckoutReferralField(t *testing.T) {
+	checkout := func(collect bool) url.Values {
+		e := setupBundleE2E(t)
+		e.api.Controller.Options.StripeCollectReferral = collect
+		u := &User{Id: 3, Email: "new@example.com", Verified: true, Pin: "9999", UserGroupId: 1, StripeCustomerId: "cus_3"}
+		u.SetGroupIds([]uint64{1})
+		e.api.Controller.Users.Add(u)
+		code, res := e.post(t, e.api.CreateCheckoutSessionHandler, "/api/stripe/create-checkout-session", map[string]any{
+			"email": "new@example.com", "successUrl": "https://x/ok", "cancelUrl": "https://x/cancel",
+			"items": []map[string]any{{"groupId": 1, "priceId": "price_c1_m"}},
+		})
+		if code != 200 {
+			t.Fatalf("checkout: %d %v", code, res)
+		}
+		return e.fake.lastCheckout
+	}
+	if off := checkout(false); off.Get("custom_fields[0][key]") != "" {
+		t.Fatalf("referral field must stay off by default, got %q", off.Get("custom_fields[0][key]"))
+	}
+	on := checkout(true)
+	if on.Get("custom_fields[0][key]") != "referred_by" || on.Get("custom_fields[0][optional]") != "true" || on.Get("custom_fields[0][type]") != "text" {
+		t.Fatalf("referral field not applied: %v", on)
+	}
+}
+
 func TestBundleE2EChangesBillImmediatelyAndAllOrNothing(t *testing.T) {
 	e := setupBundleE2E(t)
 	code, res := e.post(t, e.api.SubscriptionBundleSetHandler, "/api/subscription/bundle", map[string]any{"bundleId": "counties", "groupIds": []int{2, 3}})

@@ -17,6 +17,7 @@ const DEFAULT_OPTIONS = {
     publicRegistrationMode: 'both',
     stripePaywallEnabled: false,
     stripeAllowPromotionCodes: false,
+    stripeCollectReferral: false,
     emailServiceEnabled: false,
     emailServiceType: 'smtp',
     emailServiceApiKey: '',
