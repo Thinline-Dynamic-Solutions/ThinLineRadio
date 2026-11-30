@@ -1,5 +1,30 @@
 # Change log
 
+## Version 26.12.04 - Released November 29, 2026
+
+Subscription billing improvements contributed by [@msullivan1993](https://github.com/msullivan1993) ([#353](https://github.com/Thinline-Dynamic-Solutions/ThinLineRadio/pull/353), [#355](https://github.com/Thinline-Dynamic-Solutions/ThinLineRadio/pull/355), [#357](https://github.com/Thinline-Dynamic-Solutions/ThinLineRadio/pull/357), [#359](https://github.com/Thinline-Dynamic-Solutions/ThinLineRadio/pull/359)).
+
+### Added
+
+- **Review plan changes before applying** ([#354](https://github.com/Thinline-Dynamic-Solutions/ThinLineRadio/issues/354))
+  - Live subscription changes now show a review step first with what changes, the amount charged or credited now, and the next renewal amount and date.
+  - When a bundle change adds coverage, listeners can replace their existing regular paid plans in the same Stripe update.
+- **Option to restart the billing cycle on plan changes** ([#358](https://github.com/Thinline-Dynamic-Solutions/ThinLineRadio/issues/358))
+  - Outside of trials, the review step lets listeners choose between **Keep my renewal date** (prorated) and **Start my new plan today** (resets the billing cycle, credits unused time, and bills a full new period now).
+- **Optional referral email field at checkout** ([#361](https://github.com/Thinline-Dynamic-Solutions/ThinLineRadio/issues/361))
+  - New **Options → Stripe → Collect Referral Email** toggle (off by default) adds an optional "Referred by (email)" custom text field to Stripe Checkout so operators can track referrals in Stripe.
+
+### Changed
+
+- **Mid-cycle plan changes are billed immediately, all or nothing** ([#352](https://github.com/Thinline-Dynamic-Solutions/ThinLineRadio/issues/352))
+  - Upgrades on a live subscription are charged right away instead of waiting for the next renewal. If the card is declined or requires authentication, the change is not applied and HTTP 402 is returned with a clear message.
+  - Failed plan-change invoices no longer mark the user `past_due` or alter PIN expiry.
+
+### Fixed
+
+- **Automatic tax on bundle changes** ([#356](https://github.com/Thinline-Dynamic-Solutions/ThinLineRadio/issues/356))
+  - Adding an automatic-tax bundle to a subscription that didn't have automatic tax now enables Stripe Tax on the subscription and clears fixed tax rates in the same update, falling back to existing tax settings if the customer has no usable address.
+
 ## Version 26.12.03 - Released November 29, 2026
 
 Contributed by [@msullivan1993](https://github.com/msullivan1993) ([#342](https://github.com/Thinline-Dynamic-Solutions/ThinLineRadio/pull/342), [#344](https://github.com/Thinline-Dynamic-Solutions/ThinLineRadio/pull/344), [#346](https://github.com/Thinline-Dynamic-Solutions/ThinLineRadio/pull/346), [#348](https://github.com/Thinline-Dynamic-Solutions/ThinLineRadio/pull/348), [#350](https://github.com/Thinline-Dynamic-Solutions/ThinLineRadio/pull/350)).
