@@ -949,6 +949,27 @@
                 }
               </div>
             </div>
+            @if (accountInfo.intervalSwitch && accountInfo.stripeSubscriptionId && !isGroupAdminManaged() && (accountInfo.subscriptionStatus === 'active' || accountInfo.subscriptionStatus === 'trialing')) {
+              <div class="setting-row">
+                <div class="setting-row__text">
+                  <span class="setting-row__label">Billing period</span>
+                  <span class="setting-row__hint">
+                    {{ intervalLabel(accountInfo.intervalSwitch.current) }}
+                    @if (!accountInfo.intervalSwitch.available && accountInfo.intervalSwitch.reason) {
+                      &middot; {{ accountInfo.intervalSwitch.reason }}
+                    }
+                  </span>
+                </div>
+                <div class="setting-row__control">
+                  @if (accountInfo.intervalSwitch.available) {
+                    <button type="button" class="ghost-btn" (click)="startIntervalSwitch()">
+                      <mat-icon>event_repeat</mat-icon>
+                      Switch to {{ intervalLabel(accountInfo.intervalSwitch.to).toLowerCase() }} billing
+                    </button>
+                  }
+                </div>
+              </div>
+            }
             @if (isGroupAdminManaged()) {
               <div class="note note--block">
                 <mat-icon>info_outline</mat-icon>
@@ -1022,6 +1043,18 @@
       <button type="button" class="ghost-btn ghost-btn--danger" (click)="confirmCancelWarning()">Cancel subscription</button>
     </div>
   </div>
+}
+
+@if (intervalReview) {
+  <rdio-scanner-plan-review
+    [rows]="intervalReview.rows"
+    [preview]="intervalReview.preview"
+    [loading]="intervalReview.loading"
+    [busy]="switchingInterval"
+    [error]="intervalReview.error"
+    (confirmed)="confirmIntervalSwitch()"
+    (dismissed)="dismissIntervalReview()">
+  </rdio-scanner-plan-review>
 }
 
 @if (tierReview) {

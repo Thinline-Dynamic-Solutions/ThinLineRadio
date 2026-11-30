@@ -91,7 +91,9 @@
       }
       @if (!preview.trialing && (preview.dueNow < 0 || preview.dueNow >= minimumCharge)) {
         <p class="review__hint">
-          @if (preview.dueNow > 0) {
+          @if (preview.restartsCycle) {
+            Your billing restarts today: unused time on your current plan is credited, and the new period is charged to your card on file.
+          } @else if (preview.dueNow > 0) {
             Prorated for the rest of your current billing period and charged to your card on file. Any credit on your account is applied first.
           } @else {
             The credit comes off your next invoice automatically.

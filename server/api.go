@@ -5094,6 +5094,7 @@ func (api *Api) AccountGetHandler(w http.ResponseWriter, r *http.Request) {
 		"subscriptionPeriodEnd":     subPeriodEnd,
 		"subscriptionTrialing":      subTrialing,
 		"cancelAtPeriodEnd":         subCancelAtPeriodEnd,
+		"intervalSwitch":            api.intervalSwitchInfo(accountSubLines, subTrialing),
 		"fallbackTierName":          fallbackTierName,
 		"conventionalPlans":         conventionalPlans,
 	})

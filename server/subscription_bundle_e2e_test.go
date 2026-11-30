@@ -211,9 +211,17 @@ func (f *fakeStripe) applyItems(s *fakeSub, form url.Values) string {
 			}
 			if deleted == "true" {
 				next = append(next[:idx], next[idx+1:]...)
-			} else if qtyStr != "" {
+			} else if qtyStr != "" || price != "" {
 				cp := *next[idx]
-				cp.qty = qty
+				if qtyStr != "" {
+					cp.qty = qty
+				}
+				if price != "" {
+					if _, ok := f.prices[price]; !ok {
+						return "No such price: " + price
+					}
+					cp.price = price
+				}
 				next[idx] = &cp
 			}
 			continue
@@ -1063,4 +1071,55 @@ func TestBundleSignupInfoListsBundlesWithMemberPrices(t *testing.T) {
 	if strings.Contains(rec.Body.String(), `"counties"`) {
 		t.Fatal("bundles must not be offered when checkout is off")
 	}
+}
+
+// Billing period switch: every item moves to its other-period price in one
+// update that restarts the cycle; tiers without such a price block it.
+func TestIntervalSwitchMovesEveryItem(t *testing.T) {
+	e := setupBundleE2E(t)
+	if _, err := e.api.newBundleEnv().planIntervalChange(subLinesFrom(e.api.activeSubscription(e.user)), "year"); err == nil || !strings.Contains(err.Error(), "Statewide") {
+		t.Fatalf("a tier with no annual price should block the switch by name: %v", err)
+	}
+	info := e.api.intervalSwitchInfo(subLinesFrom(e.api.activeSubscription(e.user)), false)
+	if info["available"] != false || info["to"] != "year" || info["reason"] == nil {
+		t.Fatalf("switch info %v", info)
+	}
+
+	// Drop the monthly-only tier: counties + bundle can go annual.
+	e.fake.addSub("sub_1", [2]any{"price_c1_m", 1}, [2]any{"price_c2_m", 1}, [2]any{"price_bundle_m", 2})
+	e.user.SetGroupIds([]uint64{1, 2})
+	if info := e.api.intervalSwitchInfo(subLinesFrom(e.api.activeSubscription(e.user)), false); info["available"] != true {
+		t.Fatalf("switch should be available: %v", info)
+	}
+	if info := e.api.intervalSwitchInfo(subLinesFrom(e.api.activeSubscription(e.user)), true); info["available"] != false {
+		t.Fatalf("no switching during a trial: %v", info)
+	}
+	code, res := e.post(t, e.api.SubscriptionIntervalHandler, "/api/subscription/interval", map[string]any{"interval": "year"})
+	if code != 200 {
+		t.Fatalf("switch: %d %v", code, res)
+	}
+	f := e.fake.lastUpdate
+	if f.Get("billing_cycle_anchor") != "now" || f.Get("proration_behavior") != "always_invoice" {
+		t.Fatalf("switch should restart the cycle and bill now, form=%v", f)
+	}
+	expectPrices(t, e.fake.priceSummary("sub_1"), map[string]int64{"price_c1_y": 1, "price_c2_y": 1, "price_bundle_y": 2})
+	expectMembers(t, e.user, 1, 2)
+
+	if code, _ := e.post(t, e.api.SubscriptionIntervalHandler, "/api/subscription/interval", map[string]any{"interval": "year"}); code != 400 {
+		t.Fatal("switching to the period already billed should be refused")
+	}
+	if code, res := e.post(t, e.api.SubscriptionIntervalHandler, "/api/subscription/interval", map[string]any{"interval": "month", "preview": true}); code != 200 || res["preview"] == nil {
+		t.Fatalf("preview back to monthly: %d %v", code, res)
+	}
+	expectPrices(t, e.fake.priceSummary("sub_1"), map[string]int64{"price_c1_y": 1, "price_c2_y": 1, "price_bundle_y": 2})
+}
+
+func TestIntervalSwitchAllAccess(t *testing.T) {
+	e := setupBundleE2E(t)
+	e.fake.addSub("sub_1", [2]any{"price_all_m", 1})
+	e.user.SetGroupIds([]uint64{100})
+	if code, res := e.post(t, e.api.SubscriptionIntervalHandler, "/x", map[string]any{"interval": "year"}); code != 200 {
+		t.Fatalf("switch: %d %v", code, res)
+	}
+	expectPrices(t, e.fake.priceSummary("sub_1"), map[string]int64{"price_all_y": 1})
 }

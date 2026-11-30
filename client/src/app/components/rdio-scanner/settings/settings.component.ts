@@ -1354,6 +1354,90 @@ export class RdioScannerSettingsComponent implements OnDestroy, OnInit {
         });
     }
 
+    /** A switch between monthly and annual billing waiting for review. */
+    intervalReview: {
+        to: string;
+        rows: PlanChangeRow[];
+        preview: PlanChangePreview | null;
+        loading: boolean;
+        error: string;
+    } | null = null;
+    switchingInterval = false;
+
+    intervalLabel(interval: string): string {
+        return interval === 'year' ? 'Annual' : interval === 'month' ? 'Monthly' : interval;
+    }
+
+    startIntervalSwitch(): void {
+        const sw = this.accountInfo?.intervalSwitch;
+        const pin = this.getPin();
+        if (!sw?.available || !pin) {
+            return;
+        }
+        const review = {
+            to: sw.to,
+            rows: [{ label: 'Billing', names: [`${this.intervalLabel(sw.current)} → ${this.intervalLabel(sw.to)}`] }],
+            preview: null as PlanChangePreview | null,
+            loading: true,
+            error: '',
+        };
+        this.intervalReview = review;
+        this.http.post<any>('/api/subscription/interval', { interval: sw.to, preview: true }, {
+            headers: this.getAuthHeaders(),
+            params: { pin: encodeURIComponent(pin) },
+        }).subscribe({
+            next: (res) => {
+                if (this.intervalReview !== review) {
+                    return;
+                }
+                review.loading = false;
+                review.preview = res?.preview || null;
+                if (!review.preview) {
+                    review.error = 'Could not work out the price of this change.';
+                }
+            },
+            error: (err) => {
+                if (this.intervalReview !== review) {
+                    return;
+                }
+                review.loading = false;
+                review.error = serverErrorText(err) || 'Could not work out the price of this change.';
+            },
+        });
+    }
+
+    confirmIntervalSwitch(): void {
+        const r = this.intervalReview;
+        const pin = this.getPin();
+        if (!r?.preview || !pin) {
+            return;
+        }
+        this.switchingInterval = true;
+        this.http.post<any>('/api/subscription/interval', { interval: r.to }, {
+            headers: this.getAuthHeaders(),
+            params: { pin: encodeURIComponent(pin) },
+        }).subscribe({
+            next: () => {
+                this.switchingInterval = false;
+                this.intervalReview = null;
+                this.snackBar.open(`Switched to ${this.intervalLabel(r.to).toLowerCase()} billing`, 'Close', { duration: 3000 });
+                this.refreshAfterPlanChange(true);
+            },
+            error: (err) => {
+                this.switchingInterval = false;
+                if (this.intervalReview) {
+                    this.intervalReview.error = serverErrorText(err) || 'Failed to change your billing period';
+                }
+            },
+        });
+    }
+
+    dismissIntervalReview(): void {
+        if (!this.switchingInterval) {
+            this.intervalReview = null;
+        }
+    }
+
     confirmTierReview(): void {
         const r = this.tierReview;
         if (!r?.preview) {
