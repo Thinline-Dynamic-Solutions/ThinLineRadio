@@ -189,7 +189,7 @@
                   Manage billing or cancel
                 </button>
               }
-              @if ((accountInfo.subscriptionStatus === 'active' || accountInfo.subscriptionStatus === 'trialing') && accountInfo.stripeSubscriptionId) {
+              @if ((accountInfo.subscriptionStatus === 'active' || accountInfo.subscriptionStatus === 'trialing') && accountInfo.stripeSubscriptionId && canUseLegacyChangePlan) {
                 <button
                   mat-raised-button
                   color="accent"

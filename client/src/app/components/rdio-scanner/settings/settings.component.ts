@@ -1073,6 +1073,20 @@ export class RdioScannerSettingsComponent implements OnDestroy, OnInit {
         return items.length ? items : null;
     }
     
+    /**
+     * The older "Change plan" flow replaces the subscription through a new
+     * Checkout for one of the home tier's prices. It can't carry bundle items
+     * or discounts, so it's only offered to listeners on a single regular
+     * plan whose home tier still sells prices.
+     */
+    get canUseLegacyChangePlan(): boolean {
+        const info = this.accountInfo;
+        if (!info?.pricingOptions?.length) {
+            return false;
+        }
+        return !(info.bundles || []).some((b: any) => (b.paidGroupIds || []).length || b.hasCeiling);
+    }
+
     openChangeSubscription(): void {
         if (!this.accountInfo?.email) {
             this.snackBar.open('Unable to get your email address', 'Close', { duration: 3000 });

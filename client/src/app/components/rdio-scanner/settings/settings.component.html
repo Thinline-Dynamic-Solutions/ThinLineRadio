@@ -932,10 +932,12 @@
               </div>
               <div class="setting-row__control">
                 @if ((accountInfo.subscriptionStatus === 'active' || accountInfo.subscriptionStatus === 'trialing') && accountInfo.stripeSubscriptionId) {
-                  <button type="button" class="ghost-btn" (click)="openChangeSubscription()">
-                    <mat-icon>swap_horiz</mat-icon>
-                    Change plan
-                  </button>
+                  @if (canUseLegacyChangePlan) {
+                    <button type="button" class="ghost-btn" (click)="openChangeSubscription()">
+                      <mat-icon>swap_horiz</mat-icon>
+                      Change plan
+                    </button>
+                  }
                   <button mat-flat-button color="primary" type="button" (click)="openBillingPortal()">
                     <mat-icon>open_in_new</mat-icon>
                     Manage billing
