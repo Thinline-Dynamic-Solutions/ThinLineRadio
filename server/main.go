@@ -765,6 +765,7 @@ func main() {
 	http.HandleFunc("/api/subscription/groups/add", wrapHandler(http.HandlerFunc(controller.Api.SubscriptionGroupAddHandler)).ServeHTTP)
 	http.HandleFunc("/api/subscription/groups/remove", wrapHandler(http.HandlerFunc(controller.Api.SubscriptionGroupRemoveHandler)).ServeHTTP)
 	http.HandleFunc("/api/subscription/bundle", wrapHandler(http.HandlerFunc(controller.Api.SubscriptionBundleSetHandler)).ServeHTTP)
+	http.HandleFunc("/api/subscription/interval", wrapHandler(http.HandlerFunc(controller.Api.SubscriptionIntervalHandler)).ServeHTTP)
 
 	// Log that routes have been registered
 	log.Printf("All HTTP routes registered successfully")

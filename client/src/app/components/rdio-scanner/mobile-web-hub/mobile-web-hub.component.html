@@ -189,7 +189,7 @@
                   Manage billing or cancel
                 </button>
               }
-              @if ((accountInfo.subscriptionStatus === 'active' || accountInfo.subscriptionStatus === 'trialing') && accountInfo.stripeSubscriptionId) {
+              @if ((accountInfo.subscriptionStatus === 'active' || accountInfo.subscriptionStatus === 'trialing') && accountInfo.stripeSubscriptionId && canUseLegacyChangePlan) {
                 <button
                   mat-raised-button
                   color="accent"
@@ -207,6 +207,22 @@
                   (click)="openCheckout()">
                   <mat-icon>add_card</mat-icon>
                   Subscribe
+                </button>
+              }
+            </div>
+          }
+          @if (accountInfo.intervalSwitch && accountInfo.stripeSubscriptionId && !isGroupAdminManaged() && (accountInfo.subscriptionStatus === 'active' || accountInfo.subscriptionStatus === 'trialing')) {
+            <div class="interval-row">
+              <p class="muted">
+                Billing period: <strong>{{ intervalLabel(accountInfo.intervalSwitch.current) }}</strong>
+                @if (!accountInfo.intervalSwitch.available && accountInfo.intervalSwitch.reason) {
+                  <br><span>{{ accountInfo.intervalSwitch.reason }}</span>
+                }
+              </p>
+              @if (accountInfo.intervalSwitch.available) {
+                <button mat-stroked-button type="button" (click)="startIntervalSwitch()">
+                  <mat-icon>event_repeat</mat-icon>
+                  Switch to {{ intervalLabel(accountInfo.intervalSwitch.to).toLowerCase() }} billing
                 </button>
               }
             </div>
@@ -264,6 +280,18 @@
     </div>
   }
 </div>
+
+@if (intervalReview) {
+  <rdio-scanner-plan-review
+    [rows]="intervalReview.rows"
+    [preview]="intervalReview.preview"
+    [loading]="intervalReview.loading"
+    [busy]="switchingInterval"
+    [error]="intervalReview.error"
+    (confirmed)="confirmIntervalSwitch()"
+    (dismissed)="dismissIntervalReview()">
+  </rdio-scanner-plan-review>
+}
 
 @if (tierReview) {
   <rdio-scanner-plan-review

@@ -289,3 +289,15 @@ select {
     background: transparent;
   }
 }
+
+.interval-row {
+  margin-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: flex-start;
+
+  p {
+    margin: 0;
+  }
+}
