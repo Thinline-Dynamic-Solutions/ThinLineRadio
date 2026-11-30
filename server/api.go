@@ -847,14 +847,17 @@ func (api *Api) UserRegisterHandler(w http.ResponseWriter, r *http.Request) {
 		invitationId = invitation.Id
 	} else if api.Controller.Options.PublicRegistrationEnabled && len(request.GroupIds) > 0 {
 		// Multi-tier public signup: user chose a set of public groups. Each must
-		// be public and self-billable ("all_users" billing or free).
+		// be public and self-billable ("all_users" billing or free). Bundle
+		// tiers (members and their All Access tier) are offered on the signup
+		// page through their bundle, so they count as public here.
+		bundleEnv := api.newBundleEnv()
 		seen := map[uint64]bool{}
 		for _, gid := range request.GroupIds {
 			if gid == 0 || seen[gid] {
 				continue
 			}
 			g := api.Controller.UserGroups.Get(gid)
-			if g == nil || !g.IsPublicRegistration {
+			if g == nil || (!g.IsPublicRegistration && !bundleEnv.signupSelectable(g)) {
 				api.exitWithError(w, http.StatusBadRequest, "One or more selected tiers are not available for public registration")
 				return
 			}
@@ -869,8 +872,20 @@ func (api *Api) UserRegisterHandler(w http.ResponseWriter, r *http.Request) {
 			api.exitWithError(w, http.StatusBadRequest, "Select at least one tier")
 			return
 		}
-		// Primary = requested primary if chosen, else the first chosen tier.
+		if err := bundleEnv.signupBundleError(chosenGroupIds); err != nil {
+			api.exitWithError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		// Primary = requested primary if chosen, else the first chosen public
+		// tier (a free tier the listener keeps if a bundle is dropped later),
+		// else the first chosen tier.
 		primaryId := chosenGroupIds[0]
+		for _, gid := range chosenGroupIds {
+			if g := api.Controller.UserGroups.Get(gid); g != nil && g.IsPublicRegistration {
+				primaryId = gid
+				break
+			}
+		}
 		if request.PrimaryGroupId != 0 && seen[request.PrimaryGroupId] {
 			primaryId = request.PrimaryGroupId
 		}
@@ -9928,6 +9943,11 @@ func (api *Api) PublicRegistrationInfoHandler(w http.ResponseWriter, r *http.Req
 		"billingEnabled": first.BillingEnabled,
 		"pricingOptions": api.bundleTierOptions(bundleEnv, first.Id, nil, first.GetVisiblePricingOptions()),
 		"tiers":          tiers,
+		"bundles":        []map[string]interface{}{},
+	}
+	// Bundles can be bought at signup when checkout can sell them.
+	if api.Controller.Options.StripePaywallEnabled && api.Controller.Options.StripeSecretKey != "" && api.Controller.Options.StripePublishableKey != "" {
+		response["bundles"] = api.bundleAccountInfo(nil, nil)
 	}
 
 	w.Header().Set("Content-Type", "application/json")
@@ -10005,7 +10025,7 @@ func (api *Api) PublicRegistrationChannelsHandler(w http.ResponseWriter, r *http
 	var group *UserGroup
 	if v := strings.TrimSpace(r.URL.Query().Get("groupId")); v != "" {
 		if id, err := strconv.ParseUint(v, 10, 64); err == nil {
-			if g := api.Controller.UserGroups.Get(id); g != nil && g.IsPublicRegistration {
+			if g := api.Controller.UserGroups.Get(id); g != nil && (g.IsPublicRegistration || api.newBundleEnv().signupSelectable(g)) {
 				group = g
 			}
 		}

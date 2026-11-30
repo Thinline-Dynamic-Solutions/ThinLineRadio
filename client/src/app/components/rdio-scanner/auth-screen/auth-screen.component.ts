@@ -28,6 +28,7 @@ import { RdioScannerService } from '../rdio-scanner.service';
 import { RdioScannerEvent, RdioScannerConfig } from '../rdio-scanner';
 import { Subscription } from 'rxjs';
 import { RdioScannerTurnstileComponent } from '../turnstile/turnstile.component';
+import { AccountBundle, BundlePrice, bundleTotalCents } from '../bundle-picker/bundle-picker.component';
 
 @Component({
     selector: 'rdio-scanner-auth-screen',
@@ -83,6 +84,12 @@ export class RdioScannerAuthScreenComponent implements OnInit, OnDestroy {
   selectedTiers: { [groupId: number]: boolean } = {};
   tierPrice: { [groupId: number]: string } = {};
   primaryTierId: number | null = null;
+  // Bundles offered at signup (e.g. pick counties, or All Access). Their tiers
+  // join the same combined checkout as the regular paid tiers.
+  bundles: AccountBundle[] = [];
+  bundleMembers: { [bundleId: string]: number[] } = {};
+  bundleCeiling: { [bundleId: string]: boolean } = {};
+  signupInterval = 'month';
   /** Set from `/api/registration-settings` after load — do not assume invite-only before then (fixes invite box vanishing when public mode loads). */
   registrationSettingsLoaded = false;
   isInviteOnlyMode = true;
@@ -999,7 +1006,10 @@ export class RdioScannerAuthScreenComponent implements OnInit, OnDestroy {
     // Single-tier paid signup does not pick a plan here — that happens on /setup/plan.
     if (this.usingTierSelection() && !this.tierSelectionValid()) {
       const missingPricing = this.tiers.some(t => this.tierMissingPricing(t));
-      this.error = missingPricing
+      const overCap = this.bundles.find(b => this.bundleOverCap(b));
+      this.error = overCap
+        ? `${overCap.name} covers up to ${overCap.maxMembers} picks. Choose fewer, or pick ${overCap.ceiling?.name || 'All Access'}.`
+        : missingPricing
         ? 'One of the selected paid tiers has no pricing plans configured. Please contact the site admin or choose another tier.'
         : 'Select at least one tier and choose a plan for each paid tier.';
       return;
@@ -1029,17 +1039,24 @@ export class RdioScannerAuthScreenComponent implements OnInit, OnDestroy {
       
       // Multi-tier public signup: send the chosen tiers + primary so the server
       // records the full membership instead of falling back to one public group.
-      const chosenTierIds = this.usingTierSelection() ? this.selectedTierIds() : [];
+      const chosenTierIds = this.usingTierSelection() ? this.chosenTierIds() : [];
       if (chosenTierIds.length > 0) {
         formData.groupIds = chosenTierIds;
-        formData.primaryGroupId = this.primaryTierId || chosenTierIds[0];
+        // Without an explicit choice the server prefers a public tier as home.
+        if (this.primaryTierId) {
+          formData.primaryGroupId = this.primaryTierId;
+        }
       }
       // Multi-tier paid selections settle in one combined Stripe checkout.
       // Single-tier paid signup uses /setup/plan after register instead.
+      // Bundle picks go first: checkout bills members on the first item's period.
       const paidItems = this.usingTierSelection()
-        ? this.tiers
-            .filter(t => this.selectedTiers[t.groupId] && t.billingEnabled && this.tierPrice[t.groupId])
-            .map(t => ({ groupId: t.groupId, priceId: this.tierPrice[t.groupId] }))
+        ? [
+            ...this.bundleCheckoutItems(),
+            ...this.tiers
+              .filter(t => this.selectedTiers[t.groupId] && t.billingEnabled && this.tierPrice[t.groupId])
+              .map(t => ({ groupId: t.groupId, priceId: this.tierPrice[t.groupId] })),
+          ]
         : [];
 
       console.log('Registration form data being sent:', formData);
@@ -1354,10 +1371,22 @@ export class RdioScannerAuthScreenComponent implements OnInit, OnDestroy {
         this.publicGroupInfo = info;
         // Only offer self-billable public tiers for signup (admin-billed tiers
         // reject at register with "cannot be self-selected").
+        this.bundles = (info?.bundles || []).filter((b: AccountBundle) => b.members?.length || b.ceiling);
+        const bundleTierIds = new Set<number>();
+        for (const b of this.bundles) {
+          b.members.forEach(m => bundleTierIds.add(m.groupId));
+          if (b.ceiling) {
+            bundleTierIds.add(b.ceiling.groupId);
+          }
+        }
+        if (this.bundles.length && !this.signupIntervals().includes(this.signupInterval)) {
+          this.signupInterval = this.signupIntervals()[0] || 'month';
+        }
         const rawTiers = info?.tiers || [];
-        this.tiers = rawTiers.filter((t: any) => t.selfBillable !== false);
+        // Bundle tiers are picked inside their bundle, not as separate tiers.
+        this.tiers = rawTiers.filter((t: any) => t.selfBillable !== false && !bundleTierIds.has(t.groupId));
         // A single tier behaves exactly like the old single-group signup.
-        if (this.tiers.length === 1) {
+        if (this.tiers.length === 1 && !this.bundles.length) {
           this.selectedTiers[this.tiers[0].groupId] = true;
           this.primaryTierId = this.tiers[0].groupId;
         }
@@ -1421,7 +1450,10 @@ export class RdioScannerAuthScreenComponent implements OnInit, OnDestroy {
 
   /** Every selected paid tier must have a pricing option chosen. */
   tierSelectionValid(): boolean {
-    if (this.selectedTierIds().length === 0) {
+    if (this.chosenTierIds().length === 0) {
+      return false;
+    }
+    if (this.bundles.some(b => this.bundleOverCap(b))) {
       return false;
     }
     return this.tiers.every(t => {
@@ -1439,13 +1471,119 @@ export class RdioScannerAuthScreenComponent implements OnInit, OnDestroy {
    * Single-tier paid signup continues to choose a plan on /setup/plan after register.
    */
   usingTierSelection(): boolean {
-    return this.tiers.length > 1 && !this.registerForm.get('accessCode')?.value?.trim();
+    return this.showTierPicker() && !this.registerForm.get('accessCode')?.value?.trim();
+  }
+
+  /** The tier picker shows for several public tiers, or whenever bundles are offered. */
+  showTierPicker(): boolean {
+    return this.tiers.length > 1 || this.bundles.length > 0;
+  }
+
+  /** Regular tiers plus every tier picked inside a bundle. */
+  chosenTierIds(): number[] {
+    return [...this.selectedTierIds(), ...this.bundles.flatMap(b => this.bundlePickIds(b))];
+  }
+
+  bundlePickIds(b: AccountBundle): number[] {
+    if (this.bundleCeiling[b.id] && b.ceiling) {
+      return [b.ceiling.groupId];
+    }
+    return this.bundleMembers[b.id] || [];
+  }
+
+  isBundleMember(b: AccountBundle, groupId: number): boolean {
+    return (this.bundleMembers[b.id] || []).includes(groupId);
+  }
+
+  toggleBundleMember(b: AccountBundle, groupId: number): void {
+    const cur = this.bundleMembers[b.id] || [];
+    this.bundleMembers[b.id] = cur.includes(groupId) ? cur.filter(id => id !== groupId) : [...cur, groupId];
+    this.bundleCeiling[b.id] = false;
+    this.loadAvailableChannels();
+    this.cdr.markForCheck();
+  }
+
+  toggleBundleCeiling(b: AccountBundle): void {
+    this.bundleCeiling[b.id] = !this.bundleCeiling[b.id];
+    if (this.bundleCeiling[b.id]) {
+      this.bundleMembers[b.id] = [];
+    }
+    this.loadAvailableChannels();
+    this.cdr.markForCheck();
+  }
+
+  bundleOverCap(b: AccountBundle): boolean {
+    return !this.bundleCeiling[b.id] && b.maxMembers > 0 && (this.bundleMembers[b.id] || []).length > b.maxMembers;
+  }
+
+  /** Billing periods every offered bundle can be bought on. */
+  signupIntervals(): string[] {
+    return ['month', 'year'].filter(iv => this.bundles.every(b => b.prices.some(p => p.interval === iv)));
+  }
+
+  setSignupInterval(iv: string): void {
+    this.signupInterval = iv;
+    this.cdr.markForCheck();
+  }
+
+  private bundlePrice(b: AccountBundle): BundlePrice | undefined {
+    return b.prices.find(p => p.interval === this.signupInterval);
+  }
+
+  private ceilingPrice(b: AccountBundle): BundlePrice | undefined {
+    return b.ceiling?.prices?.find(p => p.interval === this.signupInterval);
+  }
+
+  private formatCents(c: number): string {
+    return '$' + (c / 100).toFixed(2);
+  }
+
+  intervalSuffix(): string {
+    return this.signupInterval === 'year' ? '/yr' : '/mo';
+  }
+
+  /** Running total for the counties picked in a bundle. */
+  bundleTotalLabel(b: AccountBundle): string {
+    const n = (this.bundleMembers[b.id] || []).length;
+    return this.formatCents(bundleTotalCents(this.bundlePrice(b), n)) + this.intervalSuffix();
+  }
+
+  /** Price for the first pick, shown before anything is selected. */
+  bundleStartingLabel(b: AccountBundle): string {
+    return this.formatCents(bundleTotalCents(this.bundlePrice(b), 1)) + this.intervalSuffix();
+  }
+
+  ceilingPriceLabel(b: AccountBundle): string {
+    const p = this.ceilingPrice(b);
+    return p ? this.formatCents(p.unitAmount || 0) + this.intervalSuffix() : '';
+  }
+
+  /** Checkout items for the bundle picks, on the chosen billing period. */
+  private bundleCheckoutItems(): { groupId: number; priceId: string }[] {
+    const items: { groupId: number; priceId: string }[] = [];
+    for (const b of this.bundles) {
+      if (this.bundleCeiling[b.id] && b.ceiling) {
+        const p = this.ceilingPrice(b);
+        if (p) {
+          items.push({ groupId: b.ceiling.groupId, priceId: p.priceId });
+        }
+        continue;
+      }
+      for (const gid of this.bundleMembers[b.id] || []) {
+        const m: any = b.members.find(x => x.groupId === gid);
+        const priceId = this.signupInterval === 'year' ? m?.annualPriceId : m?.monthlyPriceId;
+        if (priceId) {
+          items.push({ groupId: gid, priceId });
+        }
+      }
+    }
+    return items;
   }
 
   loadAvailableChannels(): void {
     // Show the union of channels granted by the selected tiers (or all public
     // tiers before anything is selected / single-tier signup).
-    let ids = this.selectedTierIds();
+    let ids = this.chosenTierIds();
     if (ids.length === 0) {
       ids = this.tiers.map(t => t.groupId);
     }

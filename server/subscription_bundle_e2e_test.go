@@ -986,3 +986,81 @@ func TestRegularTierAddCanRestartTheCycle(t *testing.T) {
 		t.Fatal("the tier should be on the subscription")
 	}
 }
+
+// Signup: bundle tiers can be chosen at registration even when the groups are
+// not public themselves, and the picks must be ones checkout would accept.
+func TestBundleSignupSelectableAndPicks(t *testing.T) {
+	e := setupBundleE2E(t)
+	env := e.api.newBundleEnv()
+	ugs := e.api.Controller.UserGroups
+	for _, id := range []uint64{1, 100} {
+		g := ugs.Get(id)
+		g.IsPublicRegistration = false
+		if !env.signupSelectable(g) {
+			t.Fatalf("bundle tier %d should be selectable at signup", id)
+		}
+	}
+	if env.signupSelectable(ugs.Get(200)) {
+		t.Fatal("a tier outside every bundle must not be selectable through a bundle")
+	}
+	ugs.Get(2).BillingMode = "group_admin"
+	if env.signupSelectable(ugs.Get(2)) {
+		t.Fatal("admin-billed tiers can't be sold at signup")
+	}
+	if err := env.signupBundleError([]uint64{1, 2, 3}); err != nil {
+		t.Fatalf("three counties: %v", err)
+	}
+	if err := env.signupBundleError([]uint64{100, 200}); err != nil {
+		t.Fatalf("All Access plus another tier: %v", err)
+	}
+	if env.signupBundleError([]uint64{1, 100}) == nil {
+		t.Fatal("All Access plus a county must be refused")
+	}
+	if env.signupBundleError([]uint64{1, 2, 3, 4, 5, 6, 7}) == nil {
+		t.Fatal("more counties than the cap must be refused")
+	}
+}
+
+func TestBundleSignupInfoListsBundlesWithMemberPrices(t *testing.T) {
+	e := setupBundleE2E(t)
+	opts := e.api.Controller.Options
+	opts.StripePaywallEnabled = true
+	opts.StripePublishableKey = "pk_test_fake"
+	e.api.Controller.Systems = NewSystems()
+	req := httptest.NewRequest(http.MethodGet, "/api/public-registration-info", nil)
+	rec := httptest.NewRecorder()
+	e.api.PublicRegistrationInfoHandler(rec, req)
+	if rec.Code != 200 {
+		t.Fatalf("info: %d %s", rec.Code, rec.Body.String())
+	}
+	var info struct {
+		Bundles []struct {
+			Id      string `json:"id"`
+			Members []struct {
+				GroupId        uint64 `json:"groupId"`
+				MonthlyPriceId string `json:"monthlyPriceId"`
+				AnnualPriceId  string `json:"annualPriceId"`
+			} `json:"members"`
+			Ceiling struct {
+				GroupId uint64 `json:"groupId"`
+			} `json:"ceiling"`
+		} `json:"bundles"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &info); err != nil {
+		t.Fatal(err)
+	}
+	if len(info.Bundles) != 1 || info.Bundles[0].Id != "counties" || info.Bundles[0].Ceiling.GroupId != 100 {
+		t.Fatalf("bundles %+v", info.Bundles)
+	}
+	m := info.Bundles[0].Members[0]
+	if m.GroupId != 1 || m.MonthlyPriceId != "price_c1_m" || m.AnnualPriceId != "price_c1_y" {
+		t.Fatalf("member prices %+v", m)
+	}
+
+	opts.StripePaywallEnabled = false
+	rec = httptest.NewRecorder()
+	e.api.PublicRegistrationInfoHandler(rec, req)
+	if strings.Contains(rec.Body.String(), `"counties"`) {
+		t.Fatal("bundles must not be offered when checkout is off")
+	}
+}
