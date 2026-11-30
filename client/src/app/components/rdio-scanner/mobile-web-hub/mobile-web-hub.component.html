@@ -64,7 +64,7 @@
                     <span class="tier-badge">Free</span>
                   }
                 </div>
-                @if (m.selfBillable && !(m.isPrimary && accountInfo.memberships.length <= 1)) {
+                @if (canRemoveMembership(m)) {
                   <button mat-button color="warn"
                     type="button"
                     (click)="removeTier(m.groupId)">

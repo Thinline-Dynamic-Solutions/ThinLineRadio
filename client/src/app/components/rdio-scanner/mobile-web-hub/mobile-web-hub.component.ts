@@ -481,8 +481,44 @@ export class RdioScannerMobileWebHubComponent implements OnInit, OnDestroy {
         });
     }
 
+    /** Same rule as the desktop settings page: a paid sole tier can go when a fallback tier takes its place. */
+    canRemoveMembership(m: any): boolean {
+        if (!m?.selfBillable) {
+            return false;
+        }
+        const onlyTier = m.isPrimary && (this.accountInfo?.memberships?.length || 0) <= 1;
+        return !onlyTier || (m.billingEnabled && !!this.accountInfo?.fallbackTierName);
+    }
+
+    /** True when the tier is the only paid plan the listener holds. */
+    private isLastPaidTier(groupId: number): boolean {
+        const paid = (this.accountInfo?.memberships || []).filter((m: any) => m.paid);
+        return paid.length > 0 && paid.every((m: any) => m.groupId === groupId);
+    }
+
+    /** Warning shown before removing the last paid plan, which cancels the subscription. */
+    private lastPlanCancelText(): string {
+        const parts = ['WARNING: Removing your last paid plan cancels your subscription.'];
+        const end = Number(this.accountInfo?.subscriptionPeriodEnd) || 0;
+        if (this.accountInfo?.subscriptionTrialing) {
+            parts.push('Your free trial ends now and you won\'t be charged.');
+        } else if (end > 0) {
+            const date = new Date(end * 1000).toLocaleDateString(undefined, { dateStyle: 'long' });
+            parts.push(`You keep access until ${date}, the end of the period you've paid for.`);
+        }
+        const fallback = this.accountInfo?.fallbackTierName || '';
+        parts.push(fallback
+            ? `After that, your account moves to ${fallback}.`
+            : 'After that, you lose access to these systems.');
+        return parts.join('\n\n');
+    }
+
     removeTier(groupId: number): void {
-        if (!confirm('Remove this tier? You will lose access to its channels.')) {
+        const endsSubscription = this.isSubscribed && this.isLastPaidTier(groupId);
+        const question = endsSubscription
+            ? this.lastPlanCancelText()
+            : 'Remove this tier? You will lose access to its channels.';
+        if (!confirm(question)) {
             return;
         }
         const pin = this.getPin();
