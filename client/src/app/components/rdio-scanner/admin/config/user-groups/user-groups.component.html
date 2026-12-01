@@ -406,18 +406,18 @@
   }
 
   @if (!loading && !showCreateForm) {
-    <table mat-table [dataSource]="groups" class="groups-table">
+    <table mat-table [dataSource]="groups" class="groups-table tlr-mobile-cards">
       <ng-container matColumnDef="name">
         <th mat-header-cell *matHeaderCellDef>Name</th>
-        <td mat-cell *matCellDef="let group">{{ group.name }}</td>
+        <td mat-cell *matCellDef="let group" class="tlr-card-title">{{ group.name }}</td>
       </ng-container>
       <ng-container matColumnDef="description">
         <th mat-header-cell *matHeaderCellDef>Description</th>
-        <td mat-cell *matCellDef="let group">{{ group.description }}</td>
+        <td mat-cell *matCellDef="let group" class="tlr-card-subtitle">{{ group.description }}</td>
       </ng-container>
       <ng-container matColumnDef="isFreeGroup">
         <th mat-header-cell *matHeaderCellDef>Free</th>
-        <td mat-cell *matCellDef="let group">
+        <td mat-cell *matCellDef="let group" data-label="Free">
           <mat-icon [class.enabled]="group.isFreeGroup" [class.disabled]="!group.isFreeGroup">
             {{ group.isFreeGroup ? 'check_circle' : 'cancel' }}
           </mat-icon>
@@ -425,7 +425,7 @@
       </ng-container>
       <ng-container matColumnDef="billingEnabled">
         <th mat-header-cell *matHeaderCellDef>Billing</th>
-        <td mat-cell *matCellDef="let group">
+        <td mat-cell *matCellDef="let group" data-label="Billing">
           <mat-icon [class.enabled]="group.billingEnabled" [class.disabled]="!group.billingEnabled">
             {{ group.billingEnabled ? 'check_circle' : 'cancel' }}
           </mat-icon>
@@ -433,7 +433,7 @@
       </ng-container>
       <ng-container matColumnDef="isPublicRegistration">
         <th mat-header-cell *matHeaderCellDef>Public Registration</th>
-        <td mat-cell *matCellDef="let group">
+        <td mat-cell *matCellDef="let group" data-label="Public Registration">
           <mat-icon [class.enabled]="group.isPublicRegistration" [class.disabled]="!group.isPublicRegistration">
             {{ group.isPublicRegistration ? 'check_circle' : 'cancel' }}
           </mat-icon>
@@ -441,7 +441,7 @@
       </ng-container>
       <ng-container matColumnDef="actions">
         <th mat-header-cell *matHeaderCellDef>Actions</th>
-        <td mat-cell *matCellDef="let group">
+        <td mat-cell *matCellDef="let group" class="tlr-card-actions">
           <button mat-icon-button (click)="editGroup(group)" matTooltip="Edit Group">
             <mat-icon>edit</mat-icon>
           </button>

@@ -1041,3 +1041,88 @@
     background-color: #f44336 !important;
     color: white !important;
 }
+
+// Phone: each user becomes a stacked row — identity + actions on top, details beneath.
+@media (max-width: 600px) {
+  .users-container {
+    .table-wrapper {
+        overflow-x: hidden;
+    }
+
+    .users-table {
+        .mat-mdc-header-cell:not(.mat-column-select) {
+            display: none;
+        }
+
+        .user-row {
+            height: auto;
+            max-height: none;
+            flex-wrap: wrap;
+            align-items: center;
+            padding: 8px 0 10px;
+
+            .mat-mdc-cell {
+                height: auto;
+            }
+
+            .mat-column-select { order: 0; }
+            .mat-column-avatar { order: 1; }
+
+            .mat-column-user {
+                order: 2;
+                flex: 1 1 0%;
+                min-width: 0;
+                max-width: none;
+            }
+
+            .mat-column-actions {
+                order: 3;
+                flex: 0 0 auto;
+                width: auto;
+                max-width: none;
+                padding-right: 4px !important;
+            }
+
+            .mat-column-group,
+            .mat-column-status,
+            .mat-column-lastLogin {
+                flex: 1 1 100%;
+                width: 100%;
+                min-width: 0;
+                max-width: 100%;
+                padding: 2px 12px 2px 88px !important;
+                white-space: normal;
+            }
+
+            .mat-column-group { order: 4; }
+            .mat-column-status { order: 5; }
+            .mat-column-lastLogin {
+                order: 6;
+                display: block;
+                font-size: 12px;
+
+                > span:first-child::before {
+                    content: 'Last login: ';
+                    color: #777;
+                }
+            }
+
+            .status-chips {
+                flex-wrap: wrap;
+            }
+        }
+    }
+
+    .info-strip {
+        gap: 8px 16px;
+        padding: 12px 14px;
+    }
+
+    // Wide fields (email, groups) get their own line; short ones still pair up.
+    .form-row .field.flex-2,
+    .form-row .flex-2 {
+        flex: 1 1 100%;
+        min-width: 0;
+    }
+  }
+}

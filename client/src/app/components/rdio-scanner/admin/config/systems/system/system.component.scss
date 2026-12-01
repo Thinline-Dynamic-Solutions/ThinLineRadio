@@ -1006,6 +1006,120 @@
             display: none;
         }
     }
+
+    .system-detail-header {
+        flex-wrap: wrap;
+
+        .system-title {
+            flex: 1 1 100%;
+            min-width: 0;
+
+            h3 {
+                overflow-wrap: anywhere;
+            }
+        }
+
+        .system-header-actions {
+            flex: 1 1 100%;
+
+            button {
+                flex: 1 1 0;
+                min-width: 0;
+            }
+        }
+    }
+
+    .system-panel-header {
+        flex-wrap: wrap;
+    }
+}
+
+// ─── Phone: toolbars wrap and table rows reflow instead of scrolling sideways ─
+@media (max-width: 600px) {
+    .sub-section-header {
+        flex-wrap: wrap;
+    }
+
+    .sub-section-actions {
+        flex-wrap: wrap;
+        flex-shrink: 1;
+        width: 100%;
+
+        button {
+            flex: 1 1 auto;
+        }
+    }
+
+    .table-search-bar .search-field {
+        max-width: none;
+    }
+
+    .bulk-toolbar .bulk-select {
+        flex: 1 1 100%;
+        min-width: 0;
+    }
+
+    .table-wrapper {
+        overflow-x: hidden;
+    }
+
+    .data-table {
+        .mat-mdc-header-row {
+            display: none;
+        }
+
+        .data-row {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            height: auto;
+            padding: 6px 0;
+
+            .mat-mdc-cell {
+                flex: 0 0 auto;
+                width: auto;
+                min-width: 0;
+                max-width: none;
+                padding: 4px 8px;
+            }
+
+            .drag-col {
+                display: none;
+            }
+        }
+    }
+
+    .talkgroups-table .data-row {
+        .mat-column-select { order: 0; }
+        .mat-column-talkgroupRef { order: 1; }
+
+        .mat-column-label {
+            order: 2;
+            flex: 1 1 0%;
+        }
+
+        .actions-col { order: 3; }
+
+        .mat-column-name {
+            order: 4;
+            display: flex;
+            flex: 1 1 100%;
+            padding-left: 48px;
+        }
+
+        .mat-column-groups {
+            order: 5;
+            flex: 1 1 auto;
+            padding-left: 48px;
+        }
+
+        .mat-column-tag { order: 6; }
+
+        .alerts-col {
+            order: 7;
+            margin-left: auto;
+        }
+    }
 }
 
 .county-filter {

@@ -22,8 +22,21 @@
   <input type="text" autocomplete="username" aria-hidden="true" tabindex="-1" style="display:none">
   <input type="password" autocomplete="current-password" aria-hidden="true" tabindex="-1" style="display:none">
 
+  <!-- ── Phone: current section + menu toggle ─────────────── -->
+  <button type="button" class="config-mobile-nav-toggle"
+    [attr.aria-expanded]="mobileNavOpen"
+    (click)="toggleMobileNav()">
+    <mat-icon class="mobile-nav-menu-icon">{{ mobileNavOpen ? 'close' : 'menu' }}</mat-icon>
+    <mat-icon class="mobile-nav-section-icon">{{ activeSectionIcon }}</mat-icon>
+    <span class="mobile-nav-label">{{ activeSectionLabel }}</span>
+    <span class="mobile-nav-hint">Sections</span>
+  </button>
+  @if (mobileNavOpen) {
+    <div class="config-mobile-nav-backdrop" (click)="closeMobileNav()"></div>
+  }
+
   <!-- ── Left Sidebar Navigation ──────────────────────────── -->
-  <nav class="config-sidebar">
+  <nav class="config-sidebar" [class.mobile-open]="mobileNavOpen">
     <div class="sidebar-section-label">Configuration Sections</div>
 
     @if (sectionAllowed('user-groups')) {

@@ -130,6 +130,28 @@
     background: #1a1a1a;
 }
 
+// Phone: give the label input the room; reorder/ID columns are desktop-only.
+@media (max-width: 600px) {
+    .groups-table {
+        .mat-column-drag,
+        .mat-column-id {
+            display: none !important;
+        }
+
+        .mat-column-usage {
+            flex: 0 0 72px !important;
+            width: 72px !important;
+            max-width: 72px !important;
+        }
+
+        .mat-mdc-header-cell,
+        .mat-mdc-cell {
+            padding-left: 8px;
+            padding-right: 6px;
+        }
+    }
+}
+
 .groups-table {
     display: block;
     width: 100%;

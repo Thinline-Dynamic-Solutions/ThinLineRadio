@@ -1472,4 +1472,28 @@ input.masked-pw {
   .mat-mdc-dialog-content {
     min-width: 0 !important;
   }
+
+  // Admin dialogs: use the whole phone width and keep actions reachable.
+  body.tlr-admin-page {
+    .cdk-overlay-pane.mat-mdc-dialog-panel {
+      width: calc(100vw - 16px) !important;
+      max-width: calc(100vw - 16px) !important;
+    }
+
+    .mat-mdc-dialog-title,
+    .mdc-dialog__title {
+      padding: 16px 16px 8px !important;
+    }
+
+    .mat-mdc-dialog-content,
+    .mdc-dialog__content {
+      padding: 0 16px 16px !important;
+    }
+
+    .mat-mdc-dialog-actions {
+      flex-wrap: wrap;
+      gap: 8px;
+      padding: 10px 12px calc(10px + env(safe-area-inset-bottom, 0px)) !important;
+    }
+  }
 }

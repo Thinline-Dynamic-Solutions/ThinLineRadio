@@ -310,7 +310,75 @@ export class RdioScannerAdminConfigComponent implements OnDestroy, OnInit {
 
     // ─── Section navigation ───────────────────────────────────────────────────
 
+    private static readonly SECTION_LABELS: Record<string, { label: string; icon: string }> = {
+        'user-groups': { label: 'User Groups', icon: 'group_work' },
+        'subscription-bundles': { label: 'Subscription Bundles', icon: 'inventory_2' },
+        'users': { label: 'Users', icon: 'people' },
+        'admin-roles': { label: 'Admin Roles', icon: 'admin_panel_settings' },
+        'apikeys': { label: 'API Keys', icon: 'vpn_key' },
+        'dirwatch': { label: 'Dirwatch', icon: 'folder' },
+        'downstreams': { label: 'Downstreams', icon: 'share' },
+        'groups-tags': { label: 'Groups & Tags', icon: 'workspaces' },
+        'options': { label: 'Options and Settings', icon: 'tune' },
+        'systems': { label: 'Systems', icon: 'podcasts' },
+        'logs': { label: 'Logs', icon: 'article' },
+        'listeners': { label: 'Listeners', icon: 'headset' },
+        'share-links': { label: 'Share Links', icon: 'link' },
+        'call-natures': { label: 'Call Natures', icon: 'category' },
+        'system-health': { label: 'System Health', icon: 'health_and_safety' },
+        'dispatch-alerts': { label: 'Dispatch Alerts', icon: 'notification_important' },
+        'server-alerts': { label: 'Server Alerts', icon: 'campaign' },
+        'sdr-health': { label: 'SDR Health', icon: 'podcasts' },
+        'tools': { label: 'Tools', icon: 'build' },
+        'assistant': { label: 'Assistant', icon: 'smart_toy' },
+        'central-management': { label: 'Central Management', icon: 'hub' },
+    };
+
+    /** Phone layout: the sidebar becomes a slide-out menu. */
+    mobileNavOpen = false;
+
+    get activeSectionLabel(): string {
+        if (this.activeSection === 'system-detail') {
+            const sys = this.activeSystemForm?.value;
+            return sys?.label?.trim() || (sys?.systemRef ? `Sys ${sys.systemRef}` : 'New System');
+        }
+        return RdioScannerAdminConfigComponent.SECTION_LABELS[this.activeSection]?.label ?? 'Menu';
+    }
+
+    get activeSectionIcon(): string {
+        if (this.activeSection === 'system-detail') {
+            return 'radio';
+        }
+        return RdioScannerAdminConfigComponent.SECTION_LABELS[this.activeSection]?.icon ?? 'menu';
+    }
+
+    toggleMobileNav(): void {
+        this.mobileNavOpen = !this.mobileNavOpen;
+        if (this.mobileNavOpen && (this.activeSection === 'systems' || this.activeSection === 'system-detail')) {
+            this.systemsNavExpanded = true;
+        }
+        this.ngChangeDetectorRef.markForCheck();
+    }
+
+    closeMobileNav(): void {
+        if (!this.mobileNavOpen) {
+            return;
+        }
+        this.mobileNavOpen = false;
+        this.ngChangeDetectorRef.markForCheck();
+    }
+
+    /** After picking a destination from the phone menu, close it and start at the top. */
+    private finishMobileNav(): void {
+        if (!this.mobileNavOpen) {
+            return;
+        }
+        this.mobileNavOpen = false;
+        window.scrollTo({ top: 0 });
+    }
+
     setSection(section: string): void {
+        this.finishMobileNav();
         if (!this.sectionAllowed(section === 'groups' || section === 'tags' ? 'groups-tags' : section === 'keyword-lists' ? 'options' : section)) {
             return;
         }
@@ -335,6 +403,7 @@ export class RdioScannerAdminConfigComponent implements OnDestroy, OnInit {
             section = 'system-health';
         }
         this.activeSection = section;
+        this.mobileNavOpen = false;
         this.ngChangeDetectorRef.markForCheck();
         if (openKeywordLists) {
             setTimeout(() => this.optionsComponent?.setActivePanel('keywordLists'));
@@ -361,9 +430,11 @@ export class RdioScannerAdminConfigComponent implements OnDestroy, OnInit {
         if (!this.sectionAllowed('tools')) {
             return;
         }
+        this.finishMobileNav();
         this.activeSection = 'tools';
         this.systemsNavExpanded = false;
         this.activeSystemForm = null;
+        this.mobileNavOpen = false;
         this.ngChangeDetectorRef.markForCheck();
         setTimeout(() => this.toolsComponent?.setSection(toolId));
     }
@@ -394,9 +465,11 @@ export class RdioScannerAdminConfigComponent implements OnDestroy, OnInit {
 
     /** Navigate to a specific system's detail view */
     selectSystem(systemForm: FormGroup): void {
+        this.finishMobileNav();
         this.systemsNavExpanded = true;
         this.activeSystemForm = systemForm;
         this.activeSection = 'system-detail';
+        this.mobileNavOpen = false;
         this.ngChangeDetectorRef.markForCheck();
     }
 
@@ -407,7 +480,9 @@ export class RdioScannerAdminConfigComponent implements OnDestroy, OnInit {
         const maxOrder = this.systemsList.reduce((max, s) => Math.max(max, Number(s.value.order) || 0), 0);
         system.get('order')?.setValue(maxOrder + 1);
         this.systems.push(system);
+        this.mobileNavOpen = false;
         this.form?.markAsDirty();
+        this.finishMobileNav();
         this.systemsNavExpanded = true;
         this.activeSystemForm = system;
         this.activeSection = 'system-detail';

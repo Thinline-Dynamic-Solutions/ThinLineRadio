@@ -10,3 +10,21 @@
   text-overflow: unset;
   white-space: normal;
 }
+
+// Messages wrap on narrow screens; let each row grow instead of clipping.
+mat-card-title {
+  padding: 12px 16px 0;
+}
+
+.mat-mdc-list-item {
+  height: auto !important;
+  min-height: 48px;
+  padding-top: 8px !important;
+  padding-bottom: 8px !important;
+
+  ::ng-deep .mdc-list-item__content,
+  ::ng-deep .mdc-list-item__primary-text {
+    overflow: visible;
+    white-space: normal;
+  }
+}

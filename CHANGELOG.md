@@ -1,5 +1,22 @@
 # Change log
 
+## Version 26.12.07 - Released December 1, 2026
+
+### Improved
+
+- **Admin console on phones**
+  - The section sidebar is now a slide-out menu on phones and small tablets. A sticky bar under the header shows the current section; tap it to open the full labeled menu (including the Systems list). Picking a section closes the menu and returns to the top of the page.
+  - User Groups, API Keys, and Systems lists show one card per row on phones, with each row's actions in a button strip, so nothing runs off the side of the screen.
+  - Users rows stack on phones: name, email, edit, and the actions menu on top; group, status, and last login underneath. In the edit panel, email and PIN get their own full-width lines.
+  - Talkgroup rows stack on phones (ID, label, edit, delete on top; name, group, tag, alerts toggle below), and the Add / Sort buttons wrap instead of widening the page.
+  - Logs show level, category, and time on one line with the full message beneath.
+  - Groups & Tags give the label field the room on phones (drag and ID columns are hidden; tag color shrinks to its swatch).
+  - Admin dialogs use the full phone width, with tighter padding and action buttons that wrap.
+  - Tools shows its labels on phones instead of icon-only chips.
+  - The system detail header (Save / Delete) wraps cleanly on narrow screens.
+  - Todos no longer clip messages that wrap to a second line.
+  - Drag-to-reorder is hidden on phones; reordering is still available on desktop.
+
 ## Version 26.12.06 - Released November 30, 2026
 
 Subscription improvements contributed by [@msullivan1993](https://github.com/msullivan1993) ([#367](https://github.com/Thinline-Dynamic-Solutions/ThinLineRadio/pull/367), [#370](https://github.com/Thinline-Dynamic-Solutions/ThinLineRadio/pull/370)).

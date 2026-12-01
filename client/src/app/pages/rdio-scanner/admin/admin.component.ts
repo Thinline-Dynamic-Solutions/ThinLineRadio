@@ -61,6 +61,8 @@ export class RdioScannerAdminPageComponent implements OnInit, OnDestroy {
 
     ngOnInit(): void {
         this.titleService.setTitle('Admin-TLR');
+        // Dialogs render outside this component; the body class lets admin-only overlay styles apply.
+        document.body.classList.add('tlr-admin-page');
 
         // Fetch the real server version immediately — no auth required.
         this.adminService.getLoginConfig().then(cfg => {
@@ -92,6 +94,7 @@ export class RdioScannerAdminPageComponent implements OnInit, OnDestroy {
     }
 
     ngOnDestroy(): void {
+        document.body.classList.remove('tlr-admin-page');
         this.eventSubscription?.unsubscribe();
     }
 

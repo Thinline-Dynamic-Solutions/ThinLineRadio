@@ -472,86 +472,250 @@ rdio-scanner-admin-config {
     }
 }
 
-/* ── Responsive: stack sidebar above content on small screens ─ */
+rdio-scanner-admin-config .config-mobile-nav-toggle,
+rdio-scanner-admin-config .config-mobile-nav-backdrop {
+    display: none;
+}
+
+/* ── Phone / tablet: sidebar becomes a slide-out section menu ─ */
 @media (max-width: 900px) {
     rdio-scanner-admin-config {
         .config-layout {
             flex-direction: column;
+            min-height: 0;
+        }
+
+        .config-mobile-nav-toggle {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            position: sticky;
+            top: var(--admin-header-height, 50px);
+            z-index: 50;
+            width: 100%;
+            min-height: 48px;
+            box-sizing: border-box;
+            padding: 0 14px;
+            background: #141414;
+            border: none;
+            border-bottom: 1px solid #2a2a2a;
+            color: #eee;
+            font: inherit;
+            text-align: left;
+            cursor: pointer;
+
+            mat-icon {
+                flex-shrink: 0;
+            }
+
+            .mobile-nav-menu-icon {
+                color: #ccc;
+            }
+
+            .mobile-nav-section-icon {
+                color: #cc0000;
+                font-size: 20px;
+                width: 20px;
+                height: 20px;
+            }
+
+            .mobile-nav-label {
+                flex: 1;
+                min-width: 0;
+                font-size: 15px;
+                font-weight: 600;
+                white-space: nowrap;
+                overflow: hidden;
+                text-overflow: ellipsis;
+            }
+
+            .mobile-nav-hint {
+                flex-shrink: 0;
+                font-size: 11px;
+                font-weight: 600;
+                text-transform: uppercase;
+                letter-spacing: 1px;
+                color: #777;
+            }
+        }
+
+        .config-mobile-nav-backdrop {
+            display: block;
+            position: fixed;
+            inset: 0;
+            z-index: 1000;
+            background: rgba(0, 0, 0, 0.6);
         }
 
         .config-sidebar {
-            width: 100%;
-            border-right: none;
-            border-bottom: 1px solid #2a2a2a;
-            border-radius: 0;
-            position: static;
+            position: fixed;
+            top: 0;
+            left: 0;
+            bottom: 0;
+            z-index: 1001;
+            width: min(300px, 86vw);
             height: auto;
-            flex-direction: row;
-            flex-wrap: wrap;
-            padding: 8px 4px;
-            gap: 4px;
+            padding: calc(14px + env(safe-area-inset-top, 0px)) 0 calc(16px + env(safe-area-inset-bottom, 0px));
+            border-right: 1px solid #2a2a2a;
+            box-shadow: 8px 0 32px rgba(0, 0, 0, 0.6);
+            overscroll-behavior: contain;
+            transform: translateX(-105%);
+            visibility: hidden;
+            transition: transform 0.22s ease, visibility 0s linear 0.22s;
 
-            @media (max-width: 600px) {
-                flex-wrap: nowrap;
-                overflow-x: auto;
-                -webkit-overflow-scrolling: touch;
-                scrollbar-width: none;
-
-                .sidebar-item span {
-                    display: inline;
-                    white-space: nowrap;
-                }
+            &.mobile-open {
+                transform: translateX(0);
+                visibility: visible;
+                transition: transform 0.22s ease;
             }
 
-            .sidebar-section-label {
-                display: none;
+            .sidebar-item,
+            .sidebar-sub-item {
+                min-height: 44px;
+                font-size: 14px;
             }
 
-            .sidebar-item {
-                width: auto;
-                flex: 0 0 auto;
-                padding: 8px 12px;
-                border-left: none;
-                border-bottom: 3px solid transparent;
-                border-radius: 4px 4px 0 0;
-                font-size: 12px;
-
-                span {
-                    display: none;
-                }
-
-                mat-icon:first-child {
-                    font-size: 20px;
-                    width: 20px;
-                    height: 20px;
-                }
-
-                &.active {
-                    border-left-color: transparent;
-                    border-bottom-color: #cc0000;
-                }
+            .sidebar-item mat-icon:first-child {
+                font-size: 20px;
+                width: 20px;
+                height: 20px;
             }
 
-            .sidebar-actions {
-                border-top: none;
-                border-left: 1px solid #2a2a2a;
-                margin-top: 0;
-                margin-left: auto;
-                padding: 4px 8px;
-                flex-direction: row;
-                align-items: center;
-
-                button {
-                    width: auto;
-                }
+            .sidebar-sub-nav.visible {
+                max-height: none;
+                overflow: visible;
             }
         }
 
         .config-content {
-            padding: 16px 12px;
+            padding: 14px 12px 24px;
 
             &--flush {
                 padding: 0;
+            }
+        }
+    }
+}
+
+/* ── Phone: tables marked .tlr-mobile-cards render one card per row ─
+   Cells use data-label for their caption; .tlr-card-title / .tlr-card-subtitle
+   head the card, .tlr-card-stack puts the caption above an input, and
+   .tlr-card-actions becomes a button strip. Drag handles are hidden. */
+@media (max-width: 600px) {
+    rdio-scanner-admin-config .tlr-mobile-cards {
+        display: block !important;
+        width: 100% !important;
+        min-width: 0 !important;
+        background: transparent !important;
+
+        thead,
+        .mat-mdc-header-row {
+            display: none !important;
+        }
+
+        tbody {
+            display: block;
+        }
+
+        .mat-mdc-row {
+            display: flex !important;
+            flex-direction: column !important;
+            align-items: stretch !important;
+            width: 100% !important;
+            height: auto !important;
+            min-height: 0 !important;
+            max-height: none !important;
+            box-sizing: border-box;
+            margin-bottom: 10px;
+            padding: 8px 0 0 !important;
+            border: 1px solid #2c2c2c !important;
+            border-radius: 10px;
+            background: #1f1f1f;
+            overflow: hidden;
+        }
+
+        .mat-mdc-cell.drag-col,
+        .mat-mdc-cell.mat-column-drag {
+            display: none !important;
+        }
+
+        .mat-mdc-cell {
+            display: flex !important;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            flex: none !important;
+            width: auto !important;
+            min-width: 0 !important;
+            max-width: none !important;
+            height: auto !important;
+            min-height: 0;
+            padding: 5px 14px !important;
+            border: none !important;
+            text-align: right;
+            white-space: normal !important;
+            overflow: visible !important;
+            overflow-wrap: anywhere;
+
+            &.tlr-card-stack {
+                flex-direction: column !important;
+                align-items: stretch !important;
+                gap: 4px;
+                text-align: left;
+
+                &[data-label]::before {
+                    max-width: none;
+                }
+
+                > * {
+                    width: 100%;
+                    min-width: 0;
+                }
+
+                .mat-mdc-form-field {
+                    width: 100% !important;
+                    max-width: none !important;
+                }
+            }
+
+            &[data-label]::before {
+                content: attr(data-label);
+                flex-shrink: 0;
+                max-width: 45%;
+                color: #8a8a8a;
+                font-size: 12px;
+                font-weight: 500;
+                text-align: left;
+            }
+
+            &.tlr-card-title {
+                justify-content: flex-start;
+                text-align: left;
+                font-size: 15px;
+                font-weight: 600;
+                color: #fff;
+            }
+
+            &.tlr-card-subtitle {
+                justify-content: flex-start;
+                text-align: left;
+                padding-top: 0 !important;
+                font-size: 13px;
+                color: #aaa;
+
+                &:empty {
+                    display: none;
+                }
+            }
+
+            &.tlr-card-actions {
+                justify-content: flex-end;
+                flex-wrap: wrap;
+                gap: 4px;
+                margin-top: 6px;
+                padding: 4px 6px !important;
+                border-top: 1px solid #2c2c2c !important;
+                background: rgba(0, 0, 0, 0.18);
             }
         }
     }

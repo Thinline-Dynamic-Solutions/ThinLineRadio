@@ -343,3 +343,65 @@ $log-visible-rows: 12;
         min-width: 140px;
     }
 }
+
+// Phone: level / category / time on one line, the full message beneath.
+@media (max-width: 600px) {
+    .logs-table-wrap {
+        max-height: none;
+        overflow: visible;
+
+        .mat-mdc-table {
+            min-width: 0;
+        }
+
+        .mat-mdc-header-row {
+            display: none;
+        }
+    }
+
+    .mat-mdc-row {
+        flex-wrap: wrap;
+        align-items: center;
+        padding: 6px 0;
+    }
+
+    .mat-mdc-cell {
+        &:nth-child(1),
+        &:nth-child(2),
+        &:nth-child(3),
+        &:nth-child(4) {
+            flex: 0 0 auto;
+            min-width: 0;
+            padding: 2px 6px;
+        }
+
+        &:nth-child(1) {
+            padding-left: 10px;
+        }
+
+        &:nth-child(2) {
+            flex: 1 1 auto;
+        }
+
+        &:nth-child(3),
+        &:nth-child(4) {
+            color: #888;
+            font-size: 11px;
+        }
+
+        &:nth-child(5) {
+            flex: 1 1 100%;
+            padding: 4px 10px 2px;
+        }
+    }
+
+    .log-category {
+        white-space: normal;
+    }
+
+    .log-message {
+        -webkit-line-clamp: 6;
+        max-height: none;
+        overflow-wrap: anywhere;
+    }
+}
