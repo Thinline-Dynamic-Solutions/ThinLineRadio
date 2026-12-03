@@ -674,8 +674,19 @@ export class RdioScannerMobileWebHubComponent implements OnInit, OnDestroy {
         return this.userRegistrationEnabled && this.stripePaywallEnabled;
     }
 
+    /**
+     * The linked subscription still bills but its last payment failed
+     * (past_due or unpaid). Plan changes and checkout are refused until the
+     * invoice is paid, so the page offers the billing portal instead.
+     */
+    paymentProblem(): boolean {
+        const s = this.accountInfo?.subscriptionStatus;
+        return !!this.accountInfo?.stripeSubscriptionId && !!this.accountInfo?.stripeCustomerId
+            && (s === 'past_due' || s === 'unpaid');
+    }
+
     showSubscribeButton(): boolean {
-        if (!this.accountInfo || this.isGroupAdminManaged()) {
+        if (!this.accountInfo || this.isGroupAdminManaged() || this.paymentProblem()) {
             return false;
         }
         const active = this.accountInfo.subscriptionStatus === 'active'

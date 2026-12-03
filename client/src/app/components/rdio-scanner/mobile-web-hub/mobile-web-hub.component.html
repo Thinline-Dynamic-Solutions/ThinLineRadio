@@ -199,6 +199,17 @@
                   Change plan
                 </button>
               }
+              @if (paymentProblem()) {
+                <p class="status-warn payment-note">Your last payment didn't go through. Update your payment method to keep your plan.</p>
+                <button
+                  mat-raised-button
+                  color="primary"
+                  type="button"
+                  (click)="openBillingPortal()">
+                  <mat-icon>credit_card</mat-icon>
+                  Update payment method
+                </button>
+              }
               @if (showSubscribeButton()) {
                 <button
                   mat-raised-button
