@@ -75,7 +75,7 @@ func subscriptionEnded(sub *stripe.Subscription) bool {
 
 // paymentProblemMessage is what a listener sees when they try to change a plan
 // while their subscription has an unpaid invoice.
-const paymentProblemMessage = "You already have a subscription with a payment problem. Use Manage Billing to update your payment method."
+const paymentProblemMessage = "Your last payment didn't go through. Use Update payment method on your account page, then try again."
 
 // subscriptionChangeable reports whether a subscription can be changed in
 // place (active or trialing).
