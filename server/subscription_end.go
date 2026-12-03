@@ -72,3 +72,22 @@ func subscriptionEnded(sub *stripe.Subscription) bool {
 	}
 	return false
 }
+
+// paymentProblemMessage is what a listener sees when they try to change a plan
+// while their subscription has an unpaid invoice.
+const paymentProblemMessage = "You already have a subscription with a payment problem. Use Manage Billing to update your payment method."
+
+// subscriptionChangeable reports whether a subscription can be changed in
+// place (active or trialing).
+func subscriptionChangeable(sub *stripe.Subscription) bool {
+	return sub != nil && (sub.Status == stripe.SubscriptionStatusActive || sub.Status == stripe.SubscriptionStatusTrialing)
+}
+
+// subscriptionNeedsPayment reports whether a subscription still bills but has
+// an unpaid invoice (past_due or unpaid). It can't be changed in place, and a
+// checkout must not be offered instead: that would start a second
+// subscription, or, where Checkout limits customers to one subscription, send
+// the listener to the billing portal with no way to change their plan.
+func subscriptionNeedsPayment(sub *stripe.Subscription) bool {
+	return sub != nil && (sub.Status == stripe.SubscriptionStatusPastDue || sub.Status == stripe.SubscriptionStatusUnpaid)
+}
