@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"mime/multipart"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 )
@@ -33,6 +34,30 @@ const (
 	toneDownstreamAttempts = 8
 	toneDownstreamBackoff  = 2 * time.Second
 )
+
+// toneDownstreamBackups are ThinLine 911's direct server addresses. They skip
+// Cloudflare, so alerts addressed to thinline911.com still get through when
+// Cloudflare is down.
+var toneDownstreamBackups = []string{"api1.thinline911.net", "api2.thinline911.net", "api3.thinline911.net"}
+
+// toneDownstreamTargets is destination followed by the same path on each
+// backup address when destination is ThinLine 911's public site.
+func toneDownstreamTargets(destination string) []string {
+	targets := []string{destination}
+	u, err := url.Parse(destination)
+	if err != nil {
+		return targets
+	}
+	if h := strings.ToLower(u.Hostname()); h != "thinline911.com" && h != "www.thinline911.com" {
+		return targets
+	}
+	for _, host := range toneDownstreamBackups {
+		b := *u
+		b.Scheme, b.Host = "https", host
+		targets = append(targets, b.String())
+	}
+	return targets
+}
 
 // ToneAlertMetadata is the JSON payload sent in the "metadata" form field
 // alongside the audio file when forwarding a tone alert downstream.
@@ -139,9 +164,11 @@ func sendToneAlertDownstream(controller *Controller, destination string, apiKey 
 	// A tone alert is a page: there is no second chance to deliver it, so a
 	// network blip or a 5xx from the receiver is retried rather than dropped.
 	// 4xx responses are not retried — those are our fault and will not improve.
+	// Each attempt tries the destination, then its backup addresses.
 	body := buf.Bytes()
 	contentType := mw.FormDataContentType()
-	client := &http.Client{Timeout: 30 * time.Second}
+	client := &http.Client{Timeout: 15 * time.Second}
+	targets := toneDownstreamTargets(destination)
 
 	var lastErr error
 	for attempt := 1; attempt <= toneDownstreamAttempts; attempt++ {
@@ -149,34 +176,36 @@ func sendToneAlertDownstream(controller *Controller, destination string, apiKey 
 			time.Sleep(toneDownstreamBackoff * time.Duration(attempt-1))
 		}
 
-		req, err := http.NewRequest(http.MethodPost, destination, bytes.NewReader(body))
-		if err != nil {
-			return fmt.Errorf("tone_downstream: build request: %w", err)
-		}
-		req.Header.Set("Content-Type", contentType)
-		if apiKey != "" {
-			req.Header.Set("X-API-Key", apiKey)
-		}
-
-		resp, err := client.Do(req)
-		if err != nil {
-			lastErr = fmt.Errorf("tone_downstream: POST to %s: %w", destination, err)
-			continue
-		}
-		status := resp.StatusCode
-		resp.Body.Close()
-
-		if status >= 200 && status < 300 {
-			if attempt > 1 && controller != nil {
-				controller.Logs.LogEvent(LogLevelWarn, fmt.Sprintf(
-					"tone_downstream: %s succeeded on attempt %d/%d", destination, attempt, toneDownstreamAttempts))
+		for i, target := range targets {
+			req, err := http.NewRequest(http.MethodPost, target, bytes.NewReader(body))
+			if err != nil {
+				return fmt.Errorf("tone_downstream: build request: %w", err)
 			}
-			return nil
-		}
+			req.Header.Set("Content-Type", contentType)
+			if apiKey != "" {
+				req.Header.Set("X-API-Key", apiKey)
+			}
 
-		lastErr = fmt.Errorf("tone_downstream: server %s returned status %s", destination, resp.Status)
-		if status < 500 && status != http.StatusTooManyRequests {
-			return lastErr
+			resp, err := client.Do(req)
+			if err != nil {
+				lastErr = fmt.Errorf("tone_downstream: POST to %s: %w", target, err)
+				continue
+			}
+			status := resp.StatusCode
+			resp.Body.Close()
+
+			if status >= 200 && status < 300 {
+				if (attempt > 1 || i > 0) && controller != nil {
+					controller.Logs.LogEvent(LogLevelWarn, fmt.Sprintf(
+						"tone_downstream: %s succeeded on attempt %d/%d", target, attempt, toneDownstreamAttempts))
+				}
+				return nil
+			}
+
+			lastErr = fmt.Errorf("tone_downstream: server %s returned status %s", target, resp.Status)
+			if status < 500 && status != http.StatusTooManyRequests {
+				return lastErr
+			}
 		}
 	}
 
@@ -233,32 +262,37 @@ func syncToneSetsToDownstreams(controller *Controller) {
 	}
 
 	for base, info := range dests {
-		url := base + "/api/sync-tone-sets"
+		endpoint := base + "/api/sync-tone-sets"
 		payload, err := json.Marshal(map[string]any{"toneSets": info.toneSets})
 		if err != nil {
 			controller.Logs.LogEvent(LogLevelError, fmt.Sprintf("sync-tone-sets: marshal: %v", err))
 			continue
 		}
-		req, err := http.NewRequest(http.MethodPost, url, bytes.NewReader(payload))
-		if err != nil {
-			controller.Logs.LogEvent(LogLevelError, fmt.Sprintf("sync-tone-sets: build request to %s: %v", url, err))
-			continue
-		}
-		req.Header.Set("Content-Type", "application/json")
-		if info.apiKey != "" {
-			req.Header.Set("X-API-Key", info.apiKey)
-		}
 		client := &http.Client{Timeout: 10 * time.Second}
-		resp, err := client.Do(req)
-		if err != nil {
-			controller.Logs.LogEvent(LogLevelWarn, fmt.Sprintf("sync-tone-sets: POST to %s: %v", url, err))
-			continue
-		}
-		resp.Body.Close()
-		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-			controller.Logs.LogEvent(LogLevelWarn, fmt.Sprintf("sync-tone-sets: %s returned %s", url, resp.Status))
-		} else {
-			controller.Logs.LogEvent(LogLevelInfo, fmt.Sprintf("sync-tone-sets: pushed %d tone sets to %s", len(info.toneSets), url))
+		for _, target := range toneDownstreamTargets(endpoint) {
+			req, err := http.NewRequest(http.MethodPost, target, bytes.NewReader(payload))
+			if err != nil {
+				controller.Logs.LogEvent(LogLevelError, fmt.Sprintf("sync-tone-sets: build request to %s: %v", target, err))
+				break
+			}
+			req.Header.Set("Content-Type", "application/json")
+			if info.apiKey != "" {
+				req.Header.Set("X-API-Key", info.apiKey)
+			}
+			resp, err := client.Do(req)
+			if err != nil {
+				controller.Logs.LogEvent(LogLevelWarn, fmt.Sprintf("sync-tone-sets: POST to %s: %v", target, err))
+				continue
+			}
+			resp.Body.Close()
+			if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+				controller.Logs.LogEvent(LogLevelInfo, fmt.Sprintf("sync-tone-sets: pushed %d tone sets to %s", len(info.toneSets), target))
+				break
+			}
+			controller.Logs.LogEvent(LogLevelWarn, fmt.Sprintf("sync-tone-sets: %s returned %s", target, resp.Status))
+			if resp.StatusCode < 500 {
+				break
+			}
 		}
 	}
 }
