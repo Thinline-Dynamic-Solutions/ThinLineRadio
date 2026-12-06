@@ -62,6 +62,8 @@ export class RdioScannerAdminTalkgroupComponent implements OnInit, OnDestroy {
 
     /** A/B vs long-tone exclusivity subscriptions, keyed by tone-set FormGroup. */
     private toneExclusiveSubs = new Map<FormGroup, Subscription>();
+    private forwardingSub?: Subscription;
+    static readonly defaultToneForwardURL = 'https://thinline911.com/api/tone-alert';
 
     private readonly abToneKeys = [
         'aToneFrequency', 'aToneMinDuration', 'aToneMaxDuration',
@@ -135,11 +137,19 @@ export class RdioScannerAdminTalkgroupComponent implements OnInit, OnDestroy {
 
         setTimeout(() => this.restoreSelectValuesIfCleared());
         this.wireAllToneSetExclusivity();
+        this.forwardingSub = this.form?.get('toneDownstreamEnabled')?.valueChanges.subscribe((on) => {
+            const url = this.form?.get('toneDownstreamURL');
+            if (on && url && !String(url.value || '').trim()) {
+                url.setValue(RdioScannerAdminTalkgroupComponent.defaultToneForwardURL);
+                url.markAsDirty();
+            }
+        });
     }
 
     ngOnDestroy(): void {
         this.stopToneAudio();
         this.clearToneExclusiveSubs();
+        this.forwardingSub?.unsubscribe();
     }
 
     private restoreSelectValuesIfCleared(): void {
