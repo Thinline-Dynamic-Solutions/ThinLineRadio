@@ -11,7 +11,7 @@
       "id": "tone-sets-talkgroup",
       "title": "Talkgroup tone sets",
       "keywords": "tone set toneset a-tone b-tone detection twotone import talkgroup",
-      "body": "Per talkgroup under Config → Systems → talkgroup → Tone Detection: enable tone detection, then add tone sets with label, A-tone/B-tone/long-tone frequency (Hz) and min/max duration (seconds), and tolerance (0.02 = ±10 Hz). The Assistant uses get_admin_config section=talkgroup to read current toneSets, then apply_admin_change action=update_talkgroup_tone_sets with mode append or replace. parse_tone_import converts TwoTone Detect or CSV export into toneSets JSON. sync_tone_sets only syncs labels to an external TonesToActive server."
+      "body": "Per talkgroup under Config → Systems → talkgroup → Tone Detection: enable tone detection, then add tone sets with label, A-tone/B-tone/long-tone frequency (Hz) and min/max duration (seconds), and tolerance (0.02 = ±10 Hz). The Assistant uses get_admin_config section=talkgroup to read current toneSets, then apply_admin_change action=update_talkgroup_tone_sets with mode append or replace. parse_tone_import converts TwoTone Detect or CSV export into toneSets JSON. sync_tone_sets only syncs labels to an external ThinLine 911 server."
     },
     {
       "id": "assistant-capabilities",

@@ -514,7 +514,7 @@ func (engine *AlertEngine) TriggerToneAlerts(call *Call) {
 			})
 		}
 
-		// Forward to TonesToActive downstream (per-tone-set and/or global)
+		// Send tones to ThinLine 911 downstream (per-tone-set and/or global)
 		dispatchToneDownstreams(engine.controller, call, matchedToneSet)
 
 		if toneCooldownBlocked {

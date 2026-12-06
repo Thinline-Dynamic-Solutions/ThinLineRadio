@@ -963,7 +963,7 @@ export interface Talkgroup {
     type?: string;
     toneDetectionEnabled?: boolean;
     toneSets?: any[];
-    // Per-channel TonesToActive forwarding
+    // Per-channel ThinLine 911 forwarding
     toneDownstreamEnabled?: boolean;
     toneDownstreamURL?: string;
     toneDownstreamAPIKey?: string;
@@ -2940,7 +2940,7 @@ export class RdioScannerAdminService implements OnDestroy {
                     longToneMinDuration: this.ngFormBuilder.control(toneSet.longTone?.minDuration || null),
                     longToneMaxDuration: this.ngFormBuilder.control(toneSet.longTone?.maxDuration || null),
                     tolerance: this.ngFormBuilder.control(toneSet.tolerance || 10),
-                    // TonesToActive downstream forwarding (per tone set)
+                    // ThinLine 911 downstream forwarding (per tone set)
                     downstreamEnabled: this.ngFormBuilder.control(toneSet.downstreamEnabled || false),
                     keywordsText: this.ngFormBuilder.control(Array.isArray((toneSet as any).keywords) ? (toneSet as any).keywords.join(', ') : ''),
                     keywordFallbackAll: this.ngFormBuilder.control((toneSet as any).keywordFallbackAll || false),
@@ -2977,7 +2977,7 @@ export class RdioScannerAdminService implements OnDestroy {
             type: this.ngFormBuilder.control(talkgroup?.type || ''),
             toneDetectionEnabled: this.ngFormBuilder.control(talkgroup?.toneDetectionEnabled || false),
             toneSets: toneSetsArray,
-            // Per-channel TonesToActive forwarding
+            // Per-channel ThinLine 911 forwarding
             toneDownstreamEnabled: this.ngFormBuilder.control(talkgroup?.toneDownstreamEnabled || false),
             toneDownstreamURL: this.ngFormBuilder.control(talkgroup?.toneDownstreamURL || ''),
             toneDownstreamAPIKey: this.ngFormBuilder.control(talkgroup?.toneDownstreamAPIKey || ''),

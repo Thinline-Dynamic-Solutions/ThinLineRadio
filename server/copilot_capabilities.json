@@ -81,7 +81,7 @@
     "dismiss_health_alert": { "payload": { "alertId": 0 } },
     "purge_data": { "payload": { "type": "calls | logs", "ids": [] }, "destructive": true },
     "stripe_sync": { "payload": {} },
-    "sync_tone_sets": { "payload": { "url": "TonesToActive URL", "apiKey": "", "toneSets": [{ "id": "", "label": "" }] }, "note": "Remote TonesToActive only, NOT local talkgroup tone sets" },
+    "sync_tone_sets": { "payload": { "url": "ThinLine 911 URL", "apiKey": "", "toneSets": [{ "id": "", "label": "" }] }, "note": "Remote ThinLine 911 only, NOT local talkgroup tone sets" },
     "radioreference_import_to_system": { "payload": { "systemId": 0, "talkgroups": [], "sites": [] } },
     "create_user": { "payload": { "email": "", "password": "", "firstName": "", "lastName": "", "userGroupId": 0 } },
     "update_user": { "payload": { "userId": 0, "email": "", "verified": true, "pin": "" } },

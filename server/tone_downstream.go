@@ -27,10 +27,10 @@ import (
 
 const (
 	// toneDownstreamAttempts / toneDownstreamBackoff bound how hard we retry a
-	// failed tone alert. The delay is linear (2s, then 4s) so a receiver
-	// recovering from a database failover gets a second and third chance while
-	// the page is still timely.
-	toneDownstreamAttempts = 3
+	// failed tone alert. The delay is linear (2s, 4s, ... 14s), about a minute
+	// in all, so a receiver restarting for an update or recovering from a
+	// database failover still gets the page.
+	toneDownstreamAttempts = 8
 	toneDownstreamBackoff  = 2 * time.Second
 )
 
@@ -48,7 +48,7 @@ type ToneAlertMetadata struct {
 	Transcript     string `json:"transcript"`
 }
 
-// sendToneAlertDownstream forwards a tone alert to an external TonesToActive server.
+// sendToneAlertDownstream forwards a tone alert to an external ThinLine 911 server.
 // It sends a multipart/form-data POST containing the audio file and a JSON metadata blob.
 // The API key is sent in the X-API-Key request header.
 //
@@ -185,7 +185,7 @@ func sendToneAlertDownstream(controller *Controller, destination string, apiKey 
 
 // syncToneSetsToDownstreams collects every tone set that has a downstream URL
 // configured (per-tone-set or per-talkgroup channel) and pushes the full list
-// to each unique TonesToActive server via POST /api/sync-tone-sets.
+// to each unique ThinLine 911 server via POST /api/sync-tone-sets.
 // Called once on startup after all system/talkgroup data is loaded.
 func syncToneSetsToDownstreams(controller *Controller) {
 	// Map: baseURL → { apiKey, []toneSetEntry }

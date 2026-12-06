@@ -1376,7 +1376,7 @@ func (admin *Admin) ToneImportHandler(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// SyncToneSetsHandler proxies a tone-set list to a TonesToActive server.
+// SyncToneSetsHandler proxies a tone-set list to a ThinLine 911 server.
 // The Angular client sends: { url, apiKey, toneSets: [{id, label}] }
 // The handler strips the path from the URL (if it ends with /api/tone-alert),
 // appends /api/sync-tone-sets, and forwards the request.

@@ -672,7 +672,7 @@ export class RdioScannerAdminConfigComponent implements OnDestroy, OnInit {
                             }
                         }
 
-                        // Preserve TonesToActive downstream fields
+                        // Preserve ThinLine 911 downstream fields
                         converted.downstreamEnabled = toneSet.downstreamEnabled || false;
                         if (toneSet.keywordsText && String(toneSet.keywordsText).trim()) {
                             const kws = String(toneSet.keywordsText).split(',').map((k: string) => k.trim()).filter((k: string) => k.length > 0);

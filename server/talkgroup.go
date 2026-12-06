@@ -38,7 +38,7 @@ type Talkgroup struct {
 	TalkgroupRef            uint
 	ToneDetectionEnabled     bool
 	ToneSets                 []ToneSet
-	// Per-channel TonesToActive forwarding (forwards all tone sets for this talkgroup)
+	// Per-channel ThinLine 911 forwarding (forwards all tone sets for this talkgroup)
 	ToneDownstreamEnabled bool   `json:"toneDownstreamEnabled"`
 	ToneDownstreamURL     string `json:"toneDownstreamURL"`
 	ToneDownstreamAPIKey  string `json:"toneDownstreamAPIKey"`
@@ -186,7 +186,7 @@ func (talkgroup *Talkgroup) FromMap(m map[string]any) *Talkgroup {
 		}
 	}
 
-	// Parse per-channel TonesToActive forwarding
+	// Parse per-channel ThinLine 911 forwarding
 	switch v := m["toneDownstreamEnabled"].(type) {
 	case bool:
 		talkgroup.ToneDownstreamEnabled = v
@@ -322,7 +322,7 @@ func (talkgroup *Talkgroup) MarshalJSON() ([]byte, error) {
 		}
 	}
 
-	// Include per-channel TonesToActive forwarding
+	// Include per-channel ThinLine 911 forwarding
 	m["toneDownstreamEnabled"] = talkgroup.ToneDownstreamEnabled
 	if talkgroup.ToneDownstreamURL != "" {
 		m["toneDownstreamURL"] = talkgroup.ToneDownstreamURL

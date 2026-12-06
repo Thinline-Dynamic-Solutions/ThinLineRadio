@@ -2361,7 +2361,7 @@ func migrateEnhancedDuplicateDetection(db *Database) error {
 		return formatError(err, query)
 	}
 
-	// Add per-channel TonesToActive downstream columns to talkgroups table
+	// Add per-channel ThinLine 911 downstream columns to talkgroups table
 	query = `ALTER TABLE "talkgroups" ADD COLUMN IF NOT EXISTS "toneDownstreamEnabled" boolean NOT NULL DEFAULT false`
 	if _, err := db.Sql.Exec(query); err != nil {
 		return formatError(err, query)

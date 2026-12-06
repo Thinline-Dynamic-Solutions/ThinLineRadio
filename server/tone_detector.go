@@ -56,9 +56,9 @@ type ToneSet struct {
 	LongTone    *ToneSpec `json:"longTone"`    // Long tone specification (optional)
 	Tolerance   float64   `json:"tolerance"`   // Frequency tolerance in Hz (default: ±10Hz)
 	MinDuration float64   `json:"minDuration"` // Minimum duration in seconds to be considered valid
-	// TonesToActive downstream forwarding (per tone set)
+	// ThinLine 911 downstream forwarding (per tone set)
 	DownstreamEnabled bool   `json:"downstreamEnabled"` // Forward alerts for this tone set to an external endpoint
-	DownstreamURL     string `json:"downstreamURL"`     // Destination URL (TonesToActive server)
+	DownstreamURL     string `json:"downstreamURL"`     // Destination URL (ThinLine 911 server)
 	DownstreamAPIKey  string `json:"downstreamAPIKey"`  // API key sent in X-API-Key header
 	// Incident mapping jurisdiction (takes priority over parent talkgroup geo when this tone set matches)
 	GeoCity         string  `json:"geoCity"`
