@@ -3207,9 +3207,29 @@ func (api *Api) CreateCheckoutSessionHandler(w http.ResponseWriter, r *http.Requ
 	} else if reuseCustomerID != "" {
 		params.Customer = stripe.String(reuseCustomerID)
 		log.Printf("Reusing Stripe customer %s found by email for user: %s", reuseCustomerID, request.Email)
+	} else if cust, err := customer.New(&stripe.CustomerParams{
+		Email: stripe.String(user.Email),
+		Name:  stripe.String(strings.TrimSpace(user.FirstName + " " + user.LastName)),
+	}); err == nil {
+		// Listeners who signed up without a paid tier (e.g. a free tier) have
+		// no Stripe customer yet. Create one, as signup does for paid tiers:
+		// Checkout's customer_update (needed to save the billing address for
+		// automatic tax) is only accepted together with a customer.
+		user.StripeCustomerId = cust.ID
+		api.Controller.Users.Update(user)
+		if err := api.Controller.Users.WriteSubscriptionState(user, api.Controller.Database); err != nil {
+			log.Printf("Checkout for %s: failed to save new Stripe customer %s: %v", user.Email, cust.ID, err)
+		}
+		params.Customer = stripe.String(cust.ID)
+		log.Printf("Created Stripe customer %s for checkout by %s", cust.ID, user.Email)
 	} else {
+		log.Printf("Checkout for %s: failed to create Stripe customer, using email instead: %v", user.Email, err)
 		params.CustomerEmail = stripe.String(request.Email)
-		log.Printf("Using customer email for checkout session: %s", request.Email)
+		if params.CustomerUpdate != nil {
+			// customer_update needs a customer; collect the address for tax instead.
+			params.CustomerUpdate = nil
+			params.BillingAddressCollection = stripe.String(string(stripe.CheckoutSessionBillingAddressCollectionRequired))
+		}
 	}
 
 	checkoutSession, err := checkoutsession.New(params)

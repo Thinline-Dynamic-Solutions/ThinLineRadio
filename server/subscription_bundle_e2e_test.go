@@ -30,6 +30,8 @@ type fakeStripe struct {
 	lastPreview      url.Values
 	upcomingOverride map[string]any
 	noTaxLocation    bool // refuse automatic tax like a customer with no address
+	failCustomers    bool // refuse to create customers
+	customersCreated int
 	nextItem         int
 }
 
@@ -179,7 +181,19 @@ func (f *fakeStripe) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			map[string]any{"object": "line_item", "type": "invoiceitem", "amount": 300, "proration": true, "invoice_item": "ii_pending", "description": "Pending from an earlier change"},
 			map[string]any{"object": "line_item", "type": "subscription", "amount": 2000, "proration": false, "description": "Next period"},
 		}}})
+	case parts[0] == "customers" && len(parts) == 1 && r.Method == http.MethodPost:
+		if f.failCustomers {
+			writeJSON(w, 500, map[string]any{"error": map[string]any{"type": "api_error", "message": "customer creation failed"}})
+			return
+		}
+		f.customersCreated++
+		writeJSON(w, 200, map[string]any{"id": fmt.Sprintf("cus_new%d", f.customersCreated), "object": "customer", "email": r.Form.Get("email")})
 	case parts[0] == "checkout" && len(parts) == 2 && parts[1] == "sessions" && r.Method == http.MethodPost:
+		if r.Form.Get("customer_update[address]") != "" && r.Form.Get("customer") == "" {
+			// Stripe only accepts customer_update together with a customer.
+			writeJSON(w, 400, map[string]any{"error": map[string]any{"type": "invalid_request_error", "message": "`customer_update` can only be used with `customer`."}})
+			return
+		}
 		f.lastCheckout = r.Form
 		writeJSON(w, 200, map[string]any{"id": "cs_test_1", "object": "checkout.session", "url": "https://checkout.test/cs_test_1"})
 	default:
@@ -1122,4 +1136,51 @@ func TestIntervalSwitchAllAccess(t *testing.T) {
 		t.Fatalf("switch: %d %v", code, res)
 	}
 	expectPrices(t, e.fake.priceSummary("sub_1"), map[string]int64{"price_all_y": 1})
+}
+
+// A listener with no Stripe customer (e.g. signed up on a free tier) buying a
+// bundle with automatic tax: checkout creates and links a customer first,
+// because Stripe only accepts customer_update with a customer.
+func TestCheckoutCreatesCustomerForListenerWithoutOne(t *testing.T) {
+	e := setupBundleE2E(t)
+	e.api.Controller.Options.SubscriptionBundles[0].TaxMode = "automatic"
+	for _, id := range []uint64{1, 2} {
+		e.api.Controller.UserGroups.Get(id).TaxMode = "automatic"
+	}
+	u := &User{Id: 4, Email: "free@example.com", FirstName: "Free", LastName: "Listener", Verified: true, Pin: "4444", UserGroupId: 300}
+	u.SetGroupIds([]uint64{300})
+	e.api.Controller.Users.Add(u)
+	checkout := func() (int, map[string]any) {
+		return e.post(t, e.api.CreateCheckoutSessionHandler, "/api/stripe/create-checkout-session", map[string]any{
+			"email": "free@example.com", "successUrl": "https://x/ok", "cancelUrl": "https://x/cancel",
+			"items": []map[string]any{{"groupId": 1, "priceId": "price_c1_m"}, {"groupId": 2, "priceId": "price_c2_m"}},
+		})
+	}
+	code, res := checkout()
+	if code != 200 || res["checkoutUrl"] == nil {
+		t.Fatalf("checkout: %d %v", code, res)
+	}
+	f := e.fake.lastCheckout
+	if f.Get("customer") != "cus_new1" || f.Get("customer_email") != "" || f.Get("customer_update[address]") != "auto" {
+		t.Fatalf("checkout should use the new customer with customer_update: customer=%q email=%q update=%q", f.Get("customer"), f.Get("customer_email"), f.Get("customer_update[address]"))
+	}
+	if u.StripeCustomerId != "cus_new1" {
+		t.Fatalf("new customer should be linked to the user, got %q", u.StripeCustomerId)
+	}
+	// A second checkout reuses the linked customer.
+	if code, res := checkout(); code != 200 || res["checkoutUrl"] == nil || e.fake.customersCreated != 1 || e.fake.lastCheckout.Get("customer") != "cus_new1" {
+		t.Fatalf("second checkout should reuse the customer: %d %v created=%d", code, res, e.fake.customersCreated)
+	}
+
+	// If Stripe can't create the customer, checkout still works by email and
+	// collects the billing address instead of sending customer_update.
+	u.StripeCustomerId = ""
+	e.fake.failCustomers = true
+	if code, res := checkout(); code != 200 || res["checkoutUrl"] == nil {
+		t.Fatalf("fallback checkout: %d %v", code, res)
+	}
+	f = e.fake.lastCheckout
+	if f.Get("customer") != "" || f.Get("customer_email") != "free@example.com" || f.Get("customer_update[address]") != "" || f.Get("billing_address_collection") != "required" {
+		t.Fatalf("fallback form: customer=%q email=%q update=%q bac=%q", f.Get("customer"), f.Get("customer_email"), f.Get("customer_update[address]"), f.Get("billing_address_collection"))
+	}
 }
