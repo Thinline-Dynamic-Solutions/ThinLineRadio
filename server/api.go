@@ -3115,7 +3115,21 @@ func (api *Api) CreateCheckoutSessionHandler(w http.ResponseWriter, r *http.Requ
 			reuseCustomerID = cid
 		}
 		hadSubscription = hadSubscription || hadAny
-		if live == nil || live.ID == user.StripeSubscriptionId {
+		if live == nil {
+			continue
+		}
+		if live.ID == user.StripeSubscriptionId {
+			// The linked subscription can't be changed until its unpaid
+			// invoice is settled, and a checkout here would start a second
+			// subscription for the same listener.
+			if subscriptionNeedsPayment(live) {
+				log.Printf("Checkout for %s: refusing a new subscription while %s is %s", user.Email, live.ID, live.Status)
+				w.Header().Set("Content-Type", "application/json")
+				json.NewEncoder(w).Encode(map[string]interface{}{
+					"error": paymentProblemMessage,
+				})
+				return
+			}
 			continue
 		}
 
@@ -3130,7 +3144,7 @@ func (api *Api) CreateCheckoutSessionHandler(w http.ResponseWriter, r *http.Requ
 			})
 		} else {
 			json.NewEncoder(w).Encode(map[string]interface{}{
-				"error": "You already have a subscription with a payment problem. Use Manage Billing to update your payment method.",
+				"error": paymentProblemMessage,
 			})
 		}
 		return
@@ -5273,8 +5287,14 @@ func (api *Api) SubscriptionGroupAddHandler(w http.ResponseWriter, r *http.Reque
 
 	// Branch A: active/trialing subscription → add a line item with proration.
 	if user.StripeSubscriptionId != "" {
-		if sub, err := subscription.Get(user.StripeSubscriptionId, nil); err == nil &&
-			(sub.Status == "active" || sub.Status == "trialing") {
+		sub, err := subscription.Get(user.StripeSubscriptionId, nil)
+		if err == nil && subscriptionNeedsPayment(sub) {
+			// Past due: pay the open invoice first. A checkout would start a
+			// second subscription.
+			api.exitWithJSONError(w, http.StatusConflict, paymentProblemMessage)
+			return
+		}
+		if err == nil && subscriptionChangeable(sub) {
 			env := api.newBundleEnv()
 			if b, isCeiling := env.bundleForGroup(group.Id); b != nil {
 				lines := subLinesFrom(sub)

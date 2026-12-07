@@ -943,7 +943,13 @@
                     Manage billing
                   </button>
                 }
-                @if ((!accountInfo.stripeSubscriptionId || (accountInfo.subscriptionStatus !== 'active' && accountInfo.subscriptionStatus !== 'trialing')) && accountInfo.billingRequired && !isGroupAdminManaged()) {
+                @if (paymentProblem() && !isGroupAdminManaged()) {
+                  <button mat-flat-button color="primary" type="button" (click)="openBillingPortal()">
+                    <mat-icon>credit_card</mat-icon>
+                    Update payment method
+                  </button>
+                }
+                @if ((!accountInfo.stripeSubscriptionId || (accountInfo.subscriptionStatus !== 'active' && accountInfo.subscriptionStatus !== 'trialing')) && accountInfo.billingRequired && !isGroupAdminManaged() && !paymentProblem()) {
                   <button mat-flat-button color="primary" type="button" (click)="openCheckout()">
                     <mat-icon>add_card</mat-icon>
                     Subscribe
@@ -951,6 +957,9 @@
                 }
               </div>
             </div>
+            @if (paymentProblem() && !isGroupAdminManaged()) {
+              <div class="note note--block">Your last payment didn't go through. Update your payment method to keep your plan. Plan changes are available again once it's paid.</div>
+            }
             @if (accountInfo.intervalSwitch && accountInfo.stripeSubscriptionId && !isGroupAdminManaged() && (accountInfo.subscriptionStatus === 'active' || accountInfo.subscriptionStatus === 'trialing')) {
               <div class="setting-row">
                 <div class="setting-row__text">
