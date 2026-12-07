@@ -17,6 +17,9 @@
 
 ### Improved
 
+- **Faster startup on servers with a lot of calls**
+  - A startup check counted every stored call before the server would answer, which took about a minute on large servers. It now stops at the first call it finds, so it's instant.
+
 - **Tone forwarding to ThinLine 911**
   - Renamed from TonesToActive to ThinLine 911. Turning it on fills in the ThinLine 911 address.
   - Retries for about a minute, and falls back to the direct server addresses when Cloudflare is down.

@@ -347,13 +347,15 @@ func migrateCallsRefs(db *Database) error {
 		query string
 		tx    *sql.Tx
 		count int
+		done  bool
 	)
 
 	formatError := errorFormatter("migration", "migrateCallsRefs")
 
-	// Check if columns already exist and have data
-	query = `SELECT COUNT(*) FROM "calls" WHERE "systemRef" > 0 AND "talkgroupRef" > 0`
-	if err = db.Sql.QueryRow(query).Scan(&count); err == nil && count > 0 {
+	// Runs on every startup: stop at the first migrated call instead of
+	// counting the whole table, which takes about a minute on big servers.
+	query = `SELECT EXISTS (SELECT 1 FROM "calls" WHERE "systemRef" > 0 AND "talkgroupRef" > 0)`
+	if err = db.Sql.QueryRow(query).Scan(&done); err == nil && done {
 		// Already migrated
 		return nil
 	}
