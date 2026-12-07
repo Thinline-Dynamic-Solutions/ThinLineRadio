@@ -131,7 +131,7 @@ func (client *Client) Init(controller *Controller, request *http.Request, conn *
 	client.Send = make(chan *Message, 8192)
 	client.request = request
 	if request != nil && controller.ListenLinks != nil {
-		client.ListenLink = controller.ListenLinks.Lookup(request.URL.Query().Get("link"))
+		client.ListenLink = controller.ListenLinks.Lookup(request.URL.Query().Get("link"), request.URL.Query().Get("pass"))
 	}
 	controller.noteListenerConnect(client)
 
@@ -375,9 +375,6 @@ func (client *Client) SendConfig(groups *Groups, options *Options, systems *Syst
 			"userRegistrationEnabled": options.UserRegistrationEnabled,
 			"stripePaywallEnabled":    options.StripePaywallEnabled,
 			"emailServiceEnabled":     options.EmailServiceEnabled,
-			"emailServiceApiKey":      options.EmailServiceApiKey,
-			"emailServiceDomain":      options.EmailServiceDomain,
-			"emailServiceTemplateId":  options.EmailServiceTemplateId,
 			"stripePublishableKey":    options.StripePublishableKey,
 			"pricingOptions":          pricingOptions,
 			"baseUrl":                 options.BaseUrl,

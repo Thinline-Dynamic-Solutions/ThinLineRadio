@@ -1,5 +1,26 @@
 # Change log
 
+## Version 26.12.08 - Not released yet
+
+### Security
+
+- **Listeners no longer receive server secrets**
+  - The configuration sent to every listener (including anyone on a share link) included the email service API key, domain, and template ID. They are no longer sent. **Change the email service API key after updating**, since any listener could have read the old one.
+  - Talkgroups sent to listeners included the tone forwarding URL and API key. They are no longer sent; tone forwarding itself is unchanged.
+
+### Added
+
+- **Share links that only work in the ThinLine 911 app**
+  - New **Only in the ThinLine 911 app** switch on each share link. When it's on, the link gets its own app key (shown on the link with **Copy** and **New key**).
+  - ThinLine 911 uses the key to give its app a short-lived signed pass. Without a valid pass the link acts as if it doesn't exist, so a copied link does nothing in a browser or another app.
+  - Passes can't be valid for more than 24 hours. **New key** cuts off the old one right away.
+
+### Improved
+
+- **Tone forwarding to ThinLine 911**
+  - Renamed from TonesToActive to ThinLine 911. Turning it on fills in the ThinLine 911 address.
+  - Retries for about a minute, and falls back to the direct server addresses when Cloudflare is down.
+
 ## Version 26.12.07 - Released December 1, 2026
 
 ### Improved

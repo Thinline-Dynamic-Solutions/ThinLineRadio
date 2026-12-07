@@ -39,6 +39,8 @@ interface ShareLink {
   createdAt: number;
   active: boolean;
   listeners: number;
+  appOnly: boolean;
+  appKey: string;
 }
 
 @Component({
@@ -74,6 +76,7 @@ export class RdioScannerAdminShareLinksComponent implements OnInit {
       delay: [30, [Validators.min(0)]],
       expiresOn: [''],
       enabled: [true],
+      appOnly: [false],
       features: this.fb.group({
         liveFeed: [true],
         replay: [false],
@@ -121,6 +124,7 @@ export class RdioScannerAdminShareLinksComponent implements OnInit {
       delay: 30,
       expiresOn: '',
       enabled: true,
+      appOnly: false,
       features: { liveFeed: true, replay: false, channels: false, settings: false },
     });
     this.showForm = true;
@@ -135,6 +139,7 @@ export class RdioScannerAdminShareLinksComponent implements OnInit {
       delay: link.delay,
       expiresOn: link.expiresAt ? new Date(link.expiresAt * 1000).toISOString().slice(0, 10) : '',
       enabled: link.enabled,
+      appOnly: !!link.appOnly,
       features: {
         liveFeed: link.features?.liveFeed !== false,
         replay: !!link.features?.replay,
@@ -201,6 +206,7 @@ export class RdioScannerAdminShareLinksComponent implements OnInit {
       delay: Math.max(0, Number(v.delay) || 0),
       expiresAt,
       enabled: !!v.enabled,
+      appOnly: !!v.appOnly,
       features: {
         liveFeed: !!v.features.liveFeed,
         replay: !!v.features.replay,
@@ -246,6 +252,28 @@ export class RdioScannerAdminShareLinksComponent implements OnInit {
       next: () => this.load(),
       error: (err) => this.snackBar.open(err.error?.error || 'Could not update the link', 'Close', { duration: 4000 }),
     });
+  }
+
+  /** Makes a new app key; ThinLine 911 has to be given the new one. */
+  newAppKey(link: ShareLink): void {
+    if (!confirm(`Make a new app key for "${link.name}"? The ThinLine 911 app stops working on this link until the new key is entered in ThinLine 911.`)) {
+      return;
+    }
+    const body = { name: link.name, systemAccess: link.systemAccess, delay: link.delay, expiresAt: link.expiresAt, newAppKey: true };
+    this.http.put<ShareLink>(`/api/admin/listen-links/${link.id}`, body, { headers: this.adminService.getAuthHeaders() }).subscribe({
+      next: (updated) => {
+        if (this.editing?.id === link.id) {
+          this.editing = updated;
+        }
+        this.load();
+      },
+      error: (err) => this.snackBar.open(err.error?.error || 'Could not make a new key', 'Close', { duration: 4000 }),
+    });
+  }
+
+  async copyAppKey(link: ShareLink): Promise<void> {
+    const ok = await copyText(link.appKey);
+    this.snackBar.open(ok ? 'App key copied' : 'Select the key and copy it manually', 'Close', { duration: ok ? 2500 : 6000 });
   }
 
   remove(link: ShareLink): void {

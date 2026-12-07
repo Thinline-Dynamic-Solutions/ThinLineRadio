@@ -8,7 +8,11 @@
 package main
 
 import (
+	"crypto/hmac"
 	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -34,7 +38,49 @@ type ListenLink struct {
 	ExpiresAt    int64  `json:"expiresAt"`
 	CreatedAt    int64  `json:"createdAt"`
 
+	// AppOnly links work only in the ThinLine 911 app, which connects with a
+	// short-lived pass signed with AppKey (see ValidPass). Opened anywhere
+	// else, the link acts as if it doesn't exist.
+	AppOnly bool   `json:"appOnly"`
+	AppKey  string `json:"-"`
+
 	scope *UserGroup
+}
+
+// listenLinkPassMaxLife caps how far ahead a pass may expire, so a leaked
+// pass stops working soon even if its signer picked a long life.
+const listenLinkPassMaxLife = 24 * time.Hour
+
+// ValidPass checks a ThinLine 911 pass: "<unix expiry>.<hex HMAC-SHA256 of
+// token + "." + expiry, keyed with AppKey>".
+func (link *ListenLink) ValidPass(pass string) bool {
+	if link == nil || link.AppKey == "" {
+		return false
+	}
+	exp, sig, ok := strings.Cut(strings.TrimSpace(pass), ".")
+	if !ok {
+		return false
+	}
+	at, err := strconv.ParseInt(exp, 10, 64)
+	now := time.Now()
+	if err != nil || at < now.Unix() || at > now.Add(listenLinkPassMaxLife).Unix() {
+		return false
+	}
+	got, err := hex.DecodeString(sig)
+	if err != nil {
+		return false
+	}
+	mac := hmac.New(sha256.New, []byte(link.AppKey))
+	mac.Write([]byte(link.Token + "." + exp))
+	return subtle.ConstantTimeCompare(got, mac.Sum(nil)) == 1
+}
+
+func newListenLinkAppKey() (string, error) {
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(b), nil
 }
 
 func (link *ListenLink) Active() bool {
@@ -81,11 +127,11 @@ func NewListenLinks() *ListenLinks {
 	return &ListenLinks{byId: map[uint64]*ListenLink{}, byToken: map[string]*ListenLink{}}
 }
 
-const listenLinkColumns = `"listenLinkId", "token", "name", "systemAccess", "delay", "features", "enabled", "expiresAt", "createdAt"`
+const listenLinkColumns = `"listenLinkId", "token", "name", "systemAccess", "delay", "features", "enabled", "expiresAt", "createdAt", "appOnly", "appKey"`
 
 func scanListenLink(scan func(dest ...any) error) (*ListenLink, error) {
 	link := &ListenLink{}
-	if err := scan(&link.Id, &link.Token, &link.Name, &link.SystemAccess, &link.Delay, &link.Features, &link.Enabled, &link.ExpiresAt, &link.CreatedAt); err != nil {
+	if err := scan(&link.Id, &link.Token, &link.Name, &link.SystemAccess, &link.Delay, &link.Features, &link.Enabled, &link.ExpiresAt, &link.CreatedAt, &link.AppOnly, &link.AppKey); err != nil {
 		return nil, err
 	}
 	link.buildScope()
@@ -120,8 +166,9 @@ func (links *ListenLinks) Load(db *Database) error {
 	return nil
 }
 
-// Lookup returns the link for a token only while it is enabled and unexpired.
-func (links *ListenLinks) Lookup(token string) *ListenLink {
+// Lookup returns the link for a token only while it is enabled and unexpired,
+// and for an app-only link only with a valid ThinLine 911 pass.
+func (links *ListenLinks) Lookup(token, pass string) *ListenLink {
 	if links == nil {
 		return nil
 	}
@@ -132,7 +179,7 @@ func (links *ListenLinks) Lookup(token string) *ListenLink {
 	links.mutex.RLock()
 	link := links.byToken[token]
 	links.mutex.RUnlock()
-	if !link.Active() {
+	if !link.Active() || (link.AppOnly && !link.ValidPass(pass)) {
 		return nil
 	}
 	return link
@@ -179,9 +226,9 @@ func (links *ListenLinks) Add(link *ListenLink, db *Database) error {
 		link.Token = token
 		link.CreatedAt = time.Now().Unix()
 		err = db.Sql.QueryRow(
-			`INSERT INTO "listenLinks" ("token", "name", "systemAccess", "delay", "features", "enabled", "expiresAt", "createdAt")
-			 VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING "listenLinkId"`,
-			link.Token, link.Name, link.SystemAccess, link.Delay, link.Features, link.Enabled, link.ExpiresAt, link.CreatedAt,
+			`INSERT INTO "listenLinks" ("token", "name", "systemAccess", "delay", "features", "enabled", "expiresAt", "createdAt", "appOnly", "appKey")
+			 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING "listenLinkId"`,
+			link.Token, link.Name, link.SystemAccess, link.Delay, link.Features, link.Enabled, link.ExpiresAt, link.CreatedAt, link.AppOnly, link.AppKey,
 		).Scan(&link.Id)
 		if err == nil {
 			link.buildScope()
@@ -200,8 +247,8 @@ func (links *ListenLinks) Add(link *ListenLink, db *Database) error {
 
 func (links *ListenLinks) Update(link *ListenLink, db *Database) error {
 	if _, err := db.Sql.Exec(
-		`UPDATE "listenLinks" SET "name" = $1, "systemAccess" = $2, "delay" = $3, "features" = $4, "enabled" = $5, "expiresAt" = $6 WHERE "listenLinkId" = $7`,
-		link.Name, link.SystemAccess, link.Delay, link.Features, link.Enabled, link.ExpiresAt, link.Id,
+		`UPDATE "listenLinks" SET "name" = $1, "systemAccess" = $2, "delay" = $3, "features" = $4, "enabled" = $5, "expiresAt" = $6, "appOnly" = $7, "appKey" = $8 WHERE "listenLinkId" = $9`,
+		link.Name, link.SystemAccess, link.Delay, link.Features, link.Enabled, link.ExpiresAt, link.AppOnly, link.AppKey, link.Id,
 	); err != nil {
 		return err
 	}
@@ -244,6 +291,14 @@ func migrateListenLinks(db *Database) error {
 	if err != nil {
 		return fmt.Errorf("migrateListenLinks: %w", err)
 	}
+	for _, q := range []string{
+		`ALTER TABLE "listenLinks" ADD COLUMN IF NOT EXISTS "appOnly" boolean NOT NULL DEFAULT false`,
+		`ALTER TABLE "listenLinks" ADD COLUMN IF NOT EXISTS "appKey" text NOT NULL DEFAULT ''`,
+	} {
+		if _, err := db.Sql.Exec(q); err != nil {
+			return fmt.Errorf("migrateListenLinks: %w", err)
+		}
+	}
 	return nil
 }
 
@@ -285,6 +340,8 @@ type listenLinkRequest struct {
 	Features     *UserGroupFeatures `json:"features"`
 	Enabled      *bool              `json:"enabled"`
 	ExpiresAt    int64              `json:"expiresAt"`
+	AppOnly      *bool              `json:"appOnly"`
+	NewAppKey    bool               `json:"newAppKey"`
 }
 
 func listenLinkJSON(link *ListenLink, listeners int) map[string]any {
@@ -300,6 +357,8 @@ func listenLinkJSON(link *ListenLink, listeners int) map[string]any {
 		"createdAt":    link.CreatedAt,
 		"active":       link.Active(),
 		"listeners":    listeners,
+		"appOnly":      link.AppOnly,
+		"appKey":       link.AppKey,
 	}
 }
 
@@ -378,6 +437,17 @@ func (api *Api) AdminListenLinksHandler(w http.ResponseWriter, r *http.Request) 
 		}
 		if req.Enabled != nil {
 			link.Enabled = *req.Enabled
+		}
+		if req.AppOnly != nil {
+			link.AppOnly = *req.AppOnly
+		}
+		if link.AppOnly && (link.AppKey == "" || req.NewAppKey) {
+			key, err := newListenLinkAppKey()
+			if err != nil {
+				api.exitWithError(w, http.StatusInternalServerError, err.Error())
+				return
+			}
+			link.AppKey = key
 		}
 
 		var err error

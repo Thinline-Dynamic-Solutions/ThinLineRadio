@@ -658,9 +658,6 @@ func (systems *Systems) GetScopedSystems(client *Client, groups *Groups, tags *T
 				"tag":                     tag.Label,
 				"type":                    rawTalkgroup.Kind,
 				"toneDetectionEnabled":    rawTalkgroup.ToneDetectionEnabled,
-				"toneDownstreamEnabled":   rawTalkgroup.ToneDownstreamEnabled,
-				"toneDownstreamURL":       rawTalkgroup.ToneDownstreamURL,
-				"toneDownstreamAPIKey":    rawTalkgroup.ToneDownstreamAPIKey,
 				"alertsEnabled":           rawTalkgroup.AlertsEnabled,
 			}
 

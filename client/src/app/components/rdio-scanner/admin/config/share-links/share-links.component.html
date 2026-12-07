@@ -58,6 +58,27 @@
       </div>
       <p class="mat-caption">Alerts, transcripts, stats and the map need a signed-in account, so they're always locked on a share link.</p>
 
+      <mat-slide-toggle formControlName="appOnly">Only in the ThinLine 911 app</mat-slide-toggle>
+      <p class="mat-caption">
+        The link stops working in browsers and other apps. ThinLine 911 needs this link's app key,
+        shown here after you save.
+      </p>
+      @if (form.value.appOnly && editing?.appKey) {
+        <div class="channels-row">
+          <div>
+            <div class="field-label">App key (give this to ThinLine 911)</div>
+            <div class="channels-summary"><code>{{ editing!.appKey }}</code></div>
+          </div>
+          <div>
+            <button mat-stroked-button type="button" (click)="copyAppKey(editing!)">
+              <mat-icon>content_copy</mat-icon>
+              Copy
+            </button>
+            <button mat-button type="button" (click)="newAppKey(editing!)">New key</button>
+          </div>
+        </div>
+      }
+
       <mat-slide-toggle formControlName="enabled">Link is on</mat-slide-toggle>
 
       <div class="form-actions">
@@ -92,7 +113,12 @@
       <tbody>
         @for (link of links; track link.id) {
           <tr [class.is-off]="!link.active">
-            <td class="name">{{ link.name }}</td>
+            <td class="name">
+              {{ link.name }}
+              @if (link.appOnly) {
+                <div class="mat-caption">ThinLine 911 app only</div>
+              }
+            </td>
             <td>
               <button type="button" class="url-btn" (click)="copy(link)" matTooltip="Copy link">
                 <span>/l/{{ link.token }}</span>

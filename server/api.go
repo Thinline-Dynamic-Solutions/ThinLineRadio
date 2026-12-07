@@ -135,7 +135,7 @@ func (api *Api) ReadyHandler(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		var link *ListenLink
 		if token := r.URL.Query().Get("link"); token != "" {
-			link = api.Controller.ListenLinks.Lookup(token)
+			link = api.Controller.ListenLinks.Lookup(token, r.URL.Query().Get("pass"))
 		}
 		freeListening := api.Controller.anonymousAllowed(link)
 		upgradeAvailable := freeListening && api.Controller.UserGroups != nil &&
