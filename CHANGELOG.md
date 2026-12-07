@@ -15,6 +15,12 @@
   - ThinLine 911 uses the key to give its app a short-lived signed pass. Without a valid pass the link acts as if it doesn't exist, so a copied link does nothing in a browser or another app.
   - Passes can't be valid for more than 24 hours. **New key** cuts off the old one right away.
 
+### Fixed
+
+- **Share links now always show only what the link allows**
+  - Opening a share link in a browser that was already signed in used that account's access instead, so Alerts, Transcripts, Stats and Map showed up. A share link tab now ignores the saved sign-in and looks exactly like it does for a visitor.
+  - Signing in from a share link tab (for example with **Sign up to unlock**) leaves the link and uses the account's own access.
+
 ### Improved
 
 - **Faster startup on servers with a lot of calls**

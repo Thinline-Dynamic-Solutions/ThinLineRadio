@@ -25,7 +25,7 @@ import { takeWhile } from 'rxjs/operators';
 import { AppUpdateService } from '../../shared/update/update.service';
 import { PriorityPlayService } from './priority-play.service';
 import { setInstanceTimeZone } from './instance-time';
-import { withListenLink } from './listen-link';
+import { clearListenLinkToken, listenLinkToken, withListenLink } from './listen-link';
 import {
     RdioScannerAvoidOptions,
     RdioScannerBeepStyle,
@@ -837,13 +837,19 @@ export class RdioScannerService implements OnDestroy {
         window?.localStorage?.setItem(RdioScannerService.LOCAL_STORAGE_KEY_PUBLIC_API_ENABLED, String(!!value));
     }
 
+    /** A share-link tab shows only what the link allows, even when this browser is signed in. */
     readPin(): string | undefined {
+        if (listenLinkToken()) {
+            return undefined;
+        }
         const pin = window?.localStorage?.getItem(RdioScannerService.LOCAL_STORAGE_KEY_PIN);
 
         return pin ? window.atob(pin) : undefined;
     }
 
+    /** Signing in leaves the share link so the account's own access applies. */
     savePin(pin: string): void {
+        clearListenLinkToken();
         window?.localStorage?.setItem(RdioScannerService.LOCAL_STORAGE_KEY_PIN, window.btoa(pin));
     }
 

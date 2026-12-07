@@ -23,8 +23,14 @@ export function listenLinkToken(): string | null {
     return sessionStorage.getItem(STORAGE_KEY);
 }
 
+/** Leaves the share link: forgets the token and drops ?link= from the address. */
 export function clearListenLinkToken(): void {
     sessionStorage.removeItem(STORAGE_KEY);
+    const url = new URL(window.location.href);
+    if (url.searchParams.has('link')) {
+        url.searchParams.delete('link');
+        window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
+    }
 }
 
 /** Appends ?link= (or &link=) when a share link is active. */
