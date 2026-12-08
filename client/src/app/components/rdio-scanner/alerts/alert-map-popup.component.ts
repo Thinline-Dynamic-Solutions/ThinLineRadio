@@ -16,6 +16,7 @@ import {
 } from '@angular/core';
 import * as L from 'leaflet';
 import packageInfo from '../../../../../package.json';
+import { BASEMAP_ATTRIBUTION, basemapTileUrl } from '../mapping/basemap';
 
 const TILE_CACHE_BUST = packageInfo.version;
 const START_ZOOM = 17;
@@ -53,8 +54,7 @@ export class RdioScannerAlertMapPopupComponent implements AfterViewInit, OnDestr
         }
         const lat = Number(this.lat);
         const lon = Number(this.lon);
-        const style = this.storedMapStyle();
-        const maxZoom = style === 'dark' ? 16 : 18;
+        const maxZoom = 18;
         L.DomEvent.disableScrollPropagation(el);
         L.DomEvent.disableClickPropagation(el);
         this.map = L.map(el, {
@@ -72,7 +72,7 @@ export class RdioScannerAlertMapPopupComponent implements AfterViewInit, OnDestr
             inertia: false,
             bounceAtZoomLimits: false,
         });
-        L.tileLayer(`/api/map/tiles/${style}/{z}/{x}/{y}.png?v=${TILE_CACHE_BUST}`, {
+        L.tileLayer(basemapTileUrl(TILE_CACHE_BUST), {
             maxZoom,
             maxNativeZoom: maxZoom,
             updateWhenZooming: false,
@@ -80,9 +80,7 @@ export class RdioScannerAlertMapPopupComponent implements AfterViewInit, OnDestr
             keepBuffer: 1,
             updateInterval: 250,
             crossOrigin: true,
-            attribution: style === 'voyager'
-                ? '&copy; OpenStreetMap contributors'
-                : 'Tiles &copy; Esri',
+            attribution: BASEMAP_ATTRIBUTION,
         }).addTo(this.map);
         L.marker([lat, lon], {
             icon: L.divIcon({
@@ -111,17 +109,5 @@ export class RdioScannerAlertMapPopupComponent implements AfterViewInit, OnDestr
 
     close(): void {
         this.closed.emit();
-    }
-
-    private storedMapStyle(): 'voyager' | 'dark' | 'satellite' {
-        try {
-            const stored = localStorage.getItem('tlr-incident-map-style');
-            if (stored === 'voyager' || stored === 'dark' || stored === 'satellite') {
-                return stored;
-            }
-        } catch {
-            // ignore
-        }
-        return 'voyager';
     }
 }

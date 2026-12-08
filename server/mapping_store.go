@@ -61,10 +61,6 @@ type MappingIntegration struct {
 	NewPinToneEnabled bool `json:"newPinToneEnabled"`
 	// NewPinToneSound is an AlertSoundService id (ding, pop, quiet, …).
 	NewPinToneSound string `json:"newPinToneSound"`
-	// MapBasemapProvider selects tile upstreams: "default" (OSM/Esri) or "mapbox".
-	MapBasemapProvider string `json:"mapBasemapProvider"`
-	// MapboxAccessToken is used server-side by the tile proxy only; never emitted to clients.
-	MapboxAccessToken string `json:"mapboxAccessToken"`
 	// IncidentGroupingEnabled groups a dispatch call and the radio traffic that
 	// follows it (same address, or a unit already on the incident) into one
 	// incident with a feed card. See incident_groups.go.

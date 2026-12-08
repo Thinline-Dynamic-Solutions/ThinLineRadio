@@ -76,7 +76,7 @@
           [attr.aria-expanded]="moreFiltersOpen"
           (click)="toggleMoreFilters()">
           <mat-icon>{{ moreFiltersOpen ? 'expand_less' : 'tune' }}</mat-icon>
-          Map &amp; weather
+          Weather
           @if (moreFiltersActive && !moreFiltersOpen) {
             <span class="toolbar-more-dot" aria-hidden="true"></span>
           }
@@ -135,18 +135,7 @@
     }
 
     @if (moreFiltersOpen) {
-      <div class="toolbar-row toolbar-row--more" role="region" aria-label="Map style and weather">
-        <div class="toolbar-group toolbar-group--map">
-          <span class="toolbar-label">Map style</span>
-          <select class="toolbar-control"
-            [ngModel]="mapStyle"
-            (ngModelChange)="onMapStyleChange($event)">
-            @for (opt of mapStyleOptions; track opt) {
-              <option [value]="opt.id">{{ opt.label }}</option>
-            }
-          </select>
-        </div>
-
+      <div class="toolbar-row toolbar-row--more" role="region" aria-label="Weather">
         <div class="toolbar-group toolbar-group--weather">
           <span class="toolbar-label">Weather</span>
           <div class="toolbar-weather-toggles">
@@ -183,9 +172,6 @@
   </div>
 
   <div class="incident-map-layout">
-    <rdio-scanner-incident-map-sidebar class="incident-map-layout__sidebar">
-    </rdio-scanner-incident-map-sidebar>
-
     <div #mapCanvas class="incident-map-canvas"></div>
 
     @if (pinEdit) {
