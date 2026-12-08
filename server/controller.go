@@ -77,6 +77,7 @@ type Controller struct {
 	AlertEngine                      *AlertEngine
 	IncidentMappingQueue             *IncidentMappingQueue
 	IncidentGroups                   *IncidentGroupEngine
+	SocialPosting                    *SocialPosting
 	HallucinationDetector            *HallucinationDetector
 	CentralManagement                *CentralManagementService
 	Health                           *HealthService
@@ -299,6 +300,7 @@ func NewController(config *Config) *Controller {
 	controller.AlertEngine = NewAlertEngine(controller)
 	controller.IncidentMappingQueue = NewIncidentMappingQueue(controller)
 	controller.IncidentGroups = NewIncidentGroupEngine(controller)
+	controller.SocialPosting = NewSocialPosting(controller)
 	controller.HallucinationDetector = NewHallucinationDetector(controller)
 
 	// Initialize rate limiting
@@ -3866,7 +3868,7 @@ func (controller *Controller) readAllData() error {
 		}
 	}
 
-	wg.Add(20)
+	wg.Add(21)
 	go readFunc(func() error { return controller.Apikeys.Read(controller.Database) }, "apikeys")
 	go readFunc(func() error { return controller.Dirwatches.Read(controller.Database) }, "dirwatches")
 	go readFunc(func() error { return controller.Downstreams.Read(controller.Database) }, "downstreams")
@@ -3884,6 +3886,7 @@ func (controller *Controller) readAllData() error {
 	go readFunc(func() error { return controller.DeviceTokens.Load(controller.Database) }, "deviceTokens")
 	go readFunc(func() error { return controller.DelayModeration.Read(controller.Database) }, "delayModerators")
 	go readFunc(func() error { return controller.AdminRoles.Read(controller.Database) }, "adminRoles")
+	go readFunc(func() error { return controller.SocialPosting.Read() }, "socialDestinations")
 
 	// Load performance caches
 	go readFunc(func() error { return controller.PreferencesCache.Read(controller.Database) }, "preferencesCache")
@@ -3914,6 +3917,9 @@ func (controller *Controller) readAllData() error {
 
 	// Group calls mapped while incident grouping was off or the server was down.
 	go controller.IncidentGroups.Backfill()
+
+	// Post incidents to social destinations with auto-post on.
+	go controller.SocialPosting.RunAuto()
 
 	// Update reconnection manager settings from options
 	if controller.ReconnectionMgr != nil {

@@ -291,6 +291,10 @@ export class RdioScannerAdminConfigComponent implements OnDestroy, OnInit {
             await this.adminService.loadSession();
         }
         this.ensureAllowedSection();
+        // Coming back from Connect with Facebook (/admin?social=…).
+        if (new URLSearchParams(window.location.search).has('social') && this.sectionAllowed('social-posting')) {
+            this.activeSection = 'social-posting';
+        }
 
         this.config = await this.adminService.getConfig();
 
@@ -324,6 +328,7 @@ export class RdioScannerAdminConfigComponent implements OnDestroy, OnInit {
         'logs': { label: 'Logs', icon: 'article' },
         'listeners': { label: 'Listeners', icon: 'headset' },
         'share-links': { label: 'Share Links', icon: 'link' },
+        'social-posting': { label: 'Social Posting', icon: 'campaign' },
         'call-natures': { label: 'Call Natures', icon: 'category' },
         'system-health': { label: 'System Health', icon: 'health_and_safety' },
         'dispatch-alerts': { label: 'Dispatch Alerts', icon: 'notification_important' },

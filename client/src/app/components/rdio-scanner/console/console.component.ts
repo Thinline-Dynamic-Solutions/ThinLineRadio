@@ -77,6 +77,9 @@ interface ScanChannelView {
     systemTotal: number;
 }
 
+/** sessionStorage key for an incident opened from a shared link. */
+const LINKED_INCIDENT_KEY = 'tlr-linked-incident';
+
 @Component({
     selector: 'rdio-scanner-console',
     templateUrl: './console.component.html',
@@ -201,6 +204,8 @@ export class RdioScannerConsoleComponent implements OnChanges, OnDestroy, OnInit
     /** SELECT TG pop-over. */
     channelPickerOpen = false;
     private openIncidentSub: Subscription | undefined;
+    /** ?incident=ID from a shared link, opened once the Incidents tab exists. */
+    private linkedIncidentId = 0;
     config: RdioScannerConfig | undefined;
     map: RdioScannerLivefeedMap = {};
 
@@ -258,6 +263,37 @@ export class RdioScannerConsoleComponent implements OnChanges, OnDestroy, OnInit
         this.rdioScannerService.setVolume(this.volume / 100);
     }
 
+    /**
+     * A post links to /?incident=ID. Keep the id and drop it from the address
+     * bar, so a reload or a later share doesn't reopen it.
+     */
+    private takeIncidentLink(): void {
+        try {
+            const url = new URL(window.location.href);
+            const id = Number(url.searchParams.get('incident'));
+            if (Number.isInteger(id) && id > 0) {
+                // Survives a sign-in that reloads the page.
+                sessionStorage.setItem(LINKED_INCIDENT_KEY, String(id));
+                url.searchParams.delete('incident');
+                window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
+            }
+            const kept = Number(sessionStorage.getItem(LINKED_INCIDENT_KEY));
+            if (Number.isInteger(kept) && kept > 0) this.linkedIncidentId = kept;
+        } catch {
+            return;
+        }
+        this.openLinkedIncident();
+    }
+
+    /** Open the linked incident as soon as the Incidents tab is available. */
+    private openLinkedIncident(): void {
+        if (!this.linkedIncidentId || !this.showIncidentsTab) return;
+        const id = this.linkedIncidentId;
+        this.linkedIncidentId = 0;
+        try { sessionStorage.removeItem(LINKED_INCIDENT_KEY); } catch { /* ignore */ }
+        this.incidentMapBridge.requestOpenIncident({ incidentGroupId: id });
+    }
+
     ngOnInit(): void {
         // A map pin opens its incident on the Incidents tab.
         this.openIncidentSub = this.incidentMapBridge.openIncident$.subscribe(() => {
@@ -267,6 +303,7 @@ export class RdioScannerConsoleComponent implements OnChanges, OnDestroy, OnInit
             this.applyBoardTab('incidents', false);
             this.cdr.markForCheck();
         });
+        this.takeIncidentLink();
         this.syncClock();
 
         if (!this.toolbarLogoUrl) {
@@ -1597,6 +1634,7 @@ export class RdioScannerConsoleComponent implements OnChanges, OnDestroy, OnInit
             if (this.showIncidentMapTab) {
                 this.incidentsService.prefetchDefault24h(this.rdioScannerService.readPin() || undefined);
             }
+            this.openLinkedIncident();
             this.cdr.markForCheck();
             this.cdr.detectChanges();
 

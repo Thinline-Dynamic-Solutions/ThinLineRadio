@@ -71,6 +71,9 @@
             </button>
             <span class="play-label">Dispatch</span>
             <span class="spacer"></span>
+            @if (canPostSocial) {
+              <button type="button" class="link" (click)="postSocial(inc)">Post</button>
+            }
             <button type="button" class="link" (click)="share(inc)">Share</button>
           </div>
         </section>
@@ -177,6 +180,9 @@
       }
       <span class="spacer"></span>
       <span class="number">#{{ inc.number }}</span>
+      @if (canPostSocial) {
+        <button type="button" class="link" (click)="postSocial(inc, $event)">Post</button>
+      }
       <button type="button" class="link" (click)="share(inc, $event)">Share</button>
       <button type="button" class="link strong" (click)="openDetail(inc.id)">Details →</button>
     </div>

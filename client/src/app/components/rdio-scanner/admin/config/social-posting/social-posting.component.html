@@ -1,0 +1,213 @@
+<div class="social">
+  <header class="social-head">
+    <div>
+      <h2>Social Posting</h2>
+      <p>Post incidents to Facebook pages with a graphic, a caption and a link that opens the scanner on the incident.
+        Post by hand here or from an incident in the scanner, or let a page post automatically.</p>
+    </div>
+  </header>
+
+  @if (loading && !settings) {
+    <div class="social-loading"><mat-progress-spinner mode="indeterminate" diameter="36"></mat-progress-spinner></div>
+  } @else {
+
+    @if (settings && !settings.groupingEnabled) {
+      <div class="notice warn"><mat-icon>info</mat-icon>
+        <span>Incident grouping is off. Turn on <b>Group calls into incidents</b> under Options and Settings → Mapping; posting works on incidents.</span>
+      </div>
+    }
+    @if (settings?.baseUrlFromRequest) {
+      <div class="notice warn"><mat-icon>link_off</mat-icon>
+        <span>No Base URL is set (Options and Settings → Branding). Links use the address you opened admin on
+          (<code>{{ settings?.incidentLinkExample }}</code>) and automatic posts have no link. Set it to your public scanner address.</span>
+      </div>
+    }
+
+    <!-- 1. Facebook app -->
+    <section class="card">
+      <div class="card-head" (click)="setupOpen = !setupOpen">
+        <span class="step">1</span>
+        <div class="card-head__text">
+          <h3>Facebook app</h3>
+          <p>{{ appReady ? 'Saved. App ID ' + settings?.facebookAppId : 'Needed once, so ThinLine can ask Facebook for your pages.' }}</p>
+        </div>
+        <mat-icon>{{ setupOpen ? 'expand_less' : 'expand_more' }}</mat-icon>
+      </div>
+      @if (setupOpen) {
+        <ol class="howto">
+          <li>Go to <a href="https://developers.facebook.com/apps" target="_blank" rel="noopener">developers.facebook.com/apps</a>, create an app of type <b>Business</b>, and add the <b>Facebook Login for Business</b> product.</li>
+          <li>Under Facebook Login → Settings, add this to <b>Valid OAuth Redirect URIs</b>:
+            <div class="copy-row"><code>{{ settings?.facebookRedirectUri }}</code>
+              <button type="button" mat-icon-button (click)="copy(settings?.facebookRedirectUri || '')" aria-label="Copy"><mat-icon>content_copy</mat-icon></button>
+            </div>
+          </li>
+          <li>Copy the <b>App ID</b> and <b>App secret</b> from App settings → Basic into the fields below.</li>
+          <li>While the app is in Development mode, only people with a role on the app (you) can connect, which is all you need to post to your own pages. Meta's App Review is only needed if other people will connect pages through it.</li>
+        </ol>
+        <div class="fields">
+          <mat-form-field appearance="outline">
+            <mat-label>App ID</mat-label>
+            <input matInput [(ngModel)]="appId" autocomplete="off">
+          </mat-form-field>
+          <mat-form-field appearance="outline">
+            <mat-label>App secret</mat-label>
+            <input matInput type="password" [(ngModel)]="appSecret" autocomplete="new-password"
+              [placeholder]="settings?.facebookAppSecretSet ? 'Saved; type to replace' : ''">
+          </mat-form-field>
+          <button type="button" mat-flat-button color="primary" [disabled]="savingSettings || !appId.trim()" (click)="saveSettings()">Save</button>
+        </div>
+      }
+    </section>
+
+    <!-- 2. Pages -->
+    <section class="card">
+      <div class="card-head">
+        <span class="step">2</span>
+        <div class="card-head__text">
+          <h3>Pages</h3>
+          <p>Connect with Facebook and choose the pages to post to. Then pick which systems each page posts.</p>
+        </div>
+        <button type="button" class="fb-btn" [disabled]="!appReady || connecting" (click)="connectFacebook()">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M24 12a12 12 0 1 0-13.9 11.9v-8.4H7.1V12h3V9.4c0-3 1.8-4.7 4.5-4.7 1.3 0 2.7.2 2.7.2v3h-1.5c-1.5 0-2 .9-2 1.9V12h3.4l-.5 3.5h-2.9v8.4A12 12 0 0 0 24 12z"/></svg>
+          {{ destinations.length ? 'Connect more pages' : 'Connect with Facebook' }}
+        </button>
+      </div>
+
+      @if (!destinations.length) {
+        <p class="empty">No pages connected yet.</p>
+      }
+
+      @for (d of destinations; track d.id) {
+        <div class="page" [class.off]="!d.enabled">
+          <div class="page-top">
+            @if (d.picture) { <img class="avatar" [src]="d.picture" alt=""> } @else { <span class="avatar avatar--blank"><mat-icon>public</mat-icon></span> }
+            <div class="page-name">
+              <strong>{{ d.label }}</strong>
+              <small>Facebook page · {{ d.externalId }}
+                @if (!d.connected) { · <span class="bad">not connected, connect again</span> }
+              </small>
+            </div>
+            <mat-slide-toggle [(ngModel)]="d.enabled">On</mat-slide-toggle>
+          </div>
+
+          <div class="page-grid">
+            <mat-form-field appearance="outline" class="wide">
+              <mat-label>Systems this page posts</mat-label>
+              <mat-select multiple [(ngModel)]="d.systemIds">
+                @for (s of systems; track s.id) {
+                  <mat-option [value]="s.id">{{ s.label }}</mat-option>
+                }
+              </mat-select>
+              <mat-hint>Incidents on these systems are suggested for this page, and auto-post here.</mat-hint>
+            </mat-form-field>
+
+            <div class="auto wide">
+              <mat-slide-toggle [(ngModel)]="d.autoPost">Post automatically</mat-slide-toggle>
+              @if (d.autoPost) {
+                <mat-form-field appearance="outline">
+                  <mat-label>When severity is at least</mat-label>
+                  <mat-select [(ngModel)]="d.autoMinSeverity">
+                    <mat-option value="high">High</mat-option>
+                    <mat-option value="moderate">Moderate</mat-option>
+                    <mat-option value="low">Low (every incident)</mat-option>
+                  </mat-select>
+                </mat-form-field>
+                <mat-form-field appearance="outline">
+                  <mat-label>Wait (minutes)</mat-label>
+                  <input matInput type="number" min="0" max="1440" [(ngModel)]="d.autoDelayMinutes">
+                  <mat-hint>Lets the incident develop. Never earlier than the system's listening delay.</mat-hint>
+                </mat-form-field>
+              }
+            </div>
+            @if (d.autoPost && !d.systemIds.length) {
+              <p class="bad wide">Pick at least one system, or nothing will auto-post.</p>
+            }
+
+            <mat-form-field appearance="outline" class="wide">
+              <mat-label>Caption template</mat-label>
+              <textarea matInput rows="5" [(ngModel)]="d.captionTemplate" [placeholder]="defaultCaption"></textarea>
+              <mat-hint>Empty uses the default. Lines whose fields are all empty are left out.</mat-hint>
+            </mat-form-field>
+            <div class="fields-chips wide">
+              @for (f of captionFields; track f) {
+                <button type="button" class="chip" (click)="insertField(d, f)">{{ '{' + f + '}' }}</button>
+              }
+            </div>
+          </div>
+
+          <div class="page-actions">
+            <button type="button" mat-button color="warn" (click)="removeDestination(d)">Remove</button>
+            <span class="spacer"></span>
+            <button type="button" mat-flat-button color="primary" [disabled]="savingId === d.id" (click)="saveDestination(d)">Save</button>
+          </div>
+        </div>
+      }
+    </section>
+
+    <!-- 3. Post -->
+    <section class="card">
+      <div class="card-head">
+        <span class="step">3</span>
+        <div class="card-head__text">
+          <h3>Post an incident</h3>
+          <p>Incidents from the last 48 hours. Scanner users with the <b>Post incidents to social media</b> permission
+            (Admin Roles), and system admins, also get a Post button on incident cards.</p>
+        </div>
+      </div>
+      @if (!incidents.length) {
+        <p class="empty">No incidents in the last 48 hours.</p>
+      }
+      <div class="incidents">
+        @for (inc of incidents; track inc.id) {
+          <div class="incident">
+            <span class="sev" [attr.data-sev]="inc.severity">{{ inc.severity }}</span>
+            <div class="incident-text">
+              <strong>{{ inc.title }}</strong>
+              <small>{{ inc.address || 'No address' }} · {{ inc.system }} · {{ when(inc.startedAt) }} · #{{ inc.number }}</small>
+            </div>
+            @if (inc.postedCount) { <span class="posted"><mat-icon inline>check</mat-icon> Posted</span> }
+            <button type="button" mat-stroked-button [disabled]="!destinations.length" (click)="post(inc)">Post</button>
+          </div>
+        }
+      </div>
+    </section>
+
+    <!-- 4. History -->
+    <section class="card">
+      <div class="card-head">
+        <span class="step">4</span>
+        <div class="card-head__text">
+          <h3>Recent posts</h3>
+          <p>Every post, manual or automatic, with who made it.</p>
+        </div>
+      </div>
+      @if (!history.length) {
+        <p class="empty">Nothing posted yet.</p>
+      } @else {
+        <table class="history">
+          <thead><tr><th>When</th><th>Incident</th><th>Page</th><th>By</th><th>Result</th></tr></thead>
+          <tbody>
+            @for (h of history; track h.post.id) {
+              <tr>
+                <td>{{ when(h.post.createdAt) }}</td>
+                <td>{{ h.incident?.title || 'Removed incident' }} <small>#{{ h.incident?.number }}</small></td>
+                <td>{{ h.destination?.label || 'Removed page' }}</td>
+                <td>{{ h.post.auto ? 'Auto' : h.post.postedBy }}</td>
+                <td>
+                  @if (h.post.status === 'posted') {
+                    <span class="ok">Posted</span>
+                    @if (h.post.permalink) { · <a [href]="h.post.permalink" target="_blank" rel="noopener">View</a> }
+                  } @else if (h.post.status === 'failed') {
+                    <span class="bad" [title]="h.post.error">Failed: {{ h.post.error }}</span>
+                  } @else {
+                    <span>Posting…</span>
+                  }
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      }
+    </section>
+  }
+</div>

@@ -82,6 +82,7 @@ var AdminPermissionCatalog = []AdminPermission{
 	{"content.transcripts", "Review transcripts and hallucinations", "Content"},
 	{"content.incidentPins", "Correct incident pins on the map", "Content"},
 	{"content.callNatures", "Edit call natures", "Content"},
+	{socialPermission, "Post incidents to social media (Facebook pages)", "Content"},
 }
 
 var adminPermissionKeys = func() map[string]bool {
