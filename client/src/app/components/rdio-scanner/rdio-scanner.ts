@@ -271,8 +271,6 @@ export interface RdioScannerConfig {
         newPinToneEnabled?: boolean;
         /** Alert sound id for new-plot tone. */
         newPinToneSound?: string;
-        /** Basemap provider hint: default | mapbox (tiles still come from /api/map/tiles). */
-        mapBasemapProvider?: string;
         /** From the user's usergroup(s): default-on for newly scoped channels. */
         autoEnableNewTalkgroups?: boolean;
         /** Per-group feature gates (union across memberships / free groups). */

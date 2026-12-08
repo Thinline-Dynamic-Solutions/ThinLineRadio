@@ -28,7 +28,6 @@ import { RdioScannerUpgradePromptComponent } from './console/upgrade-prompt.comp
 import { RdioScannerPublicApiDialogComponent } from './console/public-api-dialog.component';
 import { RdioScannerDelayQueueDialogComponent } from './console/delay-queue-dialog.component';
 import { RdioScannerIncidentMapComponent } from './incident-map/incident-map.component';
-import { RdioScannerIncidentMapSidebarComponent } from './incident-map/incident-map-sidebar.component';
 import { IncidentsService } from './incident-map/incidents.service';
 import { IncidentMapBridgeService } from './incident-map/incident-map-bridge.service';
 import { RdioScannerIncidentsComponent } from './incidents/incidents.component';
@@ -84,7 +83,6 @@ import { RdioScannerTurnstileComponent } from './turnstile/turnstile.component';
         RdioScannerPublicApiDialogComponent,
         RdioScannerDelayQueueDialogComponent,
         RdioScannerIncidentMapComponent,
-        RdioScannerIncidentMapSidebarComponent,
         RdioScannerIncidentsComponent,
         RdioScannerSearchComponent,
         SearchFilterPickerDialogComponent,

@@ -49,12 +49,21 @@ func mapTileCacheRoot() string {
 	return filepath.Join(".", ".tile-cache", "map")
 }
 
-// removeLegacyMapTileCache deletes basemap tiles cached before tiles were split
-// by provider (root/<style>/… instead of root/<provider>/<style>/…). Nothing
-// reads those folders any more.
+// removeLegacyMapTileCache deletes basemap tiles nothing reads any more: tiles
+// cached before tiles were split by provider (root/<style>/…), the old dark and
+// satellite tiles, and Mapbox tiles, from before every basemap became
+// OpenStreetMap.
 func removeLegacyMapTileCache() {
-	for _, style := range []string{"voyager", "dark", "satellite"} {
-		dir := filepath.Join(mapTileCacheRoot(), style)
+	root := mapTileCacheRoot()
+	dirs := []string{
+		filepath.Join(root, "voyager"),
+		filepath.Join(root, "dark"),
+		filepath.Join(root, "satellite"),
+		filepath.Join(root, "default", "dark"),
+		filepath.Join(root, "default", "satellite"),
+		filepath.Join(root, "mapbox"),
+	}
+	for _, dir := range dirs {
 		if _, err := os.Stat(dir); err != nil {
 			continue
 		}
@@ -84,6 +93,8 @@ func parseMapTilePath(path string) (mapTileRequest, bool) {
 	style := strings.ToLower(strings.TrimSpace(parts[0]))
 	switch style {
 	case "voyager", "dark", "satellite":
+		// Every basemap is OpenStreetMap. The dark and satellite names are still
+		// accepted so links and saved settings from older versions keep working.
 		if len(parts) != 4 {
 			return mapTileRequest{}, false
 		}
@@ -93,7 +104,7 @@ func parseMapTilePath(path string) (mapTileRequest, bool) {
 		if err1 != nil || err2 != nil || !ok {
 			return mapTileRequest{}, false
 		}
-		return mapTileRequest{Style: style, Z: z, X: x, Y: y}, true
+		return mapTileRequest{Style: "voyager", Z: z, X: x, Y: y}, true
 	case "radar":
 		if len(parts) != 5 {
 			return mapTileRequest{}, false
@@ -116,14 +127,8 @@ func parseMapTilePath(path string) (mapTileRequest, bool) {
 
 func validMapTileCoords(style string, z, x, y int) bool {
 	maxZoom := 18
-	switch style {
-	case "satellite", "voyager":
+	if style == "voyager" {
 		maxZoom = 19
-	case "dark":
-		// ESRI Dark Gray Canvas only publishes tiles through zoom 16.
-		// Mapbox dark-v11 supports higher zooms; MapTilesHandler raises this
-		// when Mapbox is active.
-		maxZoom = 16
 	}
 	if z < 0 || z > maxZoom {
 		return false
@@ -132,48 +137,12 @@ func validMapTileCoords(style string, z, x, y int) bool {
 	return x >= 0 && x < limit && y >= 0 && y < limit
 }
 
-func validMapTileCoordsForProvider(style string, z, x, y int, mapbox bool) bool {
-	if mapbox && (style == "voyager" || style == "dark" || style == "satellite") {
-		if z < 0 || z > 19 {
-			return false
-		}
-		limit := 1 << uint(z)
-		return x >= 0 && x < limit && y >= 0 && y < limit
-	}
-	return validMapTileCoords(style, z, x, y)
-}
-
+// mapTileUpstreamURL returns the upstream tile URL. The basemap is always
+// OpenStreetMap.
 func mapTileUpstreamURL(req mapTileRequest) (string, bool) {
-	return mapTileUpstreamURLFor(req, false, "")
-}
-
-// mapTileUpstreamURLFor returns the upstream tile URL. When mapbox is true and
-// a token is set, voyager/dark/satellite use Mapbox Styles; otherwise OSM/Esri.
-func mapTileUpstreamURLFor(req mapTileRequest, mapbox bool, token string) (string, bool) {
-	token = strings.TrimSpace(token)
-	useMapbox := mapbox && token != ""
 	switch req.Style {
 	case "voyager":
-		if useMapbox {
-			return fmt.Sprintf(
-				"https://api.mapbox.com/styles/v1/mapbox/light-v11/tiles/256/%d/%d/%d@2x?access_token=%s",
-				req.Z, req.X, req.Y, token), true
-		}
 		return fmt.Sprintf("https://tile.openstreetmap.org/%d/%d/%d.png", req.Z, req.X, req.Y), true
-	case "dark":
-		if useMapbox {
-			return fmt.Sprintf(
-				"https://api.mapbox.com/styles/v1/mapbox/dark-v11/tiles/256/%d/%d/%d@2x?access_token=%s",
-				req.Z, req.X, req.Y, token), true
-		}
-		return fmt.Sprintf("https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/%d/%d/%d", req.Z, req.Y, req.X), true
-	case "satellite":
-		if useMapbox {
-			return fmt.Sprintf(
-				"https://api.mapbox.com/styles/v1/mapbox/satellite-streets-v12/tiles/256/%d/%d/%d@2x?access_token=%s",
-				req.Z, req.X, req.Y, token), true
-		}
-		return fmt.Sprintf("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/%d/%d/%d", req.Z, req.Y, req.X), true
 	case "radar":
 		return fmt.Sprintf("https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/nexrad-n0q-%s/%d/%d/%d.png", req.FrameID, req.Z, req.X, req.Y), true
 	default:
@@ -182,18 +151,10 @@ func mapTileUpstreamURLFor(req mapTileRequest, mapbox bool, token string) (strin
 }
 
 func mapTileCachePath(req mapTileRequest) string {
-	return mapTileCachePathFor(req, false)
-}
-
-func mapTileCachePathFor(req mapTileRequest, mapbox bool) string {
 	if req.Style == "radar" {
 		return filepath.Join(mapTileCacheRoot(), "radar", req.FrameID, strconv.Itoa(req.Z), strconv.Itoa(req.X), fmt.Sprintf("%d.png", req.Y))
 	}
-	provider := "default"
-	if mapbox {
-		provider = "mapbox"
-	}
-	return filepath.Join(mapTileCacheRoot(), provider, req.Style, strconv.Itoa(req.Z), strconv.Itoa(req.X), fmt.Sprintf("%d.png", req.Y))
+	return filepath.Join(mapTileCacheRoot(), "default", req.Style, strconv.Itoa(req.Z), strconv.Itoa(req.X), fmt.Sprintf("%d.png", req.Y))
 }
 
 func mapTileCacheTTL(style string) time.Duration {
@@ -292,29 +253,17 @@ func (api *Api) MapTilesHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	useMapbox := false
-	mapboxToken := ""
-	if api != nil && api.Controller != nil && api.Controller.Options != nil {
-		api.Controller.Options.mutex.Lock()
-		mi := api.Controller.Options.MappingIntegration
-		api.Controller.Options.mutex.Unlock()
-		if strings.EqualFold(strings.TrimSpace(mi.MapBasemapProvider), "mapbox") {
-			mapboxToken = strings.TrimSpace(mi.MapboxAccessToken)
-			useMapbox = mapboxToken != ""
-		}
-	}
-
-	if !validMapTileCoordsForProvider(req.Style, req.Z, req.X, req.Y, useMapbox) {
+	if !validMapTileCoords(req.Style, req.Z, req.X, req.Y) {
 		http.NotFound(w, r)
 		return
 	}
-	upstream, ok := mapTileUpstreamURLFor(req, useMapbox, mapboxToken)
+	upstream, ok := mapTileUpstreamURL(req)
 	if !ok {
 		http.NotFound(w, r)
 		return
 	}
 
-	cachePath := mapTileCachePathFor(req, useMapbox)
+	cachePath := mapTileCachePath(req)
 	ttl := mapTileCacheTTL(req.Style)
 	if mapTileCacheFresh(cachePath, ttl) {
 		if serveCachedMapTile(w, r, cachePath, "HIT") {

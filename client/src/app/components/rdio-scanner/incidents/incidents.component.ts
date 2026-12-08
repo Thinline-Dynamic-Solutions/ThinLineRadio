@@ -21,6 +21,7 @@ import { Subscription, timer } from 'rxjs';
 import packageInfo from '../../../../../package.json';
 import { copyText } from '../clipboard.util';
 import { IncidentMapBridgeService, OpenIncidentRequest } from '../incident-map/incident-map-bridge.service';
+import { BASEMAP_ATTRIBUTION, basemapTileUrl } from '../mapping/basemap';
 import { RdioScannerIncidentGroup } from '../rdio-scanner';
 import { RdioScannerService } from '../rdio-scanner.service';
 import { SocialPostDialogComponent, SocialPostDialogData } from '../social/social-post-dialog.component';
@@ -433,10 +434,10 @@ export class RdioScannerIncidentsComponent implements OnInit, OnDestroy, AfterVi
         }
         this.ngZone.runOutsideAngular(() => {
             this.map = L.map(el, { zoomControl: true, attributionControl: true }).setView([inc.lat, inc.lon], inc.pinQuality === 'exact' ? 16 : 14);
-            L.tileLayer(`/api/map/tiles/dark/{z}/{x}/{y}.png?v=${TILE_CACHE_BUST}`, {
+            L.tileLayer(basemapTileUrl(TILE_CACHE_BUST), {
                 maxZoom: 19,
-                maxNativeZoom: 16,
-                attribution: 'Tiles &copy; Esri',
+                maxNativeZoom: 19,
+                attribution: BASEMAP_ATTRIBUTION,
                 crossOrigin: true,
             }).addTo(this.map);
             this.updateMarker();

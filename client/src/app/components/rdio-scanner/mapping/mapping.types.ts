@@ -41,10 +41,6 @@ export interface MappingIntegrationConfig {
     newPinToneEnabled?: boolean;
     /** Alert sound id (quiet, ding, pop, …). */
     newPinToneSound?: string;
-    /** Basemap provider: default (OSM/Esri) or mapbox. */
-    mapBasemapProvider?: 'default' | 'mapbox' | string;
-    /** Server-only Mapbox token (admin config; never sent to listeners). */
-    mapboxAccessToken?: string;
 }
 
 export interface MappingToneSetLocationRow {
