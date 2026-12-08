@@ -57,6 +57,7 @@ enum WebsocketCallFlag {
 enum WebsocketCommand {
     Alert = 'ALT',
     Incident = 'INC',
+    IncidentGroup = 'IGR',
     Call = 'CAL',
     Config = 'CFG',
     Error = 'ERR',
@@ -1469,6 +1470,11 @@ export class RdioScannerService implements OnDestroy {
                 case WebsocketCommand.Incident:
                     if (message[1] !== null) {
                         this.emitEvent({ incident: message[1] });
+                    }
+                    break;
+                case WebsocketCommand.IncidentGroup:
+                    if (message[1] !== null) {
+                        this.emitEvent({ incidentGroup: message[1] });
                     }
                     break;
                 case WebsocketCommand.Call:

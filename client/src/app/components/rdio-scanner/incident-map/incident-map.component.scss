@@ -978,6 +978,13 @@ select.toolbar-control {
     }
 }
 
+// "Open incident" sits on its own line under the call details.
+:host ::ng-deep .tlr-map-info__open {
+    display: block;
+    width: 100%;
+    background: rgba(255, 255, 255, 0.92);
+}
+
 :host-context(.thinline-skin) {
     .incident-map-toolbar {
         background: rgba(0, 0, 0, 0.28);

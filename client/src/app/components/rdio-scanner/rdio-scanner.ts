@@ -261,6 +261,8 @@ export interface RdioScannerConfig {
         transcriptionEnabled?: boolean;
         /** When false, the console Map tab is hidden. */
         incidentMappingEnabled?: boolean;
+        /** Incidents tab: calls grouped into incidents (needs incidentMappingEnabled). */
+        incidentGroupingEnabled?: boolean;
         /** Seconds to flash newly plotted pins; 0 disables. */
         newPinFlashSeconds?: number;
         /** Play a short sound when a pin is newly plotted. */
@@ -309,9 +311,46 @@ export interface RdioScannerConfig {
     };
 }
 
+export interface RdioScannerIncidentGroup {
+    id: number;
+    number: string;
+    systemId: number;
+    systemLabel: string;
+    title: string;
+    severity: 'high' | 'moderate' | 'low' | string;
+    kind: 'shots' | 'fire' | 'crash' | 'ems' | 'police' | string;
+    side: 'police' | 'fire_ems' | string;
+    status: 'active' | 'closed' | string;
+    address: string;
+    lat: number;
+    lon: number;
+    pinQuality: 'exact' | 'road' | 'approx' | '' | string;
+    units: string[];
+    dispatchCallId: number;
+    dispatchTalkgroupId: number;
+    dispatchTalkgroupLabel: string;
+    dispatchTranscript: string;
+    dispatchHasTones: boolean;
+    startedAt: number;
+    lastActivityAt: number;
+    callCount: number;
+    updateCount: number;
+    activeUntil: number;
+    distanceMiles?: number;
+    /** Earlier incidents at the same address (feed only). */
+    priorCount?: number;
+}
+
+export interface RdioScannerIncidentGroupEvent {
+    event: 'created' | 'updated' | string;
+    incident: RdioScannerIncidentGroup;
+}
+
 export interface RdioScannerEvent {
     alert?: any;
     incident?: RdioScannerIncidentUpdate;
+    /** IGR push: an incident was created or changed. */
+    incidentGroup?: RdioScannerIncidentGroupEvent;
     auth?: boolean;
     categories?: RdioScannerCategory[];
     call?: RdioScannerCall;

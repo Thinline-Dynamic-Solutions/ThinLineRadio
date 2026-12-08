@@ -658,6 +658,15 @@ export class RdioScannerIncidentMapComponent implements OnInit, OnDestroy, After
         this.rdioScannerService.loadAndPlay(incident.callId);
     }
 
+    /** Incident grouping on: pins open their incident on the Incidents tab. */
+    get incidentGroupingOn(): boolean {
+        return !!this.rdioScannerService.getConfig()?.options?.incidentGroupingEnabled;
+    }
+
+    openGroupedIncident(incident: IncidentRecord): void {
+        this.mapBridge.requestOpenIncident({ incidentGroupId: incident.incidentGroupId, callId: incident.callId });
+    }
+
     selectIncident(incident: IncidentRecord): void {
         const resolved = this.resolveIncident(incident.callId) ?? incident;
         this.selectedIncident = resolved;
@@ -1510,7 +1519,12 @@ export class RdioScannerIncidentMapComponent implements OnInit, OnDestroy, After
                 const marker = this.createIncidentMarker(incident, latlng);
                 marker.on('click', () => {
                     this.ngZone.run(() => {
-                        this.selectIncident(incident);
+                        const current = this.resolveIncident(incident.callId) ?? incident;
+                        if (this.incidentGroupingOn) {
+                            this.openGroupedIncident(current);
+                        } else {
+                            this.selectIncident(current);
+                        }
                     });
                 });
                 entry = { marker, signature };
@@ -1771,6 +1785,9 @@ export class RdioScannerIncidentMapComponent implements OnInit, OnDestroy, After
                     <button type="button" class="tlr-map-info__admin-btn tlr-map-info__admin-btn--suggest" id="tlr-map-suggest-${incident.callId}">Suggest a correction</button>
                </div>`;
 
+        const openIncident = this.incidentGroupingOn
+            ? `<button type="button" class="tlr-map-info__play tlr-map-info__open" id="tlr-map-open-${incident.callId}">Open incident &rarr;</button>`
+            : '';
         const multiHeader = multi
             ? `<div class="tlr-map-info__multi-head">${segments.length} calls · ${new Set(segments.map((s) => this.channelLabel(s))).size} channels</div>`
             : '';
@@ -1779,6 +1796,7 @@ export class RdioScannerIncidentMapComponent implements OnInit, OnDestroy, After
                 <div class="tlr-map-info__address">${this.escapeHtml(address)}</div>
                 ${multiHeader}
                 ${multi ? `<div class="tlr-map-info__segments">${segmentHtml}</div>` : `${legacyNature}${legacyChannel}${legacyTime}${legacyTranscript}${legacyPlay}`}
+                ${openIncident}
                 ${adminActions}
             </div>`;
         const popupMaxWidth = multi ? Math.min(920, segments.length * 252 + 48) : 360;
@@ -1793,6 +1811,9 @@ export class RdioScannerIncidentMapComponent implements OnInit, OnDestroy, After
                     this.ngZone.run(() => this.playIncident(seg));
                 });
             }
+            document.getElementById(`tlr-map-open-${incident.callId}`)?.addEventListener('click', () => {
+                this.ngZone.run(() => this.openGroupedIncident(incident));
+            });
             document.getElementById(`tlr-map-edit-${incident.callId}`)?.addEventListener('click', () => {
                 this.ngZone.run(() => this.startPinEdit(incident));
             });
