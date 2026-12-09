@@ -128,6 +128,11 @@ export class RdioScannerService implements OnDestroy {
         return this.livefeedMap;
     }
 
+    /** The talkgroups the listener turned on, ignoring a temporary Hold System / Hold TG. */
+    getSelectedLivefeedMap(): RdioScannerLivefeedMap {
+        return this.livefeedMapPriorToHoldSystem || this.livefeedMapPriorToHoldTalkgroup || this.livefeedMap;
+    }
+
     private instanceId = 'default';
 
     private livefeedMap = {} as RdioScannerLivefeedMap;

@@ -26,6 +26,7 @@ import (
 	"fmt"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -1008,13 +1009,25 @@ type incidentGroupRow struct {
 	StartedAt              int64
 	LastActivityAt         int64
 	CallCount              int
+	// SystemRef and TalkgroupRefs are the radio ids of the incident's system and
+	// of every talkgroup its calls were on. Listeners' talkgroup selections are
+	// keyed by these refs, so the feed can show only incidents on talkgroups
+	// they have turned on.
+	SystemRef     uint64
+	TalkgroupRefs []uint64
 }
 
 const incidentGroupRowSelect = `SELECT g."incidentGroupId", g."number", g."systemId", COALESCE(s."label", ''),
 	g."title", g."severity", g."kind", g."address", g."lat", g."lon", g."pinQuality", g."units",
 	g."dispatchCallId", COALESCE(c."talkgroupId", 0), COALESCE(t."label", ''), COALESCE(c."transcript", ''),
 	COALESCE(c."timestamp", 0), COALESCE(c."hasTones", false),
-	g."startedAt", g."lastActivityAt", g."callCount", g."addressKey"
+	g."startedAt", g."lastActivityAt", g."callCount", g."addressKey",
+	COALESCE(s."systemRef", 0), COALESCE(t."talkgroupRef", 0),
+	COALESCE((SELECT string_agg(DISTINCT t2."talkgroupRef"::text, ',')
+		FROM "incidentGroupCalls" gc
+		JOIN "calls" c2 ON c2."callId" = gc."callId"
+		JOIN "talkgroups" t2 ON t2."talkgroupId" = c2."talkgroupId"
+		WHERE gc."incidentGroupId" = g."incidentGroupId" AND c2."systemId" = g."systemId"), '')
 	FROM "incidentGroups" g
 	LEFT JOIN "systems" s ON s."systemId" = g."systemId"
 	LEFT JOIN "calls" c ON c."callId" = g."dispatchCallId"
@@ -1022,18 +1035,40 @@ const incidentGroupRowSelect = `SELECT g."incidentGroupId", g."number", g."syste
 
 func scanIncidentGroupRow(rows interface{ Scan(...any) error }) (*incidentGroupRow, error) {
 	var r incidentGroupRow
-	var units string
+	var units, talkgroupRefs string
+	var dispatchTalkgroupRef uint64
 	if err := rows.Scan(&r.Id, &r.Number, &r.SystemId, &r.SystemLabel, &r.Title, &r.Severity, &r.Kind, &r.Address,
 		&r.Lat, &r.Lon, &r.PinQuality, &units, &r.DispatchCallId, &r.DispatchTalkgroupId, &r.DispatchTalkgroupLabel,
 		&r.DispatchTranscript, &r.DispatchTimestamp, &r.DispatchHasTones, &r.StartedAt, &r.LastActivityAt, &r.CallCount,
-		&r.AddressKey); err != nil {
+		&r.AddressKey, &r.SystemRef, &dispatchTalkgroupRef, &talkgroupRefs); err != nil {
 		return nil, err
 	}
 	_ = json.Unmarshal([]byte(units), &r.Units)
 	if r.Units == nil {
 		r.Units = []string{}
 	}
+	r.TalkgroupRefs = parseIncidentTalkgroupRefs(talkgroupRefs, dispatchTalkgroupRef)
 	return &r, nil
+}
+
+// parseIncidentTalkgroupRefs reads the comma-separated talkgroup refs of an
+// incident's calls, with the dispatch talkgroup first.
+func parseIncidentTalkgroupRefs(list string, dispatchTalkgroupRef uint64) []uint64 {
+	ids := []uint64{}
+	seen := map[uint64]bool{}
+	add := func(id uint64) {
+		if id > 0 && !seen[id] {
+			seen[id] = true
+			ids = append(ids, id)
+		}
+	}
+	add(dispatchTalkgroupRef)
+	for _, part := range strings.Split(list, ",") {
+		if id, err := strconv.ParseUint(strings.TrimSpace(part), 10, 64); err == nil {
+			add(id)
+		}
+	}
+	return ids
 }
 
 func (e *IncidentGroupEngine) loadGroupRow(id uint64) (*incidentGroupRow, error) {
@@ -1073,6 +1108,8 @@ func (r *incidentGroupRow) toJSON(activeMs, nowMs int64) map[string]any {
 		"units":                  r.Units,
 		"dispatchCallId":         r.DispatchCallId,
 		"dispatchTalkgroupId":    r.DispatchTalkgroupId,
+		"systemRef":              r.SystemRef,
+		"talkgroupRefs":          r.TalkgroupRefs,
 		"dispatchTalkgroupLabel": r.DispatchTalkgroupLabel,
 		"dispatchTranscript":     r.DispatchTranscript,
 		"dispatchHasTones":       r.DispatchHasTones,

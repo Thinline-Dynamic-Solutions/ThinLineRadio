@@ -328,6 +328,9 @@ export interface RdioScannerIncidentGroup {
     units: string[];
     dispatchCallId: number;
     dispatchTalkgroupId: number;
+    /** Radio ids of the system and of every talkgroup its calls were on (dispatch first). */
+    systemRef?: number;
+    talkgroupRefs?: number[];
     dispatchTalkgroupLabel: string;
     dispatchTranscript: string;
     dispatchHasTones: boolean;

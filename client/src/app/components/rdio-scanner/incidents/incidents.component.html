@@ -20,7 +20,11 @@
     } @else if (!visibleIncidents.length) {
       <div class="feed-empty">
         <mat-icon>radio</mat-icon>
-        <p>No incidents yet. A dispatch starts one; follow-up traffic about the same address or units joins it.</p>
+        @if (allHiddenByTalkgroups) {
+          <p>No incidents on the talkgroups you have turned on. Turn on more talkgroups with Select TG to see them here.</p>
+        } @else {
+          <p>No incidents yet. A dispatch starts one; follow-up traffic about the same address or units joins it.</p>
+        }
       </div>
     } @else {
       <div class="feed-list">

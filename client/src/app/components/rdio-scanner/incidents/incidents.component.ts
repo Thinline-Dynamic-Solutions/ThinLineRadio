@@ -103,6 +103,10 @@ export class RdioScannerIncidentsComponent implements OnInit, OnDestroy, AfterVi
             if (event.incidentGroup?.incident) {
                 this.applyPush(event.incidentGroup.incident);
             }
+            // Talkgroups were turned on or off: the feed follows them.
+            if (event.map) {
+                this.cdr.markForCheck();
+            }
         });
         // Status (active -> closed) and "x min ago" move with the clock.
         this.clockSub = timer(30000, 30000).subscribe(() => {
@@ -212,20 +216,42 @@ export class RdioScannerIncidentsComponent implements OnInit, OnDestroy, AfterVi
         this.refreshTimer = setTimeout(() => this.refresh(true), 1500);
     }
 
+    /** Incidents with traffic on at least one talkgroup the listener has turned on. */
+    private get enabledIncidents(): RdioScannerIncidentGroup[] {
+        const map = this.rdioScannerService.getSelectedLivefeedMap();
+        if (!map || !Object.keys(map).length) {
+            return this.incidents; // selection not loaded yet
+        }
+        // The selection is keyed by radio ids (system and talkgroup refs).
+        return this.incidents.filter((inc) => {
+            if (!inc.systemRef || !inc.talkgroupRefs?.length) {
+                return true; // older server: nothing to filter by
+            }
+            const sys = map[inc.systemRef];
+            return !!sys && inc.talkgroupRefs.some((tg) => !!sys[tg]?.active);
+        });
+    }
+
     get visibleIncidents(): RdioScannerIncidentGroup[] {
+        const incidents = this.enabledIncidents;
         switch (this.filter) {
             case 'active':
-                return this.incidents.filter((i) => this.isActive(i));
+                return incidents.filter((i) => this.isActive(i));
             case 'fire_ems':
-                return this.incidents.filter((i) => i.side === 'fire_ems');
+                return incidents.filter((i) => i.side === 'fire_ems');
             case 'police':
-                return this.incidents.filter((i) => i.side === 'police');
+                return incidents.filter((i) => i.side === 'police');
         }
-        return this.incidents;
+        return incidents;
     }
 
     get activeCount(): number {
-        return this.incidents.filter((i) => this.isActive(i)).length;
+        return this.enabledIncidents.filter((i) => this.isActive(i)).length;
+    }
+
+    /** There are incidents, but none on a talkgroup the listener has turned on. */
+    get allHiddenByTalkgroups(): boolean {
+        return this.incidents.length > 0 && this.enabledIncidents.length === 0;
     }
 
     setFilter(f: FeedFilter): void {

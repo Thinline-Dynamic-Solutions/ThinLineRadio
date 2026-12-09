@@ -178,3 +178,13 @@ func TestIncidentKindAndPrefix(t *testing.T) {
 		}
 	}
 }
+
+func TestParseIncidentTalkgroupRefs(t *testing.T) {
+	got := parseIncidentTalkgroupRefs("12, 7,12,x,", 7)
+	if len(got) != 2 || got[0] != 7 || got[1] != 12 {
+		t.Fatalf("got %v, want [7 12] with the dispatch talkgroup first", got)
+	}
+	if got := parseIncidentTalkgroupRefs("", 0); len(got) != 0 {
+		t.Fatalf("empty list: got %v", got)
+	}
+}
