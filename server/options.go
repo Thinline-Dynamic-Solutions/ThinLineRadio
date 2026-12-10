@@ -1380,16 +1380,17 @@ func applyMappingIntegrationFromMap(cfg *MappingIntegration, m map[string]any) {
 	if v, ok := m["newPinToneSound"].(string); ok {
 		cfg.NewPinToneSound = strings.TrimSpace(v)
 	}
-	if v, ok := m["mapBasemapProvider"].(string); ok {
-		p := strings.ToLower(strings.TrimSpace(v))
-		if p == "mapbox" {
-			cfg.MapBasemapProvider = "mapbox"
-		} else {
-			cfg.MapBasemapProvider = "default"
-		}
+	if v, ok := anyToBool(m["incidentGroupingEnabled"]); ok {
+		cfg.IncidentGroupingEnabled = v
 	}
-	if v, ok := m["mapboxAccessToken"].(string); ok {
-		cfg.MapboxAccessToken = strings.TrimSpace(v)
+	if v, ok := m["incidentActiveMinutes"].(float64); ok && v >= 0 {
+		cfg.IncidentActiveMinutes = uint(v)
+	}
+	if v, ok := m["incidentUnitWindowMinutes"].(float64); ok && v >= 0 {
+		cfg.IncidentUnitWindowMinutes = uint(v)
+	}
+	if v, ok := m["incidentUnitWords"].(string); ok {
+		cfg.IncidentUnitWords = strings.TrimSpace(v)
 	}
 }
 

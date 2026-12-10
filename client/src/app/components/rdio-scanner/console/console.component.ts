@@ -5,7 +5,8 @@
  * Licensed under the GNU GPL v3 (or later). See LICENSE.
  *
  * Console scanner view — hybrid Thinline skin layout with board tabs:
- * Transmissions · Channels · Alerts · Transcripts · Stats · Settings
+ * Incidents · Map · Alerts · Transcripts (+ archive search) · Stats · Settings;
+ * recent calls sit under the scanner face, SELECT TG opens a channel pop-over.
  *
  * Wires scanner business behaviour (auth, live feed, playback, board tabs).
  * ****************************************************************************
@@ -55,19 +56,14 @@ import { TagColorService } from '../tag-color.service';
 import { TranscriptAnnotation, renderAnnotatedTranscript } from '../transcript-utils';
 import { formatCallUnitDisplay, formatUnitDisplay, resolveUnitLabelForSrc as resolveUnitLabel } from '../unit-utils';
 
-/** Stable index per board tab. Order MUST match the template's `<mat-tab>` list. */
-const TAB = {
-    Transmissions: 0,
-    Channels: 1,
-    Alerts: 2,
-    Transcripts: 3,
-    Stats: 4,
-    Map: 5,
-    Settings: 6,
-} as const;
+/**
+ * Board tabs by name. `boardTabs` lists the ones shown, in the template's
+ * `<mat-tab>` order; a tab's index is its position there.
+ */
+type BoardTab = 'incidents' | 'map' | 'alerts' | 'transcripts' | 'archive' | 'stats' | 'settings';
 
-/** Sub-view inside the Transmissions tab. */
-type TransmissionsPanelMode = 'recent' | 'search';
+/** Sub-view inside the Transcripts tab. */
+type TranscriptsPanelMode = 'transcripts' | 'archive';
 
 /** One enabled talkgroup in the scan sweep, matching the mobile channel readout. */
 interface ScanChannelView {
@@ -80,6 +76,9 @@ interface ScanChannelView {
     position: number;
     systemTotal: number;
 }
+
+/** sessionStorage key for an incident opened from a shared link. */
+const LINKED_INCIDENT_KEY = 'tlr-linked-incident';
 
 @Component({
     selector: 'rdio-scanner-console',
@@ -198,9 +197,15 @@ export class RdioScannerConsoleComponent implements OnChanges, OnDestroy, OnInit
     // TAB / CONFIG
     // ────────────────────────────────────────────────────────────────────────
 
-    boardTabIndex: number = TAB.Transmissions;
-    /** Recent (last hour) vs archive search within the Transmissions tab. */
-    transmissionsPanelMode: TransmissionsPanelMode = 'recent';
+    /** The tab the listener picked; null (or a tab now hidden) shows the first tab. */
+    private selectedBoardTab: BoardTab | null = null;
+    /** Transcripts vs archive search within the Transcripts tab. */
+    transcriptsPanelMode: TranscriptsPanelMode = 'transcripts';
+    /** SELECT TG pop-over. */
+    channelPickerOpen = false;
+    private openIncidentSub: Subscription | undefined;
+    /** ?incident=ID from a shared link, opened once the Incidents tab exists. */
+    private linkedIncidentId = 0;
     config: RdioScannerConfig | undefined;
     map: RdioScannerLivefeedMap = {};
 
@@ -258,7 +263,47 @@ export class RdioScannerConsoleComponent implements OnChanges, OnDestroy, OnInit
         this.rdioScannerService.setVolume(this.volume / 100);
     }
 
+    /**
+     * A post links to /?incident=ID. Keep the id and drop it from the address
+     * bar, so a reload or a later share doesn't reopen it.
+     */
+    private takeIncidentLink(): void {
+        try {
+            const url = new URL(window.location.href);
+            const id = Number(url.searchParams.get('incident'));
+            if (Number.isInteger(id) && id > 0) {
+                // Survives a sign-in that reloads the page.
+                sessionStorage.setItem(LINKED_INCIDENT_KEY, String(id));
+                url.searchParams.delete('incident');
+                window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
+            }
+            const kept = Number(sessionStorage.getItem(LINKED_INCIDENT_KEY));
+            if (Number.isInteger(kept) && kept > 0) this.linkedIncidentId = kept;
+        } catch {
+            return;
+        }
+        this.openLinkedIncident();
+    }
+
+    /** Open the linked incident as soon as the Incidents tab is available. */
+    private openLinkedIncident(): void {
+        if (!this.linkedIncidentId || !this.showIncidentsTab) return;
+        const id = this.linkedIncidentId;
+        this.linkedIncidentId = 0;
+        try { sessionStorage.removeItem(LINKED_INCIDENT_KEY); } catch { /* ignore */ }
+        this.incidentMapBridge.requestOpenIncident({ incidentGroupId: id });
+    }
+
     ngOnInit(): void {
+        // A map pin opens its incident on the Incidents tab.
+        this.openIncidentSub = this.incidentMapBridge.openIncident$.subscribe(() => {
+            if (!this.showIncidentsTab) return;
+            if (this.mapPopoutOpen) this.closeMapPopout();
+            this.channelPickerOpen = false;
+            this.applyBoardTab('incidents', false);
+            this.cdr.markForCheck();
+        });
+        this.takeIncidentLink();
         this.syncClock();
 
         if (!this.toolbarLogoUrl) {
@@ -288,6 +333,7 @@ export class RdioScannerConsoleComponent implements OnChanges, OnDestroy, OnInit
         this.clockTimer?.unsubscribe();
         this.stopScanningAnimation();
         this.eventSubscription.unsubscribe();
+        this.openIncidentSub?.unsubscribe();
         // Strip document-scroll overrides when the view is destroyed so body
         // classes don't linger and relax the viewport-locked layout.
         try {
@@ -377,7 +423,7 @@ export class RdioScannerConsoleComponent implements OnChanges, OnDestroy, OnInit
         if (this.freeListening) {
             this.requestSubscribe.emit();
         } else if (!this.settingsLocked) {
-            this.applyBoardTab(this.settingsBoardTabIndex, false);
+            this.applyBoardTab('settings', false);
         }
     }
 
@@ -401,33 +447,53 @@ export class RdioScannerConsoleComponent implements OnChanges, OnDestroy, OnInit
         return this.config?.delayModerator === true;
     }
 
-    /**
-     * Settings is always the last tab. With transcription on: tabs 0–4 are fixed
-     * (Transmissions…Stats), Map is optional at 5, Settings follows.
-     * With transcription off: Transmissions, Channels, Settings.
-     */
-    get settingsBoardTabIndex(): number {
-        if (!this.isTranscriptionEnabled) {
-            return TAB.Channels + 1;
+    /** Tabs shown, in template order. Incidents leads when grouping is on. */
+    get boardTabs(): BoardTab[] {
+        const tabs: BoardTab[] = [];
+        if (this.showIncidentsTab) tabs.push('incidents');
+        if (this.showIncidentMapTab) tabs.push('map');
+        if (this.isTranscriptionEnabled) {
+            tabs.push('alerts', 'transcripts', 'stats');
+        } else {
+            tabs.push('archive');
         }
-        return this.showIncidentMapTab ? TAB.Settings : TAB.Map;
+        tabs.push('settings');
+        return tabs;
     }
 
-    get mapBoardTabIndex(): number {
-        return this.showIncidentMapTab ? TAB.Map : -1;
+    get activeBoardTab(): BoardTab {
+        const tabs = this.boardTabs;
+        return this.selectedBoardTab && tabs.includes(this.selectedBoardTab) ? this.selectedBoardTab : tabs[0];
+    }
+
+    get boardTabIndex(): number {
+        return Math.max(0, this.boardTabs.indexOf(this.activeBoardTab));
+    }
+
+    /** Grouped incident feed; needs the map plus the server's incident grouping switch. */
+    get showIncidentsTab(): boolean {
+        return this.showIncidentMapTab && !!this.config?.options?.incidentGroupingEnabled;
     }
 
     get mapTabActive(): boolean {
-        return this.showIncidentMapTab && this.boardTabIndex === this.mapBoardTabIndex;
+        return this.activeBoardTab === 'map';
     }
 
     get statsTabActive(): boolean {
-        return this.isTranscriptionEnabled && this.boardTabIndex === TAB.Stats;
+        return this.activeBoardTab === 'stats';
     }
 
-    /** Recent-alerts rail stays on Transmissions only so Map / Stats / other tabs can use the width. */
+    /** Archive search is on screen: the Archive tab, or Transcripts in archive mode. */
+    get archiveViewActive(): boolean {
+        const tab = this.activeBoardTab;
+        return tab === 'archive' || (tab === 'transcripts' && this.transcriptsPanelMode === 'archive');
+    }
+
+    /** Recent-alerts rail rides along the Incidents feed (or Transcripts without it); other tabs use the width. */
     get alertsSidebarVisible(): boolean {
-        return this.isTranscriptionEnabled && this.alertsSideRailEnabled && this.boardTabIndex === TAB.Transmissions;
+        if (!this.isTranscriptionEnabled || !this.alertsSideRailEnabled) return false;
+        const tab = this.activeBoardTab;
+        return tab === 'incidents' || (!this.showIncidentsTab && tab === 'transcripts');
     }
 
     get showScanningAnimation(): boolean {
@@ -784,6 +850,10 @@ export class RdioScannerConsoleComponent implements OnChanges, OnDestroy, OnInit
             case '-': case '_': this.nudgeVolume(-5); break;
             case '=': case '+': this.nudgeVolume(5); break;
             case '/': this.showSearchPanel(); break;
+            case 'Escape':
+                if (this.channelPickerOpen) this.closeChannelPicker();
+                else handled = false;
+                break;
             case '?': this.shortcutsTrigger?.toggleMenu(); break;
             default: handled = false;
         }
@@ -795,15 +865,34 @@ export class RdioScannerConsoleComponent implements OnChanges, OnDestroy, OnInit
     // ────────────────────────────────────────────────────────────────────────
 
     onBoardIndexChange(index: number): void {
-        this.applyBoardTab(index, true);
+        const tab = this.boardTabs[index];
+        if (tab) this.applyBoardTab(tab, true);
     }
 
     showSearchPanel(): void {
-        this.transmissionsPanelMode = 'search';
-        this.beepThenTab(TAB.Transmissions, true);
+        if (this.isTranscriptionEnabled) {
+            this.transcriptsPanelMode = 'archive';
+            this.beepThenTab('transcripts', true);
+        } else {
+            this.beepThenTab('archive', true);
+        }
     }
-    showSelectPanel(): void  { this.beepThenTab(TAB.Channels, false); }
-    showSettingsPanel(): void{ this.beepThenTab(this.settingsBoardTabIndex, false); }
+
+    /** SELECT TG opens the channel picker over the board. */
+    showSelectPanel(): void {
+        if (!this.config) return;
+        if (this.auth) { this.authFocus(); return; }
+        this.rdioScannerService.beep();
+        this.channelPickerOpen = true;
+        this.cdr.markForCheck();
+    }
+
+    closeChannelPicker(): void {
+        this.channelPickerOpen = false;
+        this.cdr.markForCheck();
+    }
+
+    showSettingsPanel(): void { this.beepThenTab('settings', false); }
 
     showAlertsPanel(): void {
         if (!this.config || this.auth) {
@@ -815,41 +904,41 @@ export class RdioScannerConsoleComponent implements OnChanges, OnDestroy, OnInit
             return;
         }
         this.rdioScannerService.beep();
-        this.applyBoardTab(TAB.Alerts, false);
+        this.applyBoardTab('alerts', false);
     }
 
     openArchiveSearch(): void { this.showSearchPanel(); }
 
-    setTransmissionsPanelMode(mode: TransmissionsPanelMode): void {
-        if (this.transmissionsPanelMode === mode) {
+    setTranscriptsPanelMode(mode: TranscriptsPanelMode): void {
+        if (this.transcriptsPanelMode === mode) {
             return;
         }
-        if (mode === 'recent') {
+        if (mode === 'transcripts') {
             this.rdioScannerService.stopPlaybackMode();
         }
-        this.transmissionsPanelMode = mode;
-        if (mode === 'search') {
+        this.transcriptsPanelMode = mode;
+        if (mode === 'archive') {
             setTimeout(() => this.archiveSearch?.searchCalls(), 0);
         }
     }
 
-    private beepThenTab(idx: number, refreshArchiveSearch: boolean): void {
+    private beepThenTab(tab: BoardTab, refreshArchiveSearch: boolean): void {
         if (!this.config) return;
         if (this.auth) { this.authFocus(); return; }
         this.rdioScannerService.beep();
-        this.applyBoardTab(idx, refreshArchiveSearch);
+        this.applyBoardTab(tab, refreshArchiveSearch);
     }
 
-    private applyBoardTab(index: number, refreshArchiveSearch: boolean): void {
-        const prev = this.boardTabIndex;
-        if (prev === TAB.Transmissions && index !== TAB.Transmissions) {
+    private applyBoardTab(tab: BoardTab, refreshArchiveSearch: boolean): void {
+        const wasArchive = this.archiveViewActive;
+        this.selectedBoardTab = tab;
+        if (wasArchive && !this.archiveViewActive) {
             this.rdioScannerService.stopPlaybackMode();
         }
-        this.boardTabIndex = index;
-        if (refreshArchiveSearch && index === TAB.Transmissions && this.transmissionsPanelMode === 'search') {
+        if (refreshArchiveSearch && this.archiveViewActive) {
             setTimeout(() => this.archiveSearch?.searchCalls(), 0);
         }
-        if (this.showIncidentMapTab && index === this.mapBoardTabIndex) {
+        if (tab === 'map') {
             // Wait for the alerts rail to collapse so Leaflet measures the wider pane.
             setTimeout(() => {
                 this.cdr.detectChanges();
@@ -861,7 +950,7 @@ export class RdioScannerConsoleComponent implements OnChanges, OnDestroy, OnInit
     }
 
     /**
-     * Transmissions and Channels use the fitted tab viewport: panels stretch to
+     * Board tabs use the fitted tab viewport: panels stretch to
      * fill the tab body (see `.tab-panel--fill` in console.component.scss).
      * Other tabs keep the same viewport-locked layout.
      */
@@ -1541,15 +1630,11 @@ export class RdioScannerConsoleComponent implements OnChanges, OnDestroy, OnInit
             this.timeFormat = this.config?.time12hFormat ? 'h:mm a' : 'HH:mm';
             this.userRegistrationEnabled = this.config?.options?.userRegistrationEnabled ?? false;
 
-            // When transcription / mapping toggles hide tabs, leave those indices.
-            if (!this.isTranscriptionEnabled && this.boardTabIndex >= TAB.Alerts) {
-                this.boardTabIndex = this.settingsBoardTabIndex;
-            } else if (!this.showIncidentMapTab && this.boardTabIndex === TAB.Map) {
-                this.boardTabIndex = this.settingsBoardTabIndex;
-            }
+            // A tab the new config hides falls back to the first tab (activeBoardTab).
             if (this.showIncidentMapTab) {
                 this.incidentsService.prefetchDefault24h(this.rdioScannerService.readPin() || undefined);
             }
+            this.openLinkedIncident();
             this.cdr.markForCheck();
             this.cdr.detectChanges();
 

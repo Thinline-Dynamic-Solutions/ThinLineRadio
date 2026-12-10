@@ -1,0 +1,109 @@
+<div class="sp">
+  <header class="sp-head">
+    <mat-icon>campaign</mat-icon>
+    <div class="sp-head__text">
+      <h2>Post incident</h2>
+      <p>{{ data.title }}</p>
+    </div>
+    <button type="button" mat-icon-button class="sp-close" (click)="close()" aria-label="Close">
+      <mat-icon>close</mat-icon>
+    </button>
+  </header>
+
+  @if (loading) {
+    <div class="sp-loading"><mat-progress-spinner mode="indeterminate" diameter="36"></mat-progress-spinner></div>
+  } @else if (results) {
+    <div class="sp-results">
+      @for (r of results; track r.destinationId) {
+        <div class="sp-result" [class.ok]="r.status === 'posted'" [class.bad]="r.status === 'failed'">
+          <mat-icon>{{ r.status === 'posted' ? 'check_circle' : r.status === 'skipped' ? 'remove_circle' : 'error' }}</mat-icon>
+          <div class="sp-result__text">
+            <strong>{{ r.label || 'Page' }}</strong>
+            @if (r.status === 'posted') {
+              <span>Posted.
+                @if (r.post?.permalink) { <a [href]="r.post?.permalink" target="_blank" rel="noopener">View on Facebook</a> }
+              </span>
+            } @else {
+              <span>{{ r.error || r.status }}</span>
+            }
+          </div>
+        </div>
+      }
+    </div>
+    <footer class="sp-foot">
+      <button type="button" mat-flat-button color="primary" (click)="close()">Done</button>
+    </footer>
+  } @else {
+    <div class="sp-body">
+      <div class="sp-preview">
+        @if (graphicUrl) {
+          <img [src]="graphicUrl" alt="Graphic that will be posted">
+        } @else if (graphicFailed) {
+          <div class="sp-preview__empty">The graphic could not be drawn.</div>
+        } @else {
+          <div class="sp-preview__empty"><mat-progress-spinner mode="indeterminate" diameter="28"></mat-progress-spinner></div>
+        }
+      </div>
+
+      <div class="sp-section">
+        <div class="sp-label">Post to</div>
+        @if (!targets.length) {
+          <p class="sp-hint">No pages are connected yet. A system admin can connect Facebook pages under Admin → Social Posting.</p>
+        }
+        @for (t of targets; track t.id) {
+          <label class="sp-target">
+            <mat-checkbox [checked]="selected.has(t.id)" (change)="toggle(t, $event.checked)"></mat-checkbox>
+            @if (t.picture) {
+              <img class="sp-avatar" [src]="t.picture" alt="">
+            } @else {
+              <span class="sp-avatar sp-avatar--blank"><mat-icon>public</mat-icon></span>
+            }
+            <span class="sp-target__text">
+              <strong>{{ t.label }}</strong>
+              <small>
+                {{ t.platform === 'facebook' ? 'Facebook page' : t.platform }}
+                @if (t.routed) { · this system posts here }
+              </small>
+              @if (t.lastPost?.status === 'posted') {
+                <small class="sp-posted">Posted {{ postedAt(t) }}{{ t.lastPost?.auto ? ' (auto)' : '' }}
+                  @if (t.lastPost?.permalink) { · <a [href]="t.lastPost?.permalink" target="_blank" rel="noopener">View</a> }
+                </small>
+              } @else if (t.lastPost?.status === 'failed') {
+                <small class="sp-failed">Last try failed: {{ t.lastPost?.error }}</small>
+              }
+            </span>
+          </label>
+        }
+      </div>
+
+      <div class="sp-section">
+        <div class="sp-label">
+          Caption
+          @if (captionEdited) {
+            <button type="button" class="sp-reset" (click)="resetCaption()">Use page template</button>
+          }
+        </div>
+        <textarea class="sp-caption" rows="6" [(ngModel)]="caption" (input)="onCaptionInput()" maxlength="5000"></textarea>
+        @if (link) {
+          <p class="sp-hint"><mat-icon inline>link</mat-icon> The link opens the scanner on this incident: <code>{{ link }}</code></p>
+        } @else {
+          <p class="sp-hint sp-warn">No link: set the server's Base URL under Options so posts can link to the scanner.</p>
+        }
+      </div>
+
+      @if (error) {
+        <p class="sp-error">{{ error }}</p>
+      }
+    </div>
+
+    <footer class="sp-foot">
+      @if (repostCount > 0) {
+        <span class="sp-hint">{{ repostCount }} selected page{{ repostCount === 1 ? ' already has' : 's already have' }} this incident; it will post again.</span>
+      }
+      <button type="button" mat-button (click)="close()">Cancel</button>
+      <button type="button" mat-flat-button color="primary" [disabled]="!canPost" (click)="post()">
+        @if (posting) { Posting… } @else { Post{{ selected.size > 1 ? ' to ' + selected.size + ' pages' : '' }} }
+      </button>
+    </footer>
+  }
+</div>

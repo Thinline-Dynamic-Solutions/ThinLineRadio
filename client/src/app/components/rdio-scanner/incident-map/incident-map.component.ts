@@ -28,21 +28,15 @@ import { IncidentsService } from './incidents.service';
 import { NwsLayerToggles, NwsService } from '../weather/nws.service';
 import packageInfo from '../../../../../package.json';
 import { withInstanceZone } from '../instance-time';
+import { BASEMAP_ATTRIBUTION, basemapTileUrl } from '../mapping/basemap';
 
 // Bump automatically per release; forces browsers to drop tiles cached from a
 // previous basemap provider instead of serving stale (e.g. watermarked) images.
 const TILE_CACHE_BUST = packageInfo.version;
 
-export type IncidentMapStyle = 'voyager' | 'dark' | 'satellite';
-
 export type IncidentTimePreset = '8h' | '16h' | '24h' | 'custom';
 
 export type IncidentCorrectionKind = 'location' | 'nature' | 'both' | 'not_incident';
-
-interface IncidentMapStyleOption {
-    id: IncidentMapStyle;
-    label: string;
-}
 
 interface IncidentFilterOption {
     id: number;
@@ -73,7 +67,6 @@ export class RdioScannerIncidentMapComponent implements OnInit, OnDestroy, After
     searchQuery = '';
     filterSystemId: number | null = null;
     filterTalkgroupId: number | null = null;
-    mapStyle: IncidentMapStyle = 'voyager';
     weatherLayers: NwsLayerToggles = { radar: false, alerts: false };
     /** Per-user: fly to each newly plotted pin. */
     followNewPlots = false;
@@ -118,12 +111,6 @@ export class RdioScannerIncidentMapComponent implements OnInit, OnDestroy, After
     pinSearchSelected = -1;
     private pinEditMarker: L.Marker | null = null;
     private pinSearchMarkers: L.Marker[] = [];
-
-    readonly mapStyleOptions: IncidentMapStyleOption[] = [
-        { id: 'voyager', label: 'Voyager' },
-        { id: 'dark', label: 'Dark' },
-        { id: 'satellite', label: 'Satellite' },
-    ];
 
     readonly timePresetOptions: { id: IncidentTimePreset; label: string }[] = [
         { id: '8h', label: '8h' },
@@ -200,7 +187,6 @@ export class RdioScannerIncidentMapComponent implements OnInit, OnDestroy, After
     private incidentFetchGen = 0;
     private tagColorSub?: Subscription;
     private weatherLayersSub?: Subscription;
-    private readonly mapStyleStorageKey = 'tlr-incident-map-style';
     private readonly timePresetStorageKey = 'tlr-incident-map-time-preset';
     private readonly startDateStorageKey = 'tlr-incident-map-start-date';
     private readonly endDateStorageKey = 'tlr-incident-map-end-date';
@@ -233,7 +219,6 @@ export class RdioScannerIncidentMapComponent implements OnInit, OnDestroy, After
     ) {}
 
     ngOnInit(): void {
-        this.mapStyle = this.loadStoredMapStyle();
         this.followNewPlots = this.loadStoredFollowNew();
         this.weatherLayers = { ...this.nwsService.getLayersValue() };
         this.radarPlaying = this.loadStoredRadarPlaying();
@@ -555,8 +540,7 @@ export class RdioScannerIncidentMapComponent implements OnInit, OnDestroy, After
     }
 
     get moreFiltersActive(): boolean {
-        return this.mapStyle !== 'voyager' ||
-            this.weatherLayers.radar ||
+        return this.weatherLayers.radar ||
             this.weatherLayers.alerts;
     }
 
@@ -640,22 +624,20 @@ export class RdioScannerIncidentMapComponent implements OnInit, OnDestroy, After
         this.cdr.markForCheck();
     }
 
-    onMapStyleChange(style: IncidentMapStyle): void {
-        this.mapStyle = style;
-        try {
-            localStorage.setItem(this.mapStyleStorageKey, style);
-        } catch {
-            // ignore storage errors
-        }
-        this.applyMapStyle();
-        this.cdr.markForCheck();
-    }
-
     playIncident(incident: IncidentRecord): void {
         if (!incident?.callId) {
             return;
         }
         this.rdioScannerService.loadAndPlay(incident.callId);
+    }
+
+    /** Incident grouping on: pins open their incident on the Incidents tab. */
+    get incidentGroupingOn(): boolean {
+        return !!this.rdioScannerService.getConfig()?.options?.incidentGroupingEnabled;
+    }
+
+    openGroupedIncident(incident: IncidentRecord): void {
+        this.mapBridge.requestOpenIncident({ incidentGroupId: incident.incidentGroupId, callId: incident.callId });
     }
 
     selectIncident(incident: IncidentRecord): void {
@@ -1031,22 +1013,6 @@ export class RdioScannerIncidentMapComponent implements OnInit, OnDestroy, After
         }
     }
 
-    private loadStoredMapStyle(): IncidentMapStyle {
-        try {
-            const stored = localStorage.getItem(this.mapStyleStorageKey);
-            if (stored === 'voyager' || stored === 'dark' || stored === 'satellite') {
-                return stored;
-            }
-            // Migrate legacy style names.
-            if (stored === 'light' || stored === 'roadmap' || stored === 'topo' || stored === 'terrain') {
-                return 'voyager';
-            }
-        } catch {
-            // ignore
-        }
-        return 'voyager';
-    }
-
     private loadStoredTimeFilter(): void {
         try {
             const preset = localStorage.getItem(this.timePresetStorageKey);
@@ -1226,7 +1192,7 @@ export class RdioScannerIncidentMapComponent implements OnInit, OnDestroy, After
             this.scheduleBoundaryRefresh();
             this.scheduleMarkerRender();
         });
-        this.applyMapStyle();
+        this.applyBasemap();
         this.applyWeatherLayers();
         this.scheduleMapResize();
     }
@@ -1252,7 +1218,7 @@ export class RdioScannerIncidentMapComponent implements OnInit, OnDestroy, After
         setTimeout(() => this.map?.invalidateSize(), 0);
     }
 
-    private applyMapStyle(): void {
+    private applyBasemap(): void {
         const map = this.map;
         if (!map) {
             return;
@@ -1261,42 +1227,16 @@ export class RdioScannerIncidentMapComponent implements OnInit, OnDestroy, After
             map.removeLayer(this.activeTileLayer);
             this.activeTileLayer = null;
         }
-        this.activeTileLayer = this.createTileLayer(this.mapStyle);
+        this.activeTileLayer = this.createTileLayer();
         this.activeTileLayer.addTo(map);
     }
 
-    private createTileLayer(style: IncidentMapStyle): L.TileLayer {
-        const perf = this.tilePerfOptions();
-        const url = `/api/map/tiles/${style}/{z}/{x}/{y}.png?v=${TILE_CACHE_BUST}`;
-        const mapbox = this.rdioScannerService.getConfig()?.options?.mapBasemapProvider === 'mapbox';
-        let attribution: string;
-        let maxNativeZoom: number;
-        switch (style) {
-            case 'satellite':
-                attribution = mapbox
-                    ? '&copy; <a href="https://www.mapbox.com/about/maps/">Mapbox</a> &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
-                    : 'Tiles &copy; Esri';
-                maxNativeZoom = 19;
-                break;
-            case 'dark':
-                attribution = mapbox
-                    ? '&copy; <a href="https://www.mapbox.com/about/maps/">Mapbox</a> &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
-                    : 'Tiles &copy; Esri';
-                maxNativeZoom = mapbox ? 19 : 16;
-                break;
-            default:
-                attribution = mapbox
-                    ? '&copy; <a href="https://www.mapbox.com/about/maps/">Mapbox</a> &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
-                    : '&copy; OpenStreetMap contributors';
-                maxNativeZoom = 19;
-                break;
-        }
-        const maxZoom = 19;
-        return L.tileLayer(url, {
-            ...perf,
-            maxZoom,
-            maxNativeZoom,
-            attribution,
+    private createTileLayer(): L.TileLayer {
+        return L.tileLayer(basemapTileUrl(TILE_CACHE_BUST), {
+            ...this.tilePerfOptions(),
+            maxZoom: 19,
+            maxNativeZoom: 19,
+            attribution: BASEMAP_ATTRIBUTION,
         });
     }
 
@@ -1510,7 +1450,12 @@ export class RdioScannerIncidentMapComponent implements OnInit, OnDestroy, After
                 const marker = this.createIncidentMarker(incident, latlng);
                 marker.on('click', () => {
                     this.ngZone.run(() => {
-                        this.selectIncident(incident);
+                        const current = this.resolveIncident(incident.callId) ?? incident;
+                        if (this.incidentGroupingOn) {
+                            this.openGroupedIncident(current);
+                        } else {
+                            this.selectIncident(current);
+                        }
                     });
                 });
                 entry = { marker, signature };
@@ -1709,8 +1654,7 @@ export class RdioScannerIncidentMapComponent implements OnInit, OnDestroy, After
         }
         const lat = Number(incident.lat);
         const lon = Number(incident.lon);
-        const dark = this.mapStyle === 'dark';
-        const popupClass = dark ? 'tlr-incident-popup tlr-incident-popup--dark' : 'tlr-incident-popup';
+        const popupClass = 'tlr-incident-popup';
         const address = this.incidentAddress(incident);
         const segments = this.groupedIncidentCalls(incident);
         const multi = segments.length > 1;
@@ -1771,6 +1715,9 @@ export class RdioScannerIncidentMapComponent implements OnInit, OnDestroy, After
                     <button type="button" class="tlr-map-info__admin-btn tlr-map-info__admin-btn--suggest" id="tlr-map-suggest-${incident.callId}">Suggest a correction</button>
                </div>`;
 
+        const openIncident = this.incidentGroupingOn
+            ? `<button type="button" class="tlr-map-info__play tlr-map-info__open" id="tlr-map-open-${incident.callId}">Open incident &rarr;</button>`
+            : '';
         const multiHeader = multi
             ? `<div class="tlr-map-info__multi-head">${segments.length} calls · ${new Set(segments.map((s) => this.channelLabel(s))).size} channels</div>`
             : '';
@@ -1779,6 +1726,7 @@ export class RdioScannerIncidentMapComponent implements OnInit, OnDestroy, After
                 <div class="tlr-map-info__address">${this.escapeHtml(address)}</div>
                 ${multiHeader}
                 ${multi ? `<div class="tlr-map-info__segments">${segmentHtml}</div>` : `${legacyNature}${legacyChannel}${legacyTime}${legacyTranscript}${legacyPlay}`}
+                ${openIncident}
                 ${adminActions}
             </div>`;
         const popupMaxWidth = multi ? Math.min(920, segments.length * 252 + 48) : 360;
@@ -1793,6 +1741,9 @@ export class RdioScannerIncidentMapComponent implements OnInit, OnDestroy, After
                     this.ngZone.run(() => this.playIncident(seg));
                 });
             }
+            document.getElementById(`tlr-map-open-${incident.callId}`)?.addEventListener('click', () => {
+                this.ngZone.run(() => this.openGroupedIncident(incident));
+            });
             document.getElementById(`tlr-map-edit-${incident.callId}`)?.addEventListener('click', () => {
                 this.ngZone.run(() => this.startPinEdit(incident));
             });

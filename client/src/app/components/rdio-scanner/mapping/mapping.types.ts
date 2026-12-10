@@ -13,6 +13,14 @@ export interface MappingIntegrationConfig {
     mappingEngine?: string;
     /** Server-wide master switch; when false, mapping is skipped and clients hide the Map tab. */
     incidentMappingEnabled?: boolean;
+    /** Group a dispatch and its follow-up traffic into incidents (Incidents tab). */
+    incidentGroupingEnabled?: boolean;
+    /** Minutes an incident stays active after its last traffic (default 45). */
+    incidentActiveMinutes?: number;
+    /** Minutes a call naming an incident's unit can still join it (default 75). */
+    incidentUnitWindowMinutes?: number;
+    /** Comma-separated unit words; "eng=Engine" maps an abbreviation. Empty = built-in list. */
+    incidentUnitWords?: string;
     /** Show Census boundary overlays on the incident map. */
     mapBoundariesEnabled?: boolean;
     /** Enabled overlay layers: county, place, cousub. */
@@ -33,10 +41,6 @@ export interface MappingIntegrationConfig {
     newPinToneEnabled?: boolean;
     /** Alert sound id (quiet, ding, pop, …). */
     newPinToneSound?: string;
-    /** Basemap provider: default (OSM/Esri) or mapbox. */
-    mapBasemapProvider?: 'default' | 'mapbox' | string;
-    /** Server-only Mapbox token (admin config; never sent to listeners). */
-    mapboxAccessToken?: string;
 }
 
 export interface MappingToneSetLocationRow {
@@ -271,6 +275,8 @@ export interface IncidentRecord {
     tagLabel?: string;
     /** Admin default tag color from server config */
     tagColor?: string;
+    /** Grouped incident this call belongs to, when incident grouping is on. */
+    incidentGroupId?: number;
     /** Additional calls at the same location (multi-channel dispatch). */
     relatedCallIds?: number[];
     /** Channel labels for related calls (same order as relatedCallIds). */

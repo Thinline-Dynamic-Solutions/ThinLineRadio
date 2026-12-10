@@ -1,4 +1,3 @@
-@use './incident-map-sidebar.scss';
 
 :host {
     display: flex;
@@ -324,8 +323,7 @@ select.toolbar-control {
 
 .incident-map-layout {
     display: grid;
-    grid-template-columns: minmax(140px, 1fr) minmax(0, 5fr);
-    gap: 10px;
+    grid-template-columns: minmax(0, 1fr);
     flex: 1 1 auto;
     min-height: 0;
     height: 100%;
@@ -557,15 +555,6 @@ select.toolbar-control {
     }
 }
 
-.incident-map-layout__sidebar {
-    display: flex;
-    flex-direction: column;
-    min-height: 0;
-    min-width: 0;
-    height: 100%;
-    overflow: hidden;
-}
-
 .incident-map-canvas {
     height: 100%;
     min-height: 0;
@@ -586,20 +575,6 @@ select.toolbar-control {
 
     :global(.leaflet-marker-pane.tlr-markers-hidden) {
         visibility: hidden;
-    }
-}
-
-:host ::ng-deep rdio-scanner-incident-map-sidebar {
-    display: flex;
-    flex-direction: column;
-    min-height: 0;
-    height: 100%;
-    overflow: hidden;
-
-    .incident-map-sidebar {
-        flex: 1 1 auto;
-        min-height: 0;
-        height: 100%;
     }
 }
 
@@ -788,30 +763,12 @@ select.toolbar-control {
     box-shadow: 0 3px 14px rgba(0, 0, 0, 0.45);
 }
 
-:host ::ng-deep .tlr-incident-popup--dark {
-    .leaflet-popup-content-wrapper {
-        background: #1e1e1e;
-        color: #e8e8e8;
-        border: 1px solid rgba(255, 255, 255, 0.14);
-    }
-
-    .leaflet-popup-tip {
-        background: #1e1e1e;
-        border: 1px solid rgba(255, 255, 255, 0.14);
-        box-shadow: none;
-    }
-}
-
 :host ::ng-deep .tlr-map-info {
     min-width: 200px;
     max-width: 360px;
     line-height: 1.35;
     font-family: Roboto, 'Helvetica Neue', sans-serif;
     color: #1a1a1a;
-}
-
-:host ::ng-deep .tlr-incident-popup--dark .tlr-map-info {
-    color: #e8e8e8;
 }
 
 :host ::ng-deep .tlr-map-info__address {
@@ -851,14 +808,6 @@ select.toolbar-control {
     font-size: 12px;
     color: #555;
     word-break: break-word;
-}
-
-:host ::ng-deep .tlr-incident-popup--dark .tlr-map-info__meta {
-    color: rgba(255, 255, 255, 0.72);
-
-    strong {
-        color: rgba(255, 255, 255, 0.88);
-    }
 }
 
 :host ::ng-deep .tlr-map-info__transcript-block {
@@ -921,10 +870,6 @@ select.toolbar-control {
     }
 }
 
-:host ::ng-deep .tlr-incident-popup--dark .tlr-map-info--multi .tlr-map-info__segment {
-    border-left-color: rgba(255, 255, 255, 0.14);
-}
-
 :host ::ng-deep .tlr-map-info--multi .tlr-map-info__segment-head {
     flex-direction: column;
     align-items: flex-start;
@@ -933,10 +878,6 @@ select.toolbar-control {
 
 :host ::ng-deep .tlr-map-info--multi .tlr-map-transcript {
     max-height: 120px;
-}
-
-:host ::ng-deep .tlr-incident-popup--dark .tlr-map-info__transcript-label {
-    color: rgba(255, 255, 255, 0.65);
 }
 
 :host ::ng-deep .tlr-map-transcript {
@@ -955,13 +896,6 @@ select.toolbar-control {
     scrollbar-color: rgba(0, 0, 0, 0.35) transparent;
 }
 
-:host ::ng-deep .tlr-incident-popup--dark .tlr-map-transcript {
-    color: #ddd;
-    background: rgba(0, 0, 0, 0.35);
-    border-color: rgba(255, 255, 255, 0.12);
-    scrollbar-color: rgba(255, 255, 255, 0.35) transparent;
-}
-
 :host ::ng-deep .tlr-map-info__play {
     margin-top: 10px;
     padding: 6px 14px;
@@ -976,6 +910,13 @@ select.toolbar-control {
     &:hover {
         background: #ff5b2e;
     }
+}
+
+// "Open incident" sits on its own line under the call details.
+:host ::ng-deep .tlr-map-info__open {
+    display: block;
+    width: 100%;
+    background: rgba(255, 255, 255, 0.92);
 }
 
 :host-context(.thinline-skin) {
@@ -1009,11 +950,5 @@ select.toolbar-control {
         color: var(--tlr-primary, #ff5b2e);
         border-color: rgba(var(--tlr-accent-rgb), 0.55);
         background: rgba(var(--tlr-accent-rgb), 0.12);
-    }
-
-    .incident-map-layout__sidebar {
-        border-color: var(--tlr-bezel-border, rgba(255, 255, 255, 0.1));
-        background: rgba(0, 0, 0, 0.28);
-        border-radius: 10px;
     }
 }

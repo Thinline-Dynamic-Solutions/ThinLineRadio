@@ -28,9 +28,10 @@ import { RdioScannerUpgradePromptComponent } from './console/upgrade-prompt.comp
 import { RdioScannerPublicApiDialogComponent } from './console/public-api-dialog.component';
 import { RdioScannerDelayQueueDialogComponent } from './console/delay-queue-dialog.component';
 import { RdioScannerIncidentMapComponent } from './incident-map/incident-map.component';
-import { RdioScannerIncidentMapSidebarComponent } from './incident-map/incident-map-sidebar.component';
 import { IncidentsService } from './incident-map/incidents.service';
 import { IncidentMapBridgeService } from './incident-map/incident-map-bridge.service';
+import { RdioScannerIncidentsComponent } from './incidents/incidents.component';
+import { IncidentGroupsService } from './incidents/incidents.service';
 import { RdioScannerSupportComponent } from './main/support/support.component';
 import { RdioScannerNativeModule } from './native/native.module';
 import { RdioScannerSearchComponent } from './search/search.component';
@@ -82,7 +83,7 @@ import { RdioScannerTurnstileComponent } from './turnstile/turnstile.component';
         RdioScannerPublicApiDialogComponent,
         RdioScannerDelayQueueDialogComponent,
         RdioScannerIncidentMapComponent,
-        RdioScannerIncidentMapSidebarComponent,
+        RdioScannerIncidentsComponent,
         RdioScannerSearchComponent,
         SearchFilterPickerDialogComponent,
         RdioScannerSelectComponent,
@@ -128,6 +129,7 @@ import { RdioScannerTurnstileComponent } from './turnstile/turnstile.component';
         SettingsService,
         AlertsService,
         IncidentsService,
+        IncidentGroupsService,
         IncidentMapBridgeService,
         WeatherAlertTickerBridgeService,
         TagColorService,

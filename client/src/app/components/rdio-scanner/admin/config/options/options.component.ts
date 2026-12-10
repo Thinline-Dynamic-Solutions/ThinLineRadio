@@ -747,6 +747,10 @@ export class RdioScannerAdminOptionsComponent implements OnInit, AfterViewInit, 
             const cfg = await this.adminService.getMappingConfig();
             this.mappingForm.patchValue({
                 incidentMappingEnabled: cfg.incidentMappingEnabled ?? false,
+                incidentGroupingEnabled: cfg.incidentGroupingEnabled ?? false,
+                incidentActiveMinutes: cfg.incidentActiveMinutes || 45,
+                incidentUnitWindowMinutes: cfg.incidentUnitWindowMinutes || 75,
+                incidentUnitWords: cfg.incidentUnitWords || '',
                 geocodeCacheMaxAgeDays: cfg.geocodeCacheMaxAgeDays ?? 30,
                 autoLearnKnownPlaces: cfg.autoLearnKnownPlaces ?? false,
                 openAIModel: cfg.openAIModel || '',
@@ -762,8 +766,6 @@ export class RdioScannerAdminOptionsComponent implements OnInit, AfterViewInit, 
                     : 5),
                 newPinToneEnabled: cfg.newPinToneEnabled ?? true,
                 newPinToneSound: cfg.newPinToneSound || 'quiet',
-                mapBasemapProvider: cfg.mapBasemapProvider === 'mapbox' ? 'mapbox' : 'default',
-                mapboxAccessToken: cfg.mapboxAccessToken || '',
             }, { emitEvent: false });
             this.mappingBaseline = JSON.stringify(this.mappingForm.getRawValue());
             this.refreshPanelBaseline('mapping');
@@ -1526,6 +1528,7 @@ export class RdioScannerAdminOptionsComponent implements OnInit, AfterViewInit, 
     /** mappingForm booleans/selects that must persist via PUT /api/admin/mapping/config. */
     private static readonly MAPPING_AUTO_SAVE_KEYS = [
         'incidentMappingEnabled',
+        'incidentGroupingEnabled',
         'autoLearnKnownPlaces',
         'mapBoundariesEnabled',
         'callNatureOpenAIClassify',
@@ -1533,7 +1536,6 @@ export class RdioScannerAdminOptionsComponent implements OnInit, AfterViewInit, 
         'suppressUnknownNaturePins',
         'sendLocationContext',
         'newPinToneEnabled',
-        'mapBasemapProvider',
     ] as const;
 
     /** Subscribe each toggle so flipping it immediately persists just that key. */
@@ -1622,6 +1624,10 @@ export class RdioScannerAdminOptionsComponent implements OnInit, AfterViewInit, 
     ngOnInit(): void {
         this.mappingForm = this.formBuilder.group({
             incidentMappingEnabled: [false],
+            incidentGroupingEnabled: [false],
+            incidentActiveMinutes: [45],
+            incidentUnitWindowMinutes: [75],
+            incidentUnitWords: [''],
             geocodeCacheMaxAgeDays: [30],
             autoLearnKnownPlaces: [false],
             openAIModel: [''],
@@ -1635,8 +1641,6 @@ export class RdioScannerAdminOptionsComponent implements OnInit, AfterViewInit, 
             newPinFlashSeconds: [5],
             newPinToneEnabled: [true],
             newPinToneSound: ['quiet'],
-            mapBasemapProvider: ['default'],
-            mapboxAccessToken: [''],
         });
         this.loadMappingConfig();
         this.setupMappingToggleAutoSave();

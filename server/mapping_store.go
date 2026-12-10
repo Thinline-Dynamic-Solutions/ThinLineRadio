@@ -61,10 +61,20 @@ type MappingIntegration struct {
 	NewPinToneEnabled bool `json:"newPinToneEnabled"`
 	// NewPinToneSound is an AlertSoundService id (ding, pop, quiet, …).
 	NewPinToneSound string `json:"newPinToneSound"`
-	// MapBasemapProvider selects tile upstreams: "default" (OSM/Esri) or "mapbox".
-	MapBasemapProvider string `json:"mapBasemapProvider"`
-	// MapboxAccessToken is used server-side by the tile proxy only; never emitted to clients.
-	MapboxAccessToken string `json:"mapboxAccessToken"`
+	// IncidentGroupingEnabled groups a dispatch call and the radio traffic that
+	// follows it (same address, or a unit already on the incident) into one
+	// incident with a feed card. See incident_groups.go.
+	IncidentGroupingEnabled bool `json:"incidentGroupingEnabled"`
+	// IncidentActiveMinutes is how long an incident stays active, and accepts
+	// same-address calls, after its last radio traffic. 0 = default (45).
+	IncidentActiveMinutes uint `json:"incidentActiveMinutes"`
+	// IncidentUnitWindowMinutes is how long after an incident's last traffic a
+	// call naming one of its units still joins it. 0 = default (75).
+	IncidentUnitWindowMinutes uint `json:"incidentUnitWindowMinutes"`
+	// IncidentUnitWords lists the apparatus words that make "<word> <number>"
+	// a unit, comma separated; "alias=Name" maps an abbreviation (eng=Engine).
+	// Empty = defaultIncidentUnitWords.
+	IncidentUnitWords string `json:"incidentUnitWords"`
 }
 
 // effectiveCallNatureOpenAIClassify reports whether OpenAI should classify call

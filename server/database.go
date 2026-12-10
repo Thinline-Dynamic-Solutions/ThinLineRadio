@@ -421,6 +421,8 @@ func (db *Database) migrate() error {
 		{"migrateIncidentMapping", migrateIncidentMapping},
 		{"migrateIncidentMappingReason", migrateIncidentMappingReason},
 		{"migrateCallNatures", migrateCallNatures},
+		{"migrateIncidentGroups", migrateIncidentGroups},
+		{"migrateSocialPosting", migrateSocialPosting},
 		{"migrateCallNaturePhraseLearn", migrateCallNaturePhraseLearn},
 		{"migrateKeywordAlertUnique", migrateKeywordAlertUnique},
 		{"migrateAutoEnableNewTalkgroups", migrateAutoEnableNewTalkgroups},
