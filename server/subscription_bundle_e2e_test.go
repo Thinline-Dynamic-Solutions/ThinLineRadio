@@ -821,6 +821,19 @@ func TestFailedPlanChangeInvoiceKeepsStanding(t *testing.T) {
 	}
 }
 
+func TestOneTimeCheckoutForAnotherProductKeepsStanding(t *testing.T) {
+	e := setupBundleE2E(t)
+	e.user.StripeCustomerId = "cus_1"
+	e.user.SubscriptionStatus = "active"
+	e.user.PinExpiresAt = 4102444800
+	raw := []byte(fmt.Sprintf(`{"id":"cs_t911","object":"checkout.session","mode":"payment","payment_status":"paid","status":"complete",
+		"customer_email":%q,"customer_details":{"email":%q},"metadata":{"kind":"t911_sms_credits"}}`, e.user.Email, e.user.Email))
+	e.api.handleCheckoutSessionCompleted(stripe.Event{Type: "checkout.session.completed", Data: &stripe.EventData{Raw: raw}})
+	if e.user.SubscriptionStatus != "active" || e.user.PinExpiresAt != 4102444800 {
+		t.Fatalf("another product's payment changed the scanner account: status=%q pinExpiresAt=%d", e.user.SubscriptionStatus, e.user.PinExpiresAt)
+	}
+}
+
 func TestBundleE2EPreviewChangesNothing(t *testing.T) {
 	e := setupBundleE2E(t)
 	before, updates := e.fake.priceSummary("sub_1"), e.fake.updates

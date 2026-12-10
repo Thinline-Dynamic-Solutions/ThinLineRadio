@@ -2732,6 +2732,13 @@ func (api *Api) handleCheckoutSessionCompleted(event stripe.Event) {
 		log.Printf("Error parsing checkout session: %v", err)
 		return
 	}
+	// The Stripe account is shared with other products (ThinLine 911 text
+	// credits, app top-ups) whose one-time checkouts carry the buyer's email;
+	// matching those to a scanner user would expire their PIN.
+	if session.Mode != stripe.CheckoutSessionModeSubscription {
+		log.Printf("Ignoring %s-mode checkout session %s (not a scanner subscription)", session.Mode, session.ID)
+		return
+	}
 
 	log.Printf("=== DEBUG: Checkout session completed ===")
 	log.Printf("DEBUG: Email: %s", session.CustomerEmail)
