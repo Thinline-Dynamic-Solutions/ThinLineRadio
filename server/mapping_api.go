@@ -77,13 +77,21 @@ func (api *Api) MappingConfigHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		api.Controller.Options.mutex.Lock()
+		groupingWasOn := api.Controller.Options.MappingIntegration.IncidentMappingEnabled &&
+			api.Controller.Options.MappingIntegration.IncidentGroupingEnabled
 		applyMappingIntegrationFromMap(&api.Controller.Options.MappingIntegration, raw)
+		groupingIsOn := api.Controller.Options.MappingIntegration.IncidentMappingEnabled &&
+			api.Controller.Options.MappingIntegration.IncidentGroupingEnabled
 		api.Controller.Options.mutex.Unlock()
 		if err := api.Controller.Options.Write(api.Controller.Database); err != nil {
 			api.exitWithError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
 		go api.Controller.EmitConfig()
+		if groupingIsOn && !groupingWasOn {
+			// Fill the Incidents tab from calls already mapped today.
+			go api.Controller.IncidentGroups.Backfill()
+		}
 		w.WriteHeader(http.StatusOK)
 	default:
 		api.exitWithError(w, http.StatusMethodNotAllowed, "method not allowed")
@@ -691,8 +699,10 @@ func (api *Api) IncidentsHandler(w http.ResponseWriter, r *http.Request) {
 		c."incidentNature", c."incidentCommonName", c."incidentLat", c."incidentLon",
 		c."incidentGeocodeStatus", c."incidentGeocodeSource",
 		LEFT(COALESCE(c."transcript", ''), 400),
-		COALESCE(s."label", ''), COALESCE(t."label", ''), COALESCE(tg."label", ''), COALESCE(tg."color", '')
+		COALESCE(s."label", ''), COALESCE(t."label", ''), COALESCE(tg."label", ''), COALESCE(tg."color", ''),
+		COALESCE(igc."incidentGroupId", 0)
 		FROM "calls" c
+		LEFT JOIN "incidentGroupCalls" igc ON igc."callId" = c."callId"
 		LEFT JOIN "systems" s ON s."systemId" = c."systemId"
 		LEFT JOIN "talkgroups" t ON t."talkgroupId" = c."talkgroupId" AND t."systemId" = c."systemId"
 		LEFT JOIN "tags" tg ON tg."tagId" = t."tagId"
@@ -709,7 +719,8 @@ func (api *Api) IncidentsHandler(w http.ResponseWriter, r *http.Request) {
 		var ts int64
 		var addr, cs1, cs2, nature, common, status, source, transcript, sysLabel, tgLabel, tagLabel, tagColor string
 		var lat, lon float64
-		if err := rows.Scan(&callId, &systemId, &talkgroupId, &ts, &addr, &cs1, &cs2, &nature, &common, &lat, &lon, &status, &source, &transcript, &sysLabel, &tgLabel, &tagLabel, &tagColor); err != nil {
+		var incidentGroupId uint64
+		if err := rows.Scan(&callId, &systemId, &talkgroupId, &ts, &addr, &cs1, &cs2, &nature, &common, &lat, &lon, &status, &source, &transcript, &sysLabel, &tgLabel, &tagLabel, &tagColor, &incidentGroupId); err != nil {
 			continue
 		}
 		system, sysOk := api.Controller.Systems.GetSystemById(systemId)
@@ -741,6 +752,9 @@ func (api *Api) IncidentsHandler(w http.ResponseWriter, r *http.Request) {
 		}
 		if tagColor != "" {
 			row["tagColor"] = tagColor
+		}
+		if incidentGroupId > 0 {
+			row["incidentGroupId"] = incidentGroupId
 		}
 		out = append(out, row)
 	}

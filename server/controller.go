@@ -76,6 +76,7 @@ type Controller struct {
 	KeywordMatcher                   *KeywordMatcher
 	AlertEngine                      *AlertEngine
 	IncidentMappingQueue             *IncidentMappingQueue
+	IncidentGroups                   *IncidentGroupEngine
 	HallucinationDetector            *HallucinationDetector
 	CentralManagement                *CentralManagementService
 	Health                           *HealthService
@@ -297,6 +298,7 @@ func NewController(config *Config) *Controller {
 	controller.KeywordMatcher = NewKeywordMatcher()
 	controller.AlertEngine = NewAlertEngine(controller)
 	controller.IncidentMappingQueue = NewIncidentMappingQueue(controller)
+	controller.IncidentGroups = NewIncidentGroupEngine(controller)
 	controller.HallucinationDetector = NewHallucinationDetector(controller)
 
 	// Initialize rate limiting
@@ -3909,6 +3911,9 @@ func (controller *Controller) readAllData() error {
 	controller.freezeUserGroupWildcards()
 
 	controller.pruneDeletedGroupMemberships()
+
+	// Group calls mapped while incident grouping was off or the server was down.
+	go controller.IncidentGroups.Backfill()
 
 	// Update reconnection manager settings from options
 	if controller.ReconnectionMgr != nil {

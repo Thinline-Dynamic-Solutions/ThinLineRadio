@@ -588,8 +588,14 @@ func (q *IncidentMappingQueue) ProcessCall(call *Call, transcript string) {
 		}
 		return
 	}
+	// Whatever mapping decides below (pin, no pin, skipped), group the call
+	// into an incident afterwards: follow-ups with no address still join by
+	// unit. Registered first so it runs after the worker slot is released.
+	if q.controller.IncidentGroups != nil && call.Id > 0 {
+		defer q.controller.IncidentGroups.OnCallMapped(call.Id)
+	}
 	q.controller.Options.mutex.Lock()
-	mappingEnabled := q.controller.Options.MappingIntegration.IncidentMappingEnabled
+	mappingEnabled :=q.controller.Options.MappingIntegration.IncidentMappingEnabled
 	q.controller.Options.mutex.Unlock()
 	if !mappingEnabled {
 		return

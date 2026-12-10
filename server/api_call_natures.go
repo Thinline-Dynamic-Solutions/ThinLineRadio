@@ -55,19 +55,20 @@ func (api *Api) CallNaturesHandler(w http.ResponseWriter, r *http.Request) {
 		if v, ok := body["enabled"].(bool); ok {
 			enabled = v
 		}
+		severity := normalizeIncidentSeverity(stringFromAny(body["severity"]))
 		phrasesJSON, _ := json.Marshal(phrases)
 		var id int64
 		err := api.Controller.Database.Sql.QueryRow(
-			`INSERT INTO "callNatures" ("label", "phrases", "enabled", "order", "expireMinutes", "createdAt")
-			 VALUES ($1, $2, $3, $4, $5, $6) RETURNING "callNatureId"`,
-			label, string(phrasesJSON), enabled, order, expireMinutes, time.Now().UnixMilli(),
+			`INSERT INTO "callNatures" ("label", "phrases", "enabled", "order", "expireMinutes", "createdAt", "severity")
+			 VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING "callNatureId"`,
+			label, string(phrasesJSON), enabled, order, expireMinutes, time.Now().UnixMilli(), severity,
 		).Scan(&id)
 		if err != nil {
 			api.exitWithError(w, http.StatusInternalServerError, fmt.Sprintf("insert failed: %v", err))
 			return
 		}
 		_ = api.Controller.CallNaturesCache.Read(api.Controller.Database)
-		row := api.Controller.Database.Sql.QueryRow(`SELECT "callNatureId", "label", "phrases", "enabled", "order", "expireMinutes", "createdAt", "source"
+		row := api.Controller.Database.Sql.QueryRow(`SELECT "callNatureId", "label", "phrases", "enabled", "order", "expireMinutes", "createdAt", "source", "severity"
 			FROM "callNatures" WHERE "callNatureId" = $1`, id)
 		n, _ := callNatureFromRow(row)
 		w.Header().Set("Content-Type", "application/json")
@@ -124,8 +125,16 @@ func (api *Api) CallNatureHandler(w http.ResponseWriter, r *http.Request) {
 			api.exitWithError(w, http.StatusInternalServerError, fmt.Sprintf("update failed: %v", err))
 			return
 		}
+		// Severity is optional on PUT so older admin clients keep the saved value.
+		if raw, ok := body["severity"]; ok {
+			if _, err := api.Controller.Database.Sql.Exec(`UPDATE "callNatures" SET "severity" = $1 WHERE "callNatureId" = $2`,
+				normalizeIncidentSeverity(stringFromAny(raw)), id); err != nil {
+				api.exitWithError(w, http.StatusInternalServerError, fmt.Sprintf("update failed: %v", err))
+				return
+			}
+		}
 		_ = api.Controller.CallNaturesCache.Read(api.Controller.Database)
-		row := api.Controller.Database.Sql.QueryRow(`SELECT "callNatureId", "label", "phrases", "enabled", "order", "expireMinutes", "createdAt", "source"
+		row := api.Controller.Database.Sql.QueryRow(`SELECT "callNatureId", "label", "phrases", "enabled", "order", "expireMinutes", "createdAt", "source", "severity"
 			FROM "callNatures" WHERE "callNatureId" = $1`, id)
 		n, _ := callNatureFromRow(row)
 		w.Header().Set("Content-Type", "application/json")

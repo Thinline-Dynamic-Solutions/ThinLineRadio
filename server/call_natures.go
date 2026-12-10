@@ -28,6 +28,9 @@ type CallNature struct {
 	// Source is "catalog" for a category loaded from the ThinLine call
 	// classification database, or "local" for one this server added itself.
 	Source string
+	// Severity is the admin-set incident severity for this category (high,
+	// moderate, low). Empty means automatic: see defaultIncidentSeverity.
+	Severity string
 }
 
 // CallNatureMatchData is the flattened catalog passed into the mapping pipeline.
@@ -52,7 +55,7 @@ func (cache *CallNaturesCache) Read(db *Database) error {
 	if db == nil || db.Sql == nil {
 		return fmt.Errorf("database unavailable")
 	}
-	rows, err := db.Sql.Query(`SELECT "callNatureId", "label", "phrases", "enabled", "order", "expireMinutes", "createdAt", "source"
+	rows, err := db.Sql.Query(`SELECT "callNatureId", "label", "phrases", "enabled", "order", "expireMinutes", "createdAt", "source", "severity"
 		FROM "callNatures" ORDER BY "order" ASC, "label" ASC`)
 	if err != nil {
 		return err
@@ -66,12 +69,13 @@ func (cache *CallNaturesCache) Read(db *Database) error {
 			phrasesJSON string
 			enabled     bool
 		)
-		if err := rows.Scan(&n.Id, &n.Label, &phrasesJSON, &enabled, &n.Order, &n.ExpireMinutes, &n.CreatedAt, &n.Source); err != nil {
+		if err := rows.Scan(&n.Id, &n.Label, &phrasesJSON, &enabled, &n.Order, &n.ExpireMinutes, &n.CreatedAt, &n.Source, &n.Severity); err != nil {
 			continue
 		}
 		n.Enabled = enabled
 		n.Label = strings.ToUpper(strings.TrimSpace(n.Label))
 		n.Source = normalizeCallNatureSource(n.Source)
+		n.Severity = normalizeIncidentSeverity(n.Severity)
 		if phrasesJSON != "" && phrasesJSON != "[]" {
 			_ = json.Unmarshal([]byte(phrasesJSON), &n.Phrases)
 		}
@@ -148,6 +152,7 @@ func migrateCallNatures(db *Database) error {
 		`CREATE UNIQUE INDEX IF NOT EXISTS "callNatures_label_uidx" ON "callNatures" ("label")`,
 		`ALTER TABLE "callNatures" ADD COLUMN IF NOT EXISTS "expireMinutes" integer NOT NULL DEFAULT 0`,
 		`ALTER TABLE "callNatures" ADD COLUMN IF NOT EXISTS "source" text NOT NULL DEFAULT 'local'`,
+		`ALTER TABLE "callNatures" ADD COLUMN IF NOT EXISTS "severity" text NOT NULL DEFAULT ''`,
 	}
 	for _, q := range queries {
 		if _, err := db.Sql.Exec(q); err != nil {
@@ -193,12 +198,13 @@ func callNatureFromRow(row *sql.Row) (*CallNature, error) {
 		phrasesJSON string
 		enabled     bool
 	)
-	if err := row.Scan(&n.Id, &n.Label, &phrasesJSON, &enabled, &n.Order, &n.ExpireMinutes, &n.CreatedAt, &n.Source); err != nil {
+	if err := row.Scan(&n.Id, &n.Label, &phrasesJSON, &enabled, &n.Order, &n.ExpireMinutes, &n.CreatedAt, &n.Source, &n.Severity); err != nil {
 		return nil, err
 	}
 	n.Enabled = enabled
 	n.Label = strings.ToUpper(strings.TrimSpace(n.Label))
 	n.Source = normalizeCallNatureSource(n.Source)
+	n.Severity = normalizeIncidentSeverity(n.Severity)
 	if phrasesJSON != "" && phrasesJSON != "[]" {
 		_ = json.Unmarshal([]byte(phrasesJSON), &n.Phrases)
 	}
@@ -218,6 +224,8 @@ func callNatureToJSON(n *CallNature) map[string]any {
 		"expireMinutes": n.ExpireMinutes,
 		"createdAt":     n.CreatedAt,
 		"source":        normalizeCallNatureSource(n.Source),
+		"severity":      n.Severity,
+		"effectiveSeverity": effectiveIncidentSeverity(n.Label, n.Severity),
 	}
 }
 
