@@ -71,9 +71,33 @@ curl -fsS -H "Authorization: Bearer tlr_…" \
   https://your-host/api/public/v1/transcripts/12345
 ```
 
-Optional query filters (when listing): `systemId` (system ref), `dateFrom` / `dateTo` (Unix milliseconds), `search` (text match), `limit` (max 200), `offset`.
+Optional query filters (when listing): `systemId` (system ref), `systemRefs` and `talkgroupRefs` (comma-separated lists of refs, e.g. `systemRefs=4076,21019&talkgroupRefs=101,102`), `dateFrom` / `dateTo` (Unix milliseconds, inclusive), `search` (text match), `order` (`desc` default, or `asc` to read a time window oldest-first), `limit` (max 200), `offset`.
 
-Each transcript includes `callId`, `systemId` / `talkgroupId` (internal IDs), `systemRef` / `talkgroupRef` (the IDs your radio system uses), their labels, and `units`: the unit IDs heard on the call, sorted and without duplicates (empty when the recorder sent none).
+Each transcript includes `callId`, `systemId` / `talkgroupId` (internal IDs), `systemRef` / `talkgroupRef` (the IDs your radio system uses), their labels, `units`: the unit IDs heard on the call, sorted and without duplicates (empty when the recorder sent none), and `toneSetIds`: the tone sets that fired on the call (see `/tonesets`).
+
+## Reference data
+
+These need the **Transcripts** grant and only return systems and talkgroups the key's user can access. All accept `systemRef` or `systemRefs=a,b`.
+
+```bash
+# Tone sets: id, label and tones, with the talkgroup they belong to.
+# Downstream URLs and API keys are never returned.
+curl -fsS -H "Authorization: Bearer tlr_…" \
+  "https://your-host/api/public/v1/tonesets?systemRefs=21019"
+
+# Unit labels set on each system: unitRef (or unitFrom–unitTo range) → label.
+curl -fsS -H "Authorization: Bearer tlr_…" \
+  "https://your-host/api/public/v1/units?systemRefs=4076"
+```
+
+## Single call lookup
+
+```bash
+curl -fsS -H "Authorization: Bearer tlr_…" \
+  https://your-host/api/public/v1/calls/12345
+```
+
+Returns the call's refs and labels, `timestamp`, `transcript` (empty if the call was never transcribed, unlike `/transcripts/{id}` which returns 404), `transcriptionStatus`, `units`, `hasTones`, `toneSets` (`[{id, label}]` that fired) and the raw `toneSequence` when tones were detected. No audio. The same access and delay rules as transcripts apply.
 
 ## Alert webhooks (outbound)
 

@@ -263,6 +263,13 @@ func (svc *PublicApiService) Router(w http.ResponseWriter, r *http.Request) {
 		svc.handleSystems(w, r)
 	case path == "talkgroups" && r.Method == http.MethodGet:
 		svc.handleTalkgroups(w, r)
+	case path == "tonesets" && r.Method == http.MethodGet:
+		svc.handleToneSets(w, r)
+	case path == "units" && r.Method == http.MethodGet:
+		svc.handleUnits(w, r)
+	case strings.HasPrefix(path, "calls/") && r.Method == http.MethodGet:
+		id, _ := strconv.ParseUint(strings.TrimPrefix(path, "calls/"), 10, 64)
+		svc.handleCall(w, r, id)
 	case path == "keys":
 		svc.handleKeys(w, r)
 	case strings.HasPrefix(path, "keys/") && (r.Method == http.MethodDelete || r.Method == http.MethodPost):
@@ -563,10 +570,25 @@ func (svc *PublicApiService) handleTranscripts(w http.ResponseWriter, r *http.Re
 			argN++
 		}
 	}
+	// systemRefs / talkgroupRefs: comma-separated lists of refs.
+	if refs := parseRefList(r.URL.Query().Get("systemRefs")); len(refs) > 0 {
+		where = append(where, fmt.Sprintf(`sy."systemRef" = ANY($%d)`, argN))
+		args = append(args, pq.Int64Array(refs))
+		argN++
+	}
+	if refs := parseRefList(r.URL.Query().Get("talkgroupRefs")); len(refs) > 0 {
+		where = append(where, fmt.Sprintf(`t."talkgroupRef" = ANY($%d)`, argN))
+		args = append(args, pq.Int64Array(refs))
+		argN++
+	}
 	if search := strings.TrimSpace(r.URL.Query().Get("search")); search != "" {
 		where = append(where, fmt.Sprintf(`c."transcript" ILIKE $%d`, argN))
 		args = append(args, "%"+search+"%")
 		argN++
+	}
+	order := "DESC"
+	if strings.EqualFold(strings.TrimSpace(r.URL.Query().Get("order")), "asc") {
+		order = "ASC"
 	}
 
 	limitPlaceholder := argN
@@ -575,16 +597,16 @@ func (svc *PublicApiService) handleTranscripts(w http.ResponseWriter, r *http.Re
 
 	query := fmt.Sprintf(
 		`SELECT c."callId", c."systemId", c."talkgroupId", c."timestamp", c."transcript", c."transcriptionStatus", c."alertSummary",
-			sy."systemRef", sy."label", t."talkgroupRef", t."label", t."name", %s
+			sy."systemRef", sy."label", t."talkgroupRef", t."label", t."name", %s, %s
 		 FROM "calls" AS c
 		 LEFT JOIN "systems" AS sy ON sy."systemId" = c."systemId"
 		 LEFT JOIN "talkgroups" AS t ON t."talkgroupId" = c."talkgroupId"
 		 WHERE %s
-		 ORDER BY c."timestamp" DESC
+		 ORDER BY c."timestamp" %s
 		 LIMIT $%d OFFSET $%d`,
-		callUnitRefsColumn,
+		callUnitRefsColumn, callToneSetIdsColumn,
 		strings.Join(where, " AND "),
-		limitPlaceholder, offsetPlaceholder,
+		order, limitPlaceholder, offsetPlaceholder,
 	)
 
 	rows, err := svc.controller.Database.Sql.Query(query, args...)
@@ -605,8 +627,9 @@ func (svc *PublicApiService) handleTranscripts(w http.ResponseWriter, r *http.Re
 			sysLabelN, tgLabelN, tgNameN sql.NullString
 			tgRefN                       sql.NullInt64
 			units                        pq.Int64Array
+			toneSetIds                   pq.StringArray
 		)
-		if err := rows.Scan(&id, &sysId, &tgId, &ts, &transcript, &status, &summary, &sysRefN, &sysLabelN, &tgRefN, &tgLabelN, &tgNameN, &units); err != nil {
+		if err := rows.Scan(&id, &sysId, &tgId, &ts, &transcript, &status, &summary, &sysRefN, &sysLabelN, &tgRefN, &tgLabelN, &tgNameN, &units, &toneSetIds); err != nil {
 			continue
 		}
 		sysRef := uint(0)
@@ -631,6 +654,7 @@ func (svc *PublicApiService) handleTranscripts(w http.ResponseWriter, r *http.Re
 			"talkgroupLabel":      tgLabelN.String,
 			"talkgroupName":       tgNameN.String,
 			"units":               []int64(units),
+			"toneSetIds":          []string(toneSetIds),
 		})
 	}
 
