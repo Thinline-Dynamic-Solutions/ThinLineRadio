@@ -15,6 +15,11 @@ const coreLongerByMs int64 = 500
 // treated as cancelled, so a lost message cannot hold its talkgroup open.
 const coreOpenLimit = 2 * time.Minute
 
+// A site's receiver records one call at a time on a frequency. A new recording
+// starting this long after one still open on the same frequency means the open
+// one ended without a ready or cancel.
+const coreSameChannelGapMs int64 = 500
+
 // The longest a finished call waits for an earlier call on its talkgroup to
 // finish uploading, so playback keeps air order without a backlog.
 const coreOrderCap = 4 * time.Second
@@ -121,6 +126,38 @@ func (core *coreCoordinator) expireOpenLocked(now time.Time) []*coreGroup {
 			}
 		}
 		if changed {
+			pending = append(pending, group)
+		}
+	}
+	return pending
+}
+
+// supersedeLocked cancels recordings this site still has open on the frequency a
+// new recording starts on, so a lost cancel does not hold the talkgroup for
+// coreOpenLimit.
+func (core *coreCoordinator) supersedeLocked(keyId uint64, recordingId string, frequency uint, start int64) []*coreGroup {
+	if keyId == 0 || frequency == 0 || start <= 0 {
+		return nil
+	}
+	var pending []*coreGroup
+	for _, group := range core.groups {
+		if group == nil || group.closed {
+			continue
+		}
+		changed := false
+		for _, member := range group.members {
+			if member.keyId != keyId || member.recordingId == recordingId || member.frequency != frequency ||
+				member.ready || member.cancelled || member.failed || member.startMs <= 0 ||
+				start-member.startMs < coreSameChannelGapMs {
+				continue
+			}
+			log.Printf("core: recording %s on %.4fMHz replaced by a newer recording from %s, releasing talkgroup %d",
+				member.recordingId, float64(frequency)/1e6, core.siteName(keyId), member.talkgroup)
+			member.cancelled = true
+			changed = true
+		}
+		if changed {
+			group.updated = time.Now()
 			pending = append(pending, group)
 		}
 	}
@@ -248,6 +285,12 @@ func (core *coreCoordinator) onMessage(keyId uint64, kind string, payload []byte
 			body.System, body.Talkgroup, kind, core.siteName(keyId), coreClock(body.Start))
 		go core.discard([]coreMember{{keyId: keyId, recordingId: body.RecordingId}})
 		return
+	}
+
+	if core.groupByRecordingLocked(body.RecordingId) == nil {
+		if superseded := core.supersedeLocked(keyId, body.RecordingId, body.Frequency, body.Start); len(superseded) > 0 {
+			go core.wake(superseded)
+		}
 	}
 
 	group := core.groupForLocked(body.RecordingId, body.System, body.Talkgroup, body.RadioId, body.Patches, body.Start, body.Duration)

@@ -277,6 +277,40 @@ func TestStaleOpenRecordingIsReleased(t *testing.T) {
 	}
 }
 
+func TestNewRecordingOnSameFrequencyReleasesLostOne(t *testing.T) {
+	// 78 FD DISP 14:52: the 853.0875 recording from 52.781 never reported ready
+	// or cancelled, and the same receiver started again on 853.0875 at 54.025.
+	// The tones waited two minutes for coreOpenLimit.
+	core := &coreCoordinator{}
+	done := siteMember(1, 7890442, 52_421, 2880)
+	done.frequency = 852_175_000
+	done.recordingId = "852.175"
+	lost := siteMember(1, 7890442, 52_781, 0)
+	lost.ready = false
+	lost.frequency = 853_087_500
+	lost.recordingId = "853.0875-lost"
+	otherSite := siteMember(2, 7890442, 52_800, 0)
+	otherSite.ready = false
+	otherSite.frequency = 853_087_500
+	otherSite.recordingId = "other-site"
+	group := &coreGroup{members: []*coreMember{done, lost, otherSite}}
+	core.groups = []*coreGroup{group}
+
+	if pending := core.supersedeLocked(1, "853.0875-twin", 853_087_500, 52_900); len(pending) != 0 || lost.cancelled {
+		t.Fatal("a recording starting with the open one is a second stream, not a replacement")
+	}
+	if pending := core.supersedeLocked(1, "852.1125", 852_112_500, 54_025); len(pending) != 0 || lost.cancelled {
+		t.Fatal("a recording on another frequency does not replace it")
+	}
+	pending := core.supersedeLocked(1, "853.0875-next", 853_087_500, 54_025)
+	if len(pending) != 1 || pending[0] != group || !lost.cancelled {
+		t.Fatal("a new recording on the same frequency releases the lost one")
+	}
+	if otherSite.cancelled || done.cancelled {
+		t.Fatal("only the same site's open recording on that frequency is released")
+	}
+}
+
 func TestNextTransmissionAfterStoredCopyPlays(t *testing.T) {
 	// 78 FD CENT 17:31: Portage's stored span ended at 03.829 and Trumbull's
 	// next transmission started at 04.040.
