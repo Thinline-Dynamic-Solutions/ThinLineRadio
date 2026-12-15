@@ -130,8 +130,17 @@ func (f *fakeStripe) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeJSON(w, 404, map[string]any{"error": map[string]any{"type": "invalid_request_error", "message": "No such price"}})
-	case (parts[0] == "customers" || parts[0] == "subscriptions") && len(parts) == 1 && r.Method == http.MethodGet:
+	case parts[0] == "customers" && len(parts) == 1 && r.Method == http.MethodGet:
 		writeJSON(w, 200, map[string]any{"object": "list", "data": []any{}, "has_more": false})
+	case parts[0] == "subscriptions" && len(parts) == 1 && r.Method == http.MethodGet:
+		// Every fake subscription belongs to cus_1.
+		data := []any{}
+		if r.Form.Get("customer") == "cus_1" {
+			for _, s := range f.subs {
+				data = append(data, f.subJSON(s))
+			}
+		}
+		writeJSON(w, 200, map[string]any{"object": "list", "data": data, "has_more": false})
 	case parts[0] == "subscriptions" && len(parts) == 2:
 		s, ok := f.subs[parts[1]]
 		if !ok {
@@ -835,6 +844,19 @@ func TestFailedPlanChangeInvoiceKeepsStanding(t *testing.T) {
 	}
 }
 
+func TestOneTimeCheckoutForAnotherProductKeepsStanding(t *testing.T) {
+	e := setupBundleE2E(t)
+	e.user.StripeCustomerId = "cus_1"
+	e.user.SubscriptionStatus = "active"
+	e.user.PinExpiresAt = 4102444800
+	raw := []byte(fmt.Sprintf(`{"id":"cs_t911","object":"checkout.session","mode":"payment","payment_status":"paid","status":"complete",
+		"customer_email":%q,"customer_details":{"email":%q},"metadata":{"kind":"t911_sms_credits"}}`, e.user.Email, e.user.Email))
+	e.api.handleCheckoutSessionCompleted(stripe.Event{Type: "checkout.session.completed", Data: &stripe.EventData{Raw: raw}})
+	if e.user.SubscriptionStatus != "active" || e.user.PinExpiresAt != 4102444800 {
+		t.Fatalf("another product's payment changed the scanner account: status=%q pinExpiresAt=%d", e.user.SubscriptionStatus, e.user.PinExpiresAt)
+	}
+}
+
 func TestBundleE2EPreviewChangesNothing(t *testing.T) {
 	e := setupBundleE2E(t)
 	before, updates := e.fake.priceSummary("sub_1"), e.fake.updates
@@ -1183,4 +1205,40 @@ func TestCheckoutCreatesCustomerForListenerWithoutOne(t *testing.T) {
 	if f.Get("customer") != "" || f.Get("customer_email") != "free@example.com" || f.Get("customer_update[address]") != "" || f.Get("billing_address_collection") != "required" {
 		t.Fatalf("fallback form: customer=%q email=%q update=%q bac=%q", f.Get("customer"), f.Get("customer_email"), f.Get("customer_update[address]"), f.Get("billing_address_collection"))
 	}
+}
+
+// A past-due subscription can't be changed in place, and the listener must not
+// be sent to a checkout for a second subscription either: every plan-change
+// path tells them to settle the unpaid invoice instead.
+func TestPastDueSubscriptionIsNotSentToCheckout(t *testing.T) {
+	e := setupBundleE2E(t)
+	e.fake.subs["sub_1"].status = "past_due"
+	before := e.fake.priceSummary("sub_1")
+
+	code, res := e.post(t, e.api.SubscriptionBundleSetHandler, "/api/subscription/bundle", map[string]any{
+		"bundleId": "counties", "groupIds": []int{1, 2, 3}, "interval": "month",
+	})
+	if code != http.StatusConflict || res["error"] != paymentProblemMessage || res["needsCheckout"] != nil {
+		t.Fatalf("bundle change on a past-due subscription: %d %v", code, res)
+	}
+
+	code, res = e.post(t, e.api.SubscriptionGroupAddHandler, "/api/subscription/groups/add", map[string]any{"groupId": 3, "priceId": "price_c3_m"})
+	if code != http.StatusConflict || res["error"] != paymentProblemMessage || res["needsCheckout"] != nil {
+		t.Fatalf("tier add on a past-due subscription: %d %v", code, res)
+	}
+
+	code, res = e.post(t, e.api.CreateCheckoutSessionHandler, "/api/stripe/create-checkout-session", map[string]any{
+		"email": "listener@example.com", "successUrl": "https://x/ok", "cancelUrl": "https://x/cancel",
+		"items": []map[string]any{{"groupId": 3, "priceId": "price_c3_m"}},
+	})
+	if res["error"] != paymentProblemMessage || res["checkoutUrl"] != nil {
+		t.Fatalf("checkout with a linked past-due subscription: %d %v", code, res)
+	}
+	if e.fake.lastCheckout != nil {
+		t.Fatal("a checkout session was created for a listener whose subscription is past due")
+	}
+	if e.fake.updates != 0 {
+		t.Fatalf("subscription was changed %d time(s)", e.fake.updates)
+	}
+	expectPrices(t, e.fake.priceSummary("sub_1"), before)
 }

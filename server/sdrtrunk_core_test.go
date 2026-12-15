@@ -277,6 +277,40 @@ func TestStaleOpenRecordingIsReleased(t *testing.T) {
 	}
 }
 
+func TestNewRecordingOnSameFrequencyReleasesLostOne(t *testing.T) {
+	// 78 FD DISP 14:52: the 853.0875 recording from 52.781 never reported ready
+	// or cancelled, and the same receiver started again on 853.0875 at 54.025.
+	// The tones waited two minutes for coreOpenLimit.
+	core := &coreCoordinator{}
+	done := siteMember(1, 7890442, 52_421, 2880)
+	done.frequency = 852_175_000
+	done.recordingId = "852.175"
+	lost := siteMember(1, 7890442, 52_781, 0)
+	lost.ready = false
+	lost.frequency = 853_087_500
+	lost.recordingId = "853.0875-lost"
+	otherSite := siteMember(2, 7890442, 52_800, 0)
+	otherSite.ready = false
+	otherSite.frequency = 853_087_500
+	otherSite.recordingId = "other-site"
+	group := &coreGroup{members: []*coreMember{done, lost, otherSite}}
+	core.groups = []*coreGroup{group}
+
+	if pending := core.supersedeLocked(1, "853.0875-twin", 853_087_500, 52_900); len(pending) != 0 || lost.cancelled {
+		t.Fatal("a recording starting with the open one is a second stream, not a replacement")
+	}
+	if pending := core.supersedeLocked(1, "852.1125", 852_112_500, 54_025); len(pending) != 0 || lost.cancelled {
+		t.Fatal("a recording on another frequency does not replace it")
+	}
+	pending := core.supersedeLocked(1, "853.0875-next", 853_087_500, 54_025)
+	if len(pending) != 1 || pending[0] != group || !lost.cancelled {
+		t.Fatal("a new recording on the same frequency releases the lost one")
+	}
+	if otherSite.cancelled || done.cancelled {
+		t.Fatal("only the same site's open recording on that frequency is released")
+	}
+}
+
 func TestNextTransmissionAfterStoredCopyPlays(t *testing.T) {
 	// 78 FD CENT 17:31: Portage's stored span ended at 03.829 and Trumbull's
 	// next transmission started at 04.040.
@@ -489,5 +523,115 @@ func TestCleanerCopyWinsWhenEquallyLong(t *testing.T) {
 	group = &coreGroup{members: []*coreMember{unscored, summit}}
 	if winner := core.winnerLocked(group); winner != unscored {
 		t.Fatal("without a score on both copies the first copy is kept")
+	}
+}
+
+// 78 FD DISP 15:57 Dec 15: Weathersfield 41/42 tones, then the dispatch from
+// 57:20.2 was ready at two sites by 57:28. A third recording on 770.0562 never
+// reported ready, held the call until 59:15, and the tones alerted without voice.
+func stuckDispatchGroup(readyAgo time.Duration) (*coreGroup, *coreMember, *coreMember) {
+	readyAt := time.Now().Add(-readyAgo)
+	first := siteMember(1, 7890442, 20_203, 8460)
+	first.recordingId, first.readyAt = "852.5875", readyAt
+	second := siteMember(2, 7890442, 20_250, 8400)
+	second.recordingId, second.readyAt = "772.0312", readyAt
+	stuck := siteMember(1, 7890442, 20_300, 0)
+	stuck.recordingId, stuck.frequency = "15c83ae7", 770_056_200
+	return &coreGroup{members: []*coreMember{first, second, stuck}}, first, stuck
+}
+
+func TestStuckCopyDoesNotHoldAReadyCall(t *testing.T) {
+	core := &coreCoordinator{}
+	group, _, stuck := stuckDispatchGroup(coreOpenAfterReady + time.Second)
+	core.groups = []*coreGroup{group}
+	if core.readyLocked(group) {
+		t.Fatal("the open copy holds the call until released")
+	}
+	released, wait := core.releaseOpenLocked(group, time.Now())
+	if len(released) != 1 || released[0].recordingId != "15c83ae7" || wait != 0 || !stuck.cancelled {
+		t.Fatal("a copy still open well after the others were ready is released")
+	}
+	if !core.readyLocked(group) {
+		t.Fatal("the ready copies upload once the stuck one is released")
+	}
+}
+
+func TestOpenCopyGetsABriefChanceToFinish(t *testing.T) {
+	core := &coreCoordinator{}
+	group, _, stuck := stuckDispatchGroup(2 * time.Second)
+	core.groups = []*coreGroup{group}
+	released, wait := core.releaseOpenLocked(group, time.Now())
+	if len(released) != 0 || stuck.cancelled {
+		t.Fatal("a copy that may still report ready is waited on briefly")
+	}
+	if wait <= 0 || wait > coreOpenAfterReady {
+		t.Fatalf("the call is checked again when the wait runs out, got %v", wait)
+	}
+}
+
+func TestNextKeyupIsNotReleasedWithAStuckCopy(t *testing.T) {
+	core := &coreCoordinator{}
+	group, _, stuck := stuckDispatchGroup(coreOpenAfterReady + time.Second)
+	next := siteMember(2, 7890442, 30_000, 0)
+	next.recordingId = "next-keyup"
+	group.members = append(group.members, next)
+	core.groups = []*coreGroup{group}
+	released, _ := core.releaseOpenLocked(group, time.Now())
+	if len(released) != 1 || !stuck.cancelled || next.cancelled {
+		t.Fatal("only the copy inside the ready transmission is released")
+	}
+	if split := core.splitLaterKeyupLocked(group); split == nil || split.members[0] != next {
+		t.Fatal("the next key-up becomes its own call")
+	}
+}
+
+func TestStuckCopyDoesNotHoldAnOrdinaryUpload(t *testing.T) {
+	core := &coreCoordinator{}
+	stuck := siteMember(1, 7890442, 20_300, 0)
+	group := &coreGroup{
+		members:    []*coreMember{stuck},
+		ordinary:   &Call{Timestamp: time.UnixMilli(20_200)},
+		ordinaryMs: 8000,
+		ordinaryAt: time.Now().Add(-coreOpenAfterReady - time.Second),
+	}
+	core.groups = []*coreGroup{group}
+	if released, _ := core.releaseOpenLocked(group, time.Now()); len(released) != 1 || !stuck.cancelled {
+		t.Fatal("an ordinary upload is not held by a copy that never finishes")
+	}
+	if !core.readyLocked(group) {
+		t.Fatal("the ordinary upload is stored once the stuck copy is released")
+	}
+}
+
+func TestNoReadyCopyMeansNothingToRelease(t *testing.T) {
+	core := &coreCoordinator{}
+	open := siteMember(1, 7890442, 20_300, 0)
+	open.opened = time.Now().Add(-time.Minute)
+	group := &coreGroup{members: []*coreMember{open}}
+	if released, wait := core.releaseOpenLocked(group, time.Now()); len(released) != 0 || wait != 0 || open.cancelled {
+		t.Fatal("a long transmission nobody has finished is still waited on")
+	}
+}
+
+func TestPendingAfterSeesTheVoiceStillCollecting(t *testing.T) {
+	core := &coreCoordinator{}
+	group, first, _ := stuckDispatchGroup(time.Second)
+	core.groups = []*coreGroup{group}
+	if !core.pendingAfter(78, 46024, 18_000) {
+		t.Fatal("a call that started after the tones is still on its way")
+	}
+	if core.pendingAfter(78, 46024, 25_000) {
+		t.Fatal("a call that started before the tones does not hold their alert")
+	}
+	if core.pendingAfter(78, 46036, 18_000) || core.pendingAfter(77, 46024, 18_000) {
+		t.Fatal("other talkgroups and systems do not hold the alert")
+	}
+	first.patches = patchSet(46024, []int{46036})
+	if !core.pendingAfter(78, 46036, 18_000) {
+		t.Fatal("a patched talkgroup holds the alert too")
+	}
+	group.closed = true
+	if core.pendingAfter(78, 46024, 18_000) {
+		t.Fatal("a stored call no longer holds the alert")
 	}
 }

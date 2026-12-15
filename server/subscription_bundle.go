@@ -781,18 +781,27 @@ func (api *Api) applyBundleChange(user *User, sub *stripe.Subscription, ch *bund
 	return false, nil
 }
 
-// activeSubscription returns the user's subscription when it can be changed
-// in place (active or trialing).
-func (api *Api) activeSubscription(user *User) *stripe.Subscription {
+// linkedSubscription returns the user's linked Stripe subscription whatever
+// its status, or nil when there is none or it can't be loaded.
+func (api *Api) linkedSubscription(user *User) *stripe.Subscription {
 	if user.StripeSubscriptionId == "" || api.Controller.Options.StripeSecretKey == "" {
 		return nil
 	}
 	stripe.Key = api.Controller.Options.StripeSecretKey
 	sub, err := subscription.Get(user.StripeSubscriptionId, nil)
-	if err != nil || (sub.Status != "active" && sub.Status != "trialing") {
+	if err != nil {
 		return nil
 	}
 	return sub
+}
+
+// activeSubscription returns the user's subscription when it can be changed
+// in place (active or trialing).
+func (api *Api) activeSubscription(user *User) *stripe.Subscription {
+	if sub := api.linkedSubscription(user); subscriptionChangeable(sub) {
+		return sub
+	}
+	return nil
 }
 
 // ---------------------------------------------------------------------------
@@ -876,7 +885,14 @@ func (api *Api) SubscriptionBundleSetHandler(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	if sub := api.activeSubscription(user); sub != nil {
+	linked := api.linkedSubscription(user)
+	if subscriptionNeedsPayment(linked) {
+		// Past due: pay the open invoice first. A checkout would start a
+		// second subscription.
+		api.exitWithJSONError(w, http.StatusConflict, paymentProblemMessage)
+		return
+	}
+	if sub := linked; subscriptionChangeable(sub) {
 		ch, err := env.planBundleChange(b, subLinesFrom(sub), want, request.Ceiling, fixedTaxRateForBundle(b, sub))
 		if err != nil {
 			api.exitWithJSONError(w, http.StatusBadRequest, err.Error())

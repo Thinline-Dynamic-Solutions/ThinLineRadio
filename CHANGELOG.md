@@ -1,6 +1,6 @@
 # Change log
 
-## Version 26.12.08 - Not released yet
+## Version 26.12.08 - Released December 15, 2026
 
 ### Security
 
@@ -20,6 +20,10 @@
 - **Share links now always show only what the link allows**
   - Opening a share link in a browser that was already signed in used that account's access instead, so Alerts, Transcripts, Stats and Map showed up. A share link tab now ignores the saved sign-in and looks exactly like it does for a visitor.
   - Signing in from a share link tab (for example with **Sign up to unlock**) leaves the link and uses the account's own access.
+
+- **Thinline Radio Core no longer holds a talkgroup on a stuck open recording**
+  - When one site already has a ready copy, another site's recording that stays open more than 10 seconds is released so Core can ask for the ready copy. A site that starts a new recording on the same frequency also releases its own still-open one there.
+  - Tone orphan alerts wait up to 45 seconds more while Core is still collecting voice for that talkgroup, so stacked tones are less likely to fire “no voice” while a late site copy is still open.
 
 ### Improved
 

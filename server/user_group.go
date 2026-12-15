@@ -695,6 +695,10 @@ func (ug *UserGroup) IsSelfBillable() bool {
 	return !ug.BillingEnabled || ug.BillingMode == "all_users" || ug.BillingMode == ""
 }
 
+// GetAll returns every group sorted by name (case-insensitive, ties broken by
+// id). Groups live in a map, and Go randomizes map iteration order, so without
+// the sort the admin list and every group picker came back in a different
+// order on each load.
 func (ugs *UserGroups) GetAll() []*UserGroup {
 	ugs.mutex.RLock()
 	defer ugs.mutex.RUnlock()
@@ -702,7 +706,18 @@ func (ugs *UserGroups) GetAll() []*UserGroup {
 	for _, group := range ugs.groups {
 		groups = append(groups, group)
 	}
+	sortUserGroupsByName(groups)
 	return groups
+}
+
+func sortUserGroupsByName(groups []*UserGroup) {
+	sort.SliceStable(groups, func(i, j int) bool {
+		a, b := strings.ToLower(groups[i].Name), strings.ToLower(groups[j].Name)
+		if a != b {
+			return a < b
+		}
+		return groups[i].Id < groups[j].Id
+	})
 }
 
 func (ugs *UserGroups) Add(group *UserGroup, db *Database) error {

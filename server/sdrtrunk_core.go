@@ -15,6 +15,16 @@ const coreLongerByMs int64 = 500
 // treated as cancelled, so a lost message cannot hold its talkgroup open.
 const coreOpenLimit = 2 * time.Minute
 
+// Every site hears the same air, so a copy of a transmission still open this
+// long after another site's copy finished lost its ready or cancel. Waiting on
+// it for coreOpenLimit made tones alert without their voice.
+const coreOpenAfterReady = 10 * time.Second
+
+// A site's receiver records one call at a time on a frequency. A new recording
+// starting this long after one still open on the same frequency means the open
+// one ended without a ready or cancel.
+const coreSameChannelGapMs int64 = 500
+
 // The longest a finished call waits for an earlier call on its talkgroup to
 // finish uploading, so playback keeps air order without a backlog.
 const coreOrderCap = 4 * time.Second
@@ -46,6 +56,7 @@ type coreMember struct {
 	quality     int
 	frames      int
 	opened      time.Time
+	readyAt     time.Time
 	ready       bool
 	cancelled   bool
 	failed      bool
@@ -56,8 +67,10 @@ type coreGroup struct {
 	members    []*coreMember
 	ordinary   *Call
 	ordinaryMs int64
+	ordinaryAt time.Time
 	updated    time.Time
 	readySince time.Time
+	recheckAt  time.Time
 	closed     bool
 	deciding   bool
 	piece      bool
@@ -127,6 +140,38 @@ func (core *coreCoordinator) expireOpenLocked(now time.Time) []*coreGroup {
 	return pending
 }
 
+// supersedeLocked cancels recordings this site still has open on the frequency a
+// new recording starts on, so a lost cancel does not hold the talkgroup for
+// coreOpenLimit.
+func (core *coreCoordinator) supersedeLocked(keyId uint64, recordingId string, frequency uint, start int64) []*coreGroup {
+	if keyId == 0 || frequency == 0 || start <= 0 {
+		return nil
+	}
+	var pending []*coreGroup
+	for _, group := range core.groups {
+		if group == nil || group.closed {
+			continue
+		}
+		changed := false
+		for _, member := range group.members {
+			if member.keyId != keyId || member.recordingId == recordingId || member.frequency != frequency ||
+				member.ready || member.cancelled || member.failed || member.startMs <= 0 ||
+				start-member.startMs < coreSameChannelGapMs {
+				continue
+			}
+			log.Printf("core: recording %s on %.4fMHz replaced by a newer recording from %s, releasing talkgroup %d",
+				member.recordingId, float64(frequency)/1e6, core.siteName(keyId), member.talkgroup)
+			member.cancelled = true
+			changed = true
+		}
+		if changed {
+			group.updated = time.Now()
+			pending = append(pending, group)
+		}
+	}
+	return pending
+}
+
 // allowSiteUpload reports whether a site key may upload the recording, and
 // whether it is a fallback upload the server never asked for.
 func (core *coreCoordinator) allowSiteUpload(keyId uint64, recordingId string) (allowed bool, fallback bool) {
@@ -167,6 +212,7 @@ func (core *coreCoordinator) offerOrdinary(call *Call) bool {
 	core.mu.Lock()
 	group.ordinary = call
 	group.ordinaryMs = ms
+	group.ordinaryAt = time.Now()
 	group.updated = time.Now()
 	core.mu.Unlock()
 	core.schedule(group)
@@ -250,6 +296,12 @@ func (core *coreCoordinator) onMessage(keyId uint64, kind string, payload []byte
 		return
 	}
 
+	if core.groupByRecordingLocked(body.RecordingId) == nil {
+		if superseded := core.supersedeLocked(keyId, body.RecordingId, body.Frequency, body.Start); len(superseded) > 0 {
+			go core.wake(superseded)
+		}
+	}
+
 	group := core.groupForLocked(body.RecordingId, body.System, body.Talkgroup, body.RadioId, body.Patches, body.Start, body.Duration)
 	member := core.memberLocked(group, body.RecordingId)
 	if member == nil {
@@ -285,6 +337,9 @@ func (core *coreCoordinator) onMessage(keyId uint64, kind string, payload []byte
 	case "call.ready":
 		member.ready = true
 		member.cancelled = false
+		if member.readyAt.IsZero() {
+			member.readyAt = time.Now()
+		}
 	case "call.cancelled":
 		member.cancelled = true
 		member.ready = false
@@ -413,6 +468,18 @@ func (core *coreCoordinator) schedule(group *coreGroup) {
 			go core.schedule(next)
 			core.schedule(group)
 			return
+		}
+		now := time.Now()
+		released, wait := core.releaseOpenLocked(group, now)
+		if len(released) > 0 {
+			core.mu.Unlock()
+			core.discard(released)
+			core.schedule(group)
+			return
+		}
+		if wait > 0 && !group.recheckAt.After(now) {
+			group.recheckAt = now.Add(wait)
+			time.AfterFunc(wait, func() { core.schedule(group) })
 		}
 		group.readySince = time.Time{}
 		var pending []*coreGroup
@@ -811,6 +878,86 @@ func (core *coreCoordinator) splitLaterKeyupLocked(group *coreGroup) *coreGroup 
 	next := &coreGroup{members: moved, updated: time.Now()}
 	core.groups = append(core.groups, next)
 	return next
+}
+
+// releaseOpenLocked cancels copies still open coreOpenAfterReady after another
+// copy of the same transmission was ready (a site's or an ordinary upload), and
+// returns them to discard.
+// Copies that started after the ready ones ended are the next key-up and stay.
+// While the limit has not passed, wait is how long is left.
+func (core *coreCoordinator) releaseOpenLocked(group *coreGroup, now time.Time) (released []coreMember, wait time.Duration) {
+	if group == nil {
+		return nil, 0
+	}
+	var firstReady time.Time
+	var end int64
+	if group.ordinary != nil {
+		firstReady = group.ordinaryAt
+		if start := group.ordinary.Timestamp.UnixMilli(); start > 0 && group.ordinaryMs > 0 {
+			end = start + group.ordinaryMs
+		}
+	}
+	for _, member := range group.members {
+		if !member.ready || member.cancelled || member.failed {
+			continue
+		}
+		if !member.readyAt.IsZero() && (firstReady.IsZero() || member.readyAt.Before(firstReady)) {
+			firstReady = member.readyAt
+		}
+		if member.startMs > 0 && member.durationMs > 0 {
+			if e := member.startMs + member.durationMs; e > end {
+				end = e
+			}
+		}
+	}
+	if firstReady.IsZero() {
+		return nil, 0
+	}
+	var stuck []*coreMember
+	for _, member := range group.members {
+		if member.ready || member.cancelled || member.failed {
+			continue
+		}
+		if end > 0 && member.startMs > 0 && member.startMs >= end-coreHandoffSlop {
+			continue
+		}
+		stuck = append(stuck, member)
+	}
+	if len(stuck) == 0 {
+		return nil, 0
+	}
+	if left := coreOpenAfterReady - now.Sub(firstReady); left > 0 {
+		return nil, left
+	}
+	for _, member := range stuck {
+		log.Printf("core: recording %s from %s on %.4fMHz still open %ds after another copy was ready, not waiting for it",
+			member.recordingId, core.siteName(member.keyId), float64(member.frequency)/1e6, int(now.Sub(firstReady).Seconds()))
+		member.cancelled = true
+		released = append(released, *member)
+	}
+	group.updated = now
+	return released, 0
+}
+
+// pendingAfter reports whether a call on the talkgroup that started after the
+// given time is still being collected or uploaded.
+func (core *coreCoordinator) pendingAfter(system int, talkgroup int, afterMs int64) bool {
+	core.mu.Lock()
+	defer core.mu.Unlock()
+	for _, group := range core.groups {
+		if group == nil || group.closed {
+			continue
+		}
+		for _, member := range group.members {
+			if member.cancelled || member.failed || member.system != system || member.startMs <= afterMs {
+				continue
+			}
+			if member.talkgroup == talkgroup || member.patches[talkgroup] {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // finishedEnd is when the last copy of a call ended, or 0 while any copy is

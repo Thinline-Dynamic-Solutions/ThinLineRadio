@@ -212,6 +212,10 @@ const (
 	// orphanedToneAlertSeconds is how long to wait after the last stacked tone clip before
 	// creating DB alerts when no voice dispatch arrives on this talkgroup.
 	orphanedToneAlertSeconds = 60
+	// orphanedToneCoreGraceSeconds is how much longer the orphan alert waits while SDRTrunk
+	// Core is still collecting a call on the talkgroup that started after the tones. It
+	// keeps the total under pendingToneTimeoutMinutes so the voice can still attach.
+	orphanedToneCoreGraceSeconds = 45
 	// shortCallWaitSeconds is how long to wait for a longer voice call before attaching to a short one
 	shortCallWaitSeconds = 15
 )
@@ -1945,6 +1949,37 @@ func (controller *Controller) mergePendingTones(existing *ToneSequence, new *Ton
 	return merged
 }
 
+// waitForCoreVoice holds the orphan alert while SDRTrunk Core is still collecting
+// a call on the tones' talkgroup that started after them, and while that call
+// transcribes (when it claims the tones). It reports whether it waited.
+func (controller *Controller) waitForCoreVoice(key string, call *Call, anchorTimestamp int64) bool {
+	if call == nil || call.System == nil || call.Talkgroup == nil {
+		return false
+	}
+	core := controller.core()
+	system, talkgroup := int(call.System.SystemRef), int(call.Talkgroup.TalkgroupRef)
+	deadline := time.Now().Add(orphanedToneCoreGraceSeconds * time.Second)
+	collecting := func() bool { return core.pendingAfter(system, talkgroup, anchorTimestamp) }
+	transcribing := func() bool {
+		controller.pendingTonesMutex.Lock()
+		defer controller.pendingTonesMutex.Unlock()
+		pending, exists := controller.pendingTones[key]
+		return exists && pending != nil && pending.Locked && pending.Timestamp == anchorTimestamp
+	}
+	if !collecting() {
+		return false
+	}
+	waited := false
+	for (collecting() || transcribing()) && time.Now().Before(deadline) {
+		if !waited {
+			controller.Logs.LogEvent(LogLevelInfo, fmt.Sprintf("pending tone stack for %s: voice call still being collected from SDRTrunk sites, holding the orphan alert up to %ds", key, orphanedToneCoreGraceSeconds))
+			waited = true
+		}
+		time.Sleep(2 * time.Second)
+	}
+	return waited
+}
+
 // checkOrphanedTones waits after the stack anchor timestamp and checks if pending tones are still unclaimed.
 // Stale invocations exit when refreshPendingStackAnchor advances pending.Timestamp.
 func (controller *Controller) checkOrphanedTones(key string, callId uint64, timestamp int64) {
@@ -1986,6 +2021,15 @@ func (controller *Controller) checkOrphanedTones(key string, callId uint64, time
 	if err != nil || call == nil {
 		controller.Logs.LogEvent(LogLevelWarn, fmt.Sprintf("failed to load orphaned tone call %d: %v", loadCallId, err))
 		return
+	}
+
+	if controller.waitForCoreVoice(key, call, timestamp) {
+		controller.pendingTonesMutex.Lock()
+		pending, exists = controller.pendingTones[key]
+		controller.pendingTonesMutex.Unlock()
+		if !exists || pending == nil || pending.Timestamp != timestamp {
+			return
+		}
 	}
 
 	// Ensure the call has the merged pending tone sequence (stacked pages accumulate multiple tone sets)
