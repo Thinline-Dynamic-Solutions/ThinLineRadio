@@ -307,6 +307,9 @@
                 <div class="hud-hero__name" [matTooltip]="scannerTalkgroupLabel">{{ scannerTalkgroupLabel }}</div>
                 <div class="hud-hero__meta">
                   <span class="hud-hero__freq">{{ formatFrequencyMHz(call.frequency) || '—' }}</span>
+                  @if (callSiteLabel(call); as siteLabel) {
+                    <span class="hud-hero__site">{{ siteLabel }}</span>
+                  }
                   <span class="hud-hero__clock">{{ call.dateTime | instanceDate:timeFormat }}</span>
                 </div>
               } @else {
@@ -423,7 +426,12 @@
                   </span>
                   <span class="rc-main">
                     <span class="rc-tg">{{ c?.talkgroupData?.label || c?.talkgroup || '0' }}</span>
-                    <span class="rc-sub">{{ c?.systemData?.label || c?.system }} · {{ displayUnitForCall(c) }}</span>
+                    <span class="rc-sub">
+                      {{ c?.systemData?.label || c?.system }} · {{ displayUnitForCall(c) }}
+                      @if (callSiteLabel(c); as siteLabel) {
+                        · {{ siteLabel }}
+                      }
+                    </span>
                   </span>
                   <span class="rc-duration">{{ formatRecentDuration(c?.duration) }}</span>
                   <span class="rc-time">{{ $safeNavigationMigration(c?.dateTime) | instanceDate:timeFormat }}</span>

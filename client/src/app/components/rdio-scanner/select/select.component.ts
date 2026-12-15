@@ -724,13 +724,25 @@ export class RdioScannerSelectComponent implements OnDestroy, OnInit {
         return !!(this.map[systemId] && this.map[systemId][talkgroupId] && this.map[systemId][talkgroupId].active);
     }
 
-    isPriorityTalkgroup(systemId: number, talkgroupId: number): boolean {
-        return this.priorityPlayService.isPriority(systemId, talkgroupId);
+    getPriorityLevel(systemId: number, talkgroupId: number): number {
+        return this.priorityPlayService.getLevel(systemId, talkgroupId);
     }
 
-    togglePriorityTalkgroup(systemId: number, talkgroupId: number, event: Event): void {
+    priorityLevelLabel(systemId: number, talkgroupId: number): string {
+        return this.priorityPlayService.levelLabel(this.priorityPlayService.getLevel(systemId, talkgroupId));
+    }
+
+    priorityPlayTooltip(systemId: number, talkgroupId: number): string {
+        const label = this.priorityLevelLabel(systemId, talkgroupId);
+        if (!label) {
+            return 'Priority Play — tap for Standard, then P1–P3';
+        }
+        return `Priority ${label} — tap to change (${label === 'P3' ? 'off' : 'next level'})`;
+    }
+
+    cyclePriorityTalkgroup(systemId: number, talkgroupId: number, event: Event): void {
         event.stopPropagation();
-        this.priorityPlayService.toggle(systemId, talkgroupId);
+        this.priorityPlayService.cycle(systemId, talkgroupId);
         this.cdRef.markForCheck();
     }
 

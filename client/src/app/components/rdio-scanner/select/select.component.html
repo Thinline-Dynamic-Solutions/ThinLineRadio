@@ -488,12 +488,15 @@
                             </div>
                             <span class="row-id">{{ talkgroup.id }}</span>
                             <button type="button"
-                              class="favorite-toggle"
-                              [class.is-favorited]="isPriorityTalkgroup(ds.id, talkgroup.id)"
-                              [attr.aria-label]="(isPriorityTalkgroup(ds.id, talkgroup.id) ? 'Remove from Priority Play: ' : 'Add to Priority Play: ') + talkgroup.label"
-                              [matTooltip]="isPriorityTalkgroup(ds.id, talkgroup.id) ? 'Priority Play on — plays ahead of normal calls' : 'Priority Play — move calls to front of queue'"
-                              (click)="togglePriorityTalkgroup(ds.id, talkgroup.id, $event)">
+                              class="favorite-toggle priority-bolt"
+                              [class.priority-active]="getPriorityLevel(ds.id, talkgroup.id) > 0"
+                              [attr.aria-label]="'Priority Play for ' + talkgroup.label + (priorityLevelLabel(ds.id, talkgroup.id) ? ': ' + priorityLevelLabel(ds.id, talkgroup.id) : '')"
+                              [matTooltip]="priorityPlayTooltip(ds.id, talkgroup.id)"
+                              (click)="cyclePriorityTalkgroup(ds.id, talkgroup.id, $event)">
                               <mat-icon>bolt</mat-icon>
+                              @if (priorityLevelLabel(ds.id, talkgroup.id); as pl) {
+                                <span class="priority-level" aria-hidden="true">{{ pl }}</span>
+                              }
                             </button>
                             <button type="button"
                               class="favorite-toggle"

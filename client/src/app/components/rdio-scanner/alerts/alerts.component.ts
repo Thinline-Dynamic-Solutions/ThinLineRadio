@@ -32,6 +32,11 @@ import { trainingSubmitIssues } from '../transcript-review/transcript-training-r
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { TagColorService } from '../tag-color.service';
 import { withInstanceZone } from '../instance-time';
+import { FavoritesService } from '../favorites.service';
+import { ScanListsService } from '../scan-lists.service';
+import { RdioScannerTalkgroup } from '../rdio-scanner';
+
+export type TranscriptChannelScope = 'all' | 'liveOn' | 'favorites' | 'scanList';
 
 /** Main board hosts separate tabs; each instance uses one mode. */
 export type RdioScannerAlertsPanelMode = 'alertsAndPreferences' | 'transcripts' | 'stats';
@@ -169,6 +174,8 @@ export class RdioScannerAlertsComponent implements OnDestroy, OnInit {
     filterDateFrom?: string; // YYYY-MM-DD format for date input
     filterDateTo?: string; // YYYY-MM-DD format for date input
     filterSearch: string = '';
+    /** Client-side scope for the transcripts list (#379). */
+    channelScope: TranscriptChannelScope = 'all';
     /** Set when a live alert arrives but we skip auto-refresh to preserve filters / edit state. */
     transcriptsStale = false;
     availableSystems: Array<{id: number, label: string}> = [];
@@ -234,6 +241,8 @@ export class RdioScannerAlertsComponent implements OnDestroy, OnInit {
         private reviewService: TranscriptReviewService,
         private snackBar: MatSnackBar,
         private tagColorService: TagColorService,
+        private favoritesService: FavoritesService,
+        private scanListsService: ScanListsService,
     ) {
         // Get PIN from localStorage using the service method
         this.pin = this.rdioScannerService.readPin();
@@ -434,8 +443,87 @@ export class RdioScannerAlertsComponent implements OnDestroy, OnInit {
             this.filterTalkgroupId ||
             this.filterDateFrom ||
             this.filterDateTo ||
-            this.filterSearch?.trim()
+            this.filterSearch?.trim() ||
+            this.channelScope !== 'all'
         );
+    }
+
+    get filteredTranscripts(): RdioScannerTranscript[] {
+        if (this.channelScope === 'all' || !this.transcripts.length) {
+            return this.transcripts;
+        }
+        const allowed = this.getChannelScopeKeys();
+        if (allowed.size === 0) {
+            return [];
+        }
+        return this.transcripts.filter((t) => allowed.has(`${t.systemId}:${t.talkgroupId}`));
+    }
+
+    onChannelScopeChange(value: TranscriptChannelScope): void {
+        this.channelScope = value;
+    }
+
+    private getChannelScopeKeys(): Set<string> {
+        const keys = new Set<string>();
+        if (this.channelScope === 'liveOn') {
+            const map = this.rdioScannerService.getLivefeedMap();
+            for (const sysKey of Object.keys(map)) {
+                const sysId = +sysKey;
+                const tgMap = map[sysId];
+                if (!tgMap) continue;
+                for (const tgKey of Object.keys(tgMap)) {
+                    const tgId = +tgKey;
+                    if (tgMap[tgId]?.active) {
+                        keys.add(`${sysId}:${tgId}`);
+                    }
+                }
+            }
+            return keys;
+        }
+        if (this.channelScope === 'favorites') {
+            for (const { systemId, talkgroupId } of this.getFavoriteChannelKeys()) {
+                keys.add(`${systemId}:${talkgroupId}`);
+            }
+            return keys;
+        }
+        if (this.channelScope === 'scanList') {
+            for (const list of this.scanListsService.getListsSnapshot()) {
+                if (list.isFavoritesSource) continue;
+                for (const ch of list.channels) {
+                    keys.add(`${ch.systemId}:${ch.talkgroupId}`);
+                }
+            }
+        }
+        return keys;
+    }
+
+    private getFavoriteChannelKeys(): Array<{ systemId: number; talkgroupId: number }> {
+        const pairs = new Map<string, { systemId: number; talkgroupId: number }>();
+        const systems = this.rdioScannerService.getConfig()?.systems || [];
+        const favoriteItems = this.favoritesService.getFavoriteItems();
+        for (const fav of favoriteItems) {
+            if (fav.systemId === undefined) continue;
+            const system = systems.find((s) => s.id === fav.systemId);
+            if (!system) continue;
+            if (fav.type === 'system') {
+                (system.talkgroups || []).forEach((tg) => {
+                    pairs.set(`${system.id}:${tg.id}`, { systemId: system.id, talkgroupId: tg.id });
+                });
+            } else if (fav.type === 'tag' && fav.tag) {
+                (system.talkgroups || [])
+                    .filter((tg) => this.talkgroupMatchesFavoriteTag(tg, fav.tag!))
+                    .forEach((tg) => {
+                        pairs.set(`${system.id}:${tg.id}`, { systemId: system.id, talkgroupId: tg.id });
+                    });
+            } else if (fav.type === 'talkgroup' && fav.talkgroupId !== undefined) {
+                pairs.set(`${system.id}:${fav.talkgroupId}`, { systemId: system.id, talkgroupId: fav.talkgroupId });
+            }
+        }
+        return Array.from(pairs.values());
+    }
+
+    private talkgroupMatchesFavoriteTag(tg: RdioScannerTalkgroup, tag: string): boolean {
+        return this.tagColorService.resolveTagLabel(tg.tag) === this.tagColorService.resolveTagLabel(tag);
     }
 
     /** True when a full list reload would disrupt the user's current transcripts view. */
@@ -468,6 +556,7 @@ export class RdioScannerAlertsComponent implements OnDestroy, OnInit {
         this.filterDateFrom = undefined;
         this.filterDateTo = undefined;
         this.filterSearch = '';
+        this.channelScope = 'all';
         this.applyFilters();
     }
     

@@ -988,11 +988,17 @@ kbd {
   color: rgba(255, 255, 255, 0.6);
 }
 
-.hud-hero__freq {
+.hud-hero__freq,
+.hud-hero__site {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.hud-hero__site {
+  flex: 0 1 auto;
+  color: rgba(255, 255, 255, 0.72);
 }
 
 .hud-chip {

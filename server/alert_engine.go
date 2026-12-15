@@ -30,10 +30,12 @@ type AlertEngine struct {
 
 	// cooldownMu protects cooldown and dispatch tracking maps.
 	cooldownMu sync.Mutex
-	// lastPreAlertFiredAt / lastToneAlertFiredAt enforce alertCooldownSeconds independently
-	// so a pre-alert does not block the subsequent full tone alert on the same incident,
-	// but a second double-page pre-alert (or tone alert) within the window is suppressed.
-	lastPreAlertFiredAt map[uint64]time.Time
+	// lastPreAlertFiredAt / lastToneAlertFiredAt enforce alertCooldownSeconds.
+	// A pre-alert may still be followed by the full tone alert for the *same* call
+	// (lastPreAlertCallId); a second double-page's pre or full push within the window
+	// is suppressed (issue #378).
+	lastPreAlertFiredAt  map[uint64]time.Time
+	lastPreAlertCallId   map[uint64]uint64
 	lastToneAlertFiredAt map[uint64]time.Time
 	// toneAlertDispatched prevents duplicate TriggerToneAlerts push batches for the same callId.
 	toneAlertDispatched map[uint64]struct{}
@@ -53,6 +55,7 @@ func NewAlertEngine(controller *Controller) *AlertEngine {
 	return &AlertEngine{
 		controller:           controller,
 		lastPreAlertFiredAt:  make(map[uint64]time.Time),
+		lastPreAlertCallId:   make(map[uint64]uint64),
 		lastToneAlertFiredAt: make(map[uint64]time.Time),
 		toneAlertDispatched:  make(map[uint64]struct{}),
 	}
@@ -86,6 +89,15 @@ func (engine *AlertEngine) getAlertCooldownSeconds(talkgroupId uint64) uint {
 	return 0
 }
 
+func (engine *AlertEngine) cooldownWindowActive(last time.Time, ok bool, secs uint) bool {
+	if !ok || secs == 0 {
+		return false
+	}
+	return time.Since(last) < time.Duration(secs)*time.Second
+}
+
+// isPreAlertCooldownActive is true when any recent push (pre or full) should
+// suppress another pre-alert on this talkgroup.
 func (engine *AlertEngine) isPreAlertCooldownActive(talkgroupId uint64) bool {
 	secs := engine.getAlertCooldownSeconds(talkgroupId)
 	if secs == 0 {
@@ -93,33 +105,52 @@ func (engine *AlertEngine) isPreAlertCooldownActive(talkgroupId uint64) bool {
 	}
 	engine.cooldownMu.Lock()
 	defer engine.cooldownMu.Unlock()
-	last, ok := engine.lastPreAlertFiredAt[talkgroupId]
-	if !ok {
-		return false
+	lastTone, hasTone := engine.lastToneAlertFiredAt[talkgroupId]
+	if engine.cooldownWindowActive(lastTone, hasTone, secs) {
+		return true
 	}
-	return time.Since(last) < time.Duration(secs)*time.Second
+	lastPre, hasPre := engine.lastPreAlertFiredAt[talkgroupId]
+	return engine.cooldownWindowActive(lastPre, hasPre, secs)
 }
 
+// isToneAlertCooldownActive blocks a full tone push when a prior full push, or a
+// pre-alert from a *different* call, is still inside the cooldown window.
+// The same call may upgrade pre → full.
 func (engine *AlertEngine) isToneAlertCooldownActive(talkgroupId uint64) bool {
+	return engine.isTonePushCooldownBlocked(talkgroupId, 0)
+}
+
+func (engine *AlertEngine) isTonePushCooldownBlocked(talkgroupId uint64, callId uint64) bool {
 	secs := engine.getAlertCooldownSeconds(talkgroupId)
 	if secs == 0 {
 		return false
 	}
 	engine.cooldownMu.Lock()
 	defer engine.cooldownMu.Unlock()
-	last, ok := engine.lastToneAlertFiredAt[talkgroupId]
-	if !ok {
+	lastTone, hasTone := engine.lastToneAlertFiredAt[talkgroupId]
+	if engine.cooldownWindowActive(lastTone, hasTone, secs) {
+		return true
+	}
+	lastPre, hasPre := engine.lastPreAlertFiredAt[talkgroupId]
+	if !engine.cooldownWindowActive(lastPre, hasPre, secs) {
 		return false
 	}
-	return time.Since(last) < time.Duration(secs)*time.Second
+	// Same call that already sent the pre-alert may still send the full alert.
+	if callId > 0 && engine.lastPreAlertCallId[talkgroupId] == callId {
+		return false
+	}
+	return true
 }
 
-func (engine *AlertEngine) recordPreAlertCooldown(talkgroupId uint64) {
+func (engine *AlertEngine) recordPreAlertCooldown(talkgroupId uint64, callId uint64) {
 	if engine.getAlertCooldownSeconds(talkgroupId) == 0 {
 		return
 	}
 	engine.cooldownMu.Lock()
 	engine.lastPreAlertFiredAt[talkgroupId] = time.Now()
+	if callId > 0 {
+		engine.lastPreAlertCallId[talkgroupId] = callId
+	}
 	engine.cooldownMu.Unlock()
 }
 
@@ -257,11 +288,15 @@ func (engine *AlertEngine) TriggerPreAlerts(call *Call) {
 		return
 	}
 
-	if engine.isPreAlertCooldownActive(talkgroupId) {
-		secs := engine.getAlertCooldownSeconds(talkgroupId)
+	cooldownTgId := engine.cooldownTalkgroupId(call)
+	if cooldownTgId == 0 {
+		cooldownTgId = talkgroupId
+	}
+	if engine.isPreAlertCooldownActive(cooldownTgId) {
+		secs := engine.getAlertCooldownSeconds(cooldownTgId)
 		engine.controller.Logs.LogEvent(LogLevelInfo, fmt.Sprintf(
 			"pre-alert cooldown active for talkgroup %d (cooldown=%ds) — skipping pre-alert pushes for call %d",
-			talkgroupId, secs, call.Id,
+			cooldownTgId, secs, call.Id,
 		))
 		return
 	}
@@ -380,7 +415,7 @@ func (engine *AlertEngine) TriggerPreAlerts(call *Call) {
 		}
 	}
 	if sentPreAlert {
-		engine.recordPreAlertCooldown(talkgroupId)
+		engine.recordPreAlertCooldown(cooldownTgId, call.Id)
 	}
 }
 
@@ -476,7 +511,7 @@ func (engine *AlertEngine) TriggerToneAlerts(call *Call) {
 	}
 
 	cooldownTgId := engine.cooldownTalkgroupId(call)
-	toneCooldownBlocked := engine.isToneAlertCooldownActive(cooldownTgId)
+	toneCooldownBlocked := engine.isTonePushCooldownBlocked(cooldownTgId, call.Id)
 	if toneCooldownBlocked {
 		secs := engine.getAlertCooldownSeconds(cooldownTgId)
 		engine.controller.Logs.LogEvent(LogLevelInfo, fmt.Sprintf(
@@ -839,7 +874,7 @@ func (engine *AlertEngine) TriggerToneAndKeywordAlerts(call *Call, userId uint64
 	keywordsJsonStr := string(keywordsJson)
 
 	cooldownTgId := engine.cooldownTalkgroupId(call)
-	toneCooldownBlocked := engine.isToneAlertCooldownActive(cooldownTgId)
+	toneCooldownBlocked := engine.isTonePushCooldownBlocked(cooldownTgId, call.Id)
 	sentTonePush := false
 
 	for _, matchedToneSet := range matchedToneSets {

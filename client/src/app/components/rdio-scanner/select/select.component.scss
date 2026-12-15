@@ -266,6 +266,32 @@ button {
     opacity: 1;
     color: var(--ch-fav);
   }
+
+  &.priority-bolt {
+    position: relative;
+
+    &:hover {
+      color: var(--ch-on);
+      background: rgba(var(--ch-on-rgb), 0.1);
+    }
+
+    &.priority-active {
+      opacity: 1;
+      color: var(--ch-on);
+      background: rgba(var(--ch-on-rgb), 0.12);
+    }
+
+    .priority-level {
+      position: absolute;
+      right: 2px;
+      bottom: 0;
+      font-size: 7px;
+      font-weight: 800;
+      line-height: 1;
+      letter-spacing: -0.03em;
+      pointer-events: none;
+    }
+  }
 }
 
 .tag-dot {

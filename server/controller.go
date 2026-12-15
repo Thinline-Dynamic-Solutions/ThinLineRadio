@@ -2885,25 +2885,30 @@ func (controller *Controller) queueTranscriptionIfNeeded(call *Call, toneDone <-
 	if hydraEnabled && hydraAPIKey != "" && call.TransmissionId != "" {
 		// Same duration gate as local STT — Hydra previously skipped MinCallDuration.
 		minDuration := controller.Options.TranscriptionConfig.MinCallDuration
-		go func() {
-			controller.waitForToneDetectionBeforeTranscription(call, toneDone)
-			skip, reason, audioDuration, err := controller.transcriptionDurationDecision(call, minDuration)
-			if err != nil {
-				controller.Logs.LogEvent(LogLevelWarn, fmt.Sprintf("ffprobe failed for call %d (will skip Hydra transcription): %v", call.Id, err))
-				controller.markTranscriptionFailed(call.Id, reason)
-				return
-			}
-			if skip {
-				if strings.HasPrefix(reason, "tone_only_remaining") {
-					controller.Logs.LogEvent(LogLevelInfo, fmt.Sprintf("skipping Hydra transcription for call %d: %s (total %.1fs)", call.Id, reason, audioDuration))
-					updateQuery := fmt.Sprintf(`UPDATE "calls" SET "transcriptionStatus" = 'completed' WHERE "callId" = %d`, call.Id)
-					controller.Database.Sql.Exec(updateQuery)
-					return
-				}
+	go func() {
+		controller.waitForToneDetectionBeforeTranscription(call, toneDone)
+		if skipToneOnlyTranscription(call) {
+			controller.Logs.LogEvent(LogLevelInfo, fmt.Sprintf("skipping Hydra transcription for call %d: no_tone_match (transcribeOnToneOnly)", call.Id))
+			controller.markTranscriptionSkipped(call.Id, "no_tone_match")
+			return
+		}
+		skip, reason, audioDuration, err := controller.transcriptionDurationDecision(call, minDuration)
+		if err != nil {
+			controller.Logs.LogEvent(LogLevelWarn, fmt.Sprintf("ffprobe failed for call %d (will skip Hydra transcription): %v", call.Id, err))
+			controller.markTranscriptionFailed(call.Id, reason)
+			return
+		}
+		if skip {
+			if strings.HasPrefix(reason, "tone_only_remaining") {
 				controller.Logs.LogEvent(LogLevelInfo, fmt.Sprintf("skipping Hydra transcription for call %d: %s (total %.1fs)", call.Id, reason, audioDuration))
-				controller.markTranscriptionSkipped(call.Id, reason)
+				updateQuery := fmt.Sprintf(`UPDATE "calls" SET "transcriptionStatus" = 'completed' WHERE "callId" = %d`, call.Id)
+				controller.Database.Sql.Exec(updateQuery)
 				return
 			}
+			controller.Logs.LogEvent(LogLevelInfo, fmt.Sprintf("skipping Hydra transcription for call %d: %s (total %.1fs)", call.Id, reason, audioDuration))
+			controller.markTranscriptionSkipped(call.Id, reason)
+			return
+		}
 
 			var dbTransmissionId string
 			verifyQuery := `SELECT "transmissionId" FROM "calls" WHERE "callId" = $1`
@@ -2956,6 +2961,11 @@ func (controller *Controller) queueTranscriptionIfNeeded(call *Call, toneDone <-
 	// ToneDetectionEnabled bypass MinCallDuration; plain talkgroups honor it.
 	go func() {
 		controller.waitForToneDetectionBeforeTranscription(call, toneDone)
+		if skipToneOnlyTranscription(call) {
+			controller.Logs.LogEvent(LogLevelInfo, fmt.Sprintf("skipping transcription for call %d: no_tone_match (transcribeOnToneOnly)", call.Id))
+			controller.markTranscriptionSkipped(call.Id, "no_tone_match")
+			return
+		}
 		skip, reason, audioDuration, err := controller.transcriptionDurationDecision(call, minDuration)
 		if err != nil {
 			controller.Logs.LogEvent(LogLevelWarn, fmt.Sprintf("ffprobe failed for call %d (will skip transcription): %v", call.Id, err))
@@ -3017,6 +3027,24 @@ func (controller *Controller) queueTranscriptionJobIfNeeded(call *Call, priority
 	} else {
 		controller.Logs.LogEvent(LogLevelWarn, fmt.Sprintf("transcription queue became unavailable while processing call %d", call.Id))
 	}
+}
+
+// skipToneOnlyTranscription is true when the talkgroup is set to STT only on
+// tone matches and this call has no matched tones after detection.
+func skipToneOnlyTranscription(call *Call) bool {
+	if call == nil || call.Talkgroup == nil || !call.Talkgroup.TranscribeOnToneOnly {
+		return false
+	}
+	if call.HasTones {
+		return false
+	}
+	if call.ToneSequence == nil {
+		return true
+	}
+	if len(call.ToneSequence.MatchedToneSets) > 0 || call.ToneSequence.MatchedToneSet != nil {
+		return false
+	}
+	return true
 }
 
 func (controller *Controller) transcriptionReasonsForCall(call *Call) []string {

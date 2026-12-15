@@ -90,7 +90,7 @@ func (engine *AlertEngine) TriggerTranscriptAlerts(call *Call) {
 	}
 
 	cooldownTgId := engine.cooldownTalkgroupId(call)
-	if engine.isToneAlertCooldownActive(cooldownTgId) {
+	if engine.isTonePushCooldownBlocked(cooldownTgId, call.Id) {
 		secs := engine.getAlertCooldownSeconds(cooldownTgId)
 		engine.controller.Logs.LogEvent(LogLevelInfo, fmt.Sprintf(
 			"transcript alert cooldown active for talkgroup %d (cooldown=%ds) — skipping push for call %d (DB record kept)",
