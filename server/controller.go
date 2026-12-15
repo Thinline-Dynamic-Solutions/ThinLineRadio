@@ -1040,6 +1040,12 @@ func (controller *Controller) processCallAfterDuplicateCheck(call *Call) {
 		controller.Logs.LogEvent(LogLevelWarn, convertErr.Error())
 	}
 
+	// Probe duration on the converted audio before WriteCall so audioDuration is
+	// stored and live/search clients can show length (issue #377 / #372).
+	if _, durErr := controller.getCallDuration(call); durErr != nil {
+		controller.Logs.LogEvent(LogLevelWarn, fmt.Sprintf("failed to probe call duration before write: %v", durErr))
+	}
+
 	if id, err := controller.Calls.WriteCall(call, controller.Database); err == nil {
 		call.Id = id
 		call.CoreAccepted = true
@@ -1567,6 +1573,14 @@ func (controller *Controller) getCallDuration(call *Call) (float64, error) {
 	d, err := controller.getAudioDuration(audio, mime)
 	if err == nil && d > 0 {
 		call.Duration = d
+		// Persist when we learn duration after the row already exists (tone/transcription
+		// path used to leave audioDuration at 0 so Search showed "—").
+		if call.Id > 0 && controller.Database != nil && controller.Database.Sql != nil {
+			q := fmt.Sprintf(`UPDATE "calls" SET "audioDuration" = %.4f WHERE "callId" = %d AND ("audioDuration" IS NULL OR "audioDuration" = 0)`, d, call.Id)
+			if _, uerr := controller.Database.Sql.Exec(q); uerr != nil {
+				controller.Logs.LogEvent(LogLevelWarn, fmt.Sprintf("failed to persist audioDuration for call %d: %v", call.Id, uerr))
+			}
+		}
 	}
 	return d, err
 }

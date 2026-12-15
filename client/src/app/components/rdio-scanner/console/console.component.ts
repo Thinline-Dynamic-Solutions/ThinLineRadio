@@ -1054,6 +1054,14 @@ export class RdioScannerConsoleComponent implements OnChanges, OnDestroy, OnInit
         return formatCallUnitDisplay(call);
     }
 
+    /** Compact length for Recent rows (e.g. 11s); blank when unknown. */
+    formatRecentDuration(seconds?: number | null): string {
+        if (seconds == null || !Number.isFinite(seconds) || seconds <= 0) {
+            return '';
+        }
+        return `${Math.round(seconds)}s`;
+    }
+
     /** Now-playing row prefers the live `callUnit` if it matches; otherwise falls back to the static unit. */
     displaySourceForNowPlaying(call: RdioScannerCall): string {
         if (this.call?.id != null && call.id === this.call.id) {

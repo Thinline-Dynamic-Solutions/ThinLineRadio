@@ -425,6 +425,7 @@
                     <span class="rc-tg">{{ c?.talkgroupData?.label || c?.talkgroup || '0' }}</span>
                     <span class="rc-sub">{{ c?.systemData?.label || c?.system }} · {{ displayUnitForCall(c) }}</span>
                   </span>
+                  <span class="rc-duration">{{ formatRecentDuration(c?.duration) }}</span>
                   <span class="rc-time">{{ $safeNavigationMigration(c?.dateTime) | instanceDate:timeFormat }}</span>
                   @if (selectedHistoryCall?.id === c?.id && isTranscriptionEnabled && c?.transcript) {
                     <p class="rc-transcript"
