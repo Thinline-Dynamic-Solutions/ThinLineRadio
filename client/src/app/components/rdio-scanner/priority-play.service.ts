@@ -3,15 +3,17 @@ import { BehaviorSubject, Observable } from 'rxjs';
 
 const STORAGE_KEY = 'tlr-priority-play-channels';
 
+/** 0 = off, 1 = standard, 2 = P1, 3 = P2, 4 = P3 (#380). */
+export type PriorityPlayLevel = 0 | 1 | 2 | 3 | 4;
+
 /**
- * User-side Priority Play list (#335).
- * Empty by default (off). Channels in this list jump ahead of non-priority
- * calls in the live playback queue without interrupting the current call.
+ * User-side priority queue ordering (#335, expanded #380).
+ * Higher levels play ahead of lower ones without interrupting the current call.
  */
 @Injectable({ providedIn: 'root' })
 export class PriorityPlayService {
-    private readonly keys = new Set<string>();
-    private readonly subject = new BehaviorSubject<Set<string>>(new Set());
+    private readonly levels = new Map<string, PriorityPlayLevel>();
+    private readonly subject = new BehaviorSubject<Map<string, PriorityPlayLevel>>(new Map());
 
     constructor() {
         this.load();
@@ -29,47 +31,82 @@ export class PriorityPlayService {
             if (Array.isArray(parsed)) {
                 for (const item of parsed) {
                     if (typeof item === 'string' && item.includes(':')) {
-                        this.keys.add(item);
+                        this.levels.set(item, 1);
+                    }
+                }
+            } else if (parsed && typeof parsed === 'object') {
+                for (const [key, value] of Object.entries(parsed)) {
+                    if (typeof key !== 'string' || !key.includes(':')) continue;
+                    const level = this.normalizeLevel(value);
+                    if (level > 0) {
+                        this.levels.set(key, level);
                     }
                 }
             }
-            this.subject.next(new Set(this.keys));
+            this.subject.next(new Map(this.levels));
         } catch {
             // Storage unavailable
         }
+    }
+
+    private normalizeLevel(value: unknown): PriorityPlayLevel {
+        const n = typeof value === 'number' ? value : parseInt(String(value), 10);
+        if (!Number.isFinite(n) || n <= 0) return 0;
+        if (n >= 4) return 4;
+        return n as PriorityPlayLevel;
     }
 
     private save(): void {
         try {
-            window?.localStorage?.setItem(STORAGE_KEY, JSON.stringify(Array.from(this.keys)));
+            const obj: Record<string, PriorityPlayLevel> = {};
+            for (const [key, level] of this.levels.entries()) {
+                if (level > 0) obj[key] = level;
+            }
+            window?.localStorage?.setItem(STORAGE_KEY, JSON.stringify(obj));
         } catch {
             // Storage unavailable
         }
-        this.subject.next(new Set(this.keys));
+        this.subject.next(new Map(this.levels));
     }
 
-    changes(): Observable<Set<string>> {
+    changes(): Observable<Map<string, PriorityPlayLevel>> {
         return this.subject.asObservable();
     }
 
-    isPriority(systemId: number | string | undefined, talkgroupId: number | string | undefined): boolean {
-        if (systemId == null || talkgroupId == null) return false;
-        return this.keys.has(this.keyOf(systemId, talkgroupId));
+    getLevel(systemId: number | string | undefined, talkgroupId: number | string | undefined): PriorityPlayLevel {
+        if (systemId == null || talkgroupId == null) return 0;
+        return this.levels.get(this.keyOf(systemId, talkgroupId)) ?? 0;
     }
 
-    toggle(systemId: number | string, talkgroupId: number | string): boolean {
+    isPriority(systemId: number | string | undefined, talkgroupId: number | string | undefined): boolean {
+        return this.getLevel(systemId, talkgroupId) > 0;
+    }
+
+    /** Cycle 0 → 1 → 2 → 3 → 4 → 0. Returns the new level. */
+    cycle(systemId: number | string, talkgroupId: number | string): PriorityPlayLevel {
         const k = this.keyOf(systemId, talkgroupId);
-        const nowPriority = !this.keys.has(k);
-        if (nowPriority) {
-            this.keys.add(k);
+        const current = this.getLevel(systemId, talkgroupId);
+        const next = (current >= 4 ? 0 : current + 1) as PriorityPlayLevel;
+        if (next === 0) {
+            this.levels.delete(k);
         } else {
-            this.keys.delete(k);
+            this.levels.set(k, next);
         }
         this.save();
-        return nowPriority;
+        return next;
+    }
+
+    levelLabel(level: PriorityPlayLevel): string {
+        switch (level) {
+            case 1: return 'Std';
+            case 2: return 'P1';
+            case 3: return 'P2';
+            case 4: return 'P3';
+            default: return '';
+        }
     }
 
     count(): number {
-        return this.keys.size;
+        return this.levels.size;
     }
 }

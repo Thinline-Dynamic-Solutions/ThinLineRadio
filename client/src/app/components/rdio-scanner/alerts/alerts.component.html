@@ -437,6 +437,15 @@
   <div class="transcript-filters">
     <div class="filter-row">
       <div class="filter-group">
+        <label>Channels</label>
+        <select [ngModel]="channelScope" (ngModelChange)="onChannelScopeChange($event)" class="filter-select">
+          <option value="all">All channels</option>
+          <option value="liveOn">Live feed on</option>
+          <option value="favorites">Favorites</option>
+          <option value="scanList">Scan lists</option>
+        </select>
+      </div>
+      <div class="filter-group">
         <label>System</label>
         <select [ngModel]="filterSystemId" (ngModelChange)="onSystemFilterChange($event)" class="filter-select">
           <option [ngValue]="undefined">All Systems</option>
@@ -471,7 +480,7 @@
       </div>
     </div>
   </div>
-  @if (transcripts.length === 0 && !loadingTranscripts) {
+  @if (filteredTranscripts.length === 0 && !loadingTranscripts) {
     <div class="no-alerts">
       <p>No transcripts found</p>
     </div>
@@ -481,9 +490,9 @@
       <p>Loading transcripts...</p>
     </div>
   }
-  @if (transcripts.length > 0) {
+  @if (filteredTranscripts.length > 0) {
     <div class="transcripts-list">
-      @for (transcript of transcripts; track trackByTranscriptId($index, transcript)) {
+      @for (transcript of filteredTranscripts; track trackByTranscriptId($index, transcript)) {
         <div class="transcript-item" [style.--tag-accent]="alertTagColor(transcript) || null">
           <div class="transcript-header">
             <div class="transcript-channel">{{ channelLabel(transcript) }}</div>
@@ -577,7 +586,7 @@
     <button class="btn-nav" (click)="prevTranscriptsPage()" [disabled]="transcriptOffset === 0 || loadingTranscripts">
       ‹ Prev
     </button>
-    <span>Showing {{ transcriptOffset + 1 }} - {{ transcriptOffset + transcripts.length }}</span>
+    <span>Showing {{ transcriptOffset + 1 }} - {{ transcriptOffset + filteredTranscripts.length }}</span>
     <button class="btn-nav" (click)="nextTranscriptsPage()" [disabled]="transcripts.length < limit || loadingTranscripts">
       Next ›
     </button>

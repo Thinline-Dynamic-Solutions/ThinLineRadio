@@ -167,6 +167,7 @@ export class RdioScannerAdminUsersComponent implements OnInit, OnDestroy, OnChan
         disabled: boolean;
     }> = [];
     publicApiKeysLoading = false;
+    private syncingGroupFields = false;
 
     /** Only validate ZIP format when the field has a value — blank is allowed. */
     private static optionalZipValidator(control: AbstractControl): ValidationErrors | null {
@@ -264,6 +265,35 @@ export class RdioScannerAdminUsersComponent implements OnInit, OnDestroy, OnChan
             stripeCustomerId: [''],
             stripeSubscriptionId: [''],
             subscriptionStatus: ['']
+        });
+
+        // Keep primary and memberships in sync so the Users list label matches
+        // what the admin just picked (issue #382).
+        this.editForm.get('userGroupId')?.valueChanges.subscribe((primaryRaw) => {
+            if (this.syncingGroupFields) return;
+            const primary = Number(primaryRaw) || 0;
+            const memberships = RdioScannerAdminUsersComponent.normalizeGroupIds(
+                this.editForm.get('userGroupIds')?.value,
+                primary,
+            );
+            this.syncingGroupFields = true;
+            this.editForm.patchValue({ userGroupIds: memberships }, { emitEvent: false });
+            this.syncingGroupFields = false;
+        });
+        this.editForm.get('userGroupIds')?.valueChanges.subscribe((idsRaw) => {
+            if (this.syncingGroupFields) return;
+            const memberships = RdioScannerAdminUsersComponent.normalizeGroupIds(idsRaw);
+            const primary = Number(this.editForm.get('userGroupId')?.value) || 0;
+            if (primary > 0 && memberships.includes(primary)) {
+                return;
+            }
+            const nextPrimary = memberships[0] || 0;
+            this.syncingGroupFields = true;
+            this.editForm.patchValue(
+                { userGroupId: nextPrimary, userGroupIds: memberships },
+                { emitEvent: false },
+            );
+            this.syncingGroupFields = false;
         });
     }
 
@@ -1310,11 +1340,14 @@ export class RdioScannerAdminUsersComponent implements OnInit, OnDestroy, OnChan
             return null;
         }
         if (typeof userOrGroupId === 'object') {
-            const fromApi = (userOrGroupId.userGroupName || '').trim();
-            if (fromApi) {
-                return fromApi;
+            // Prefer resolving from the current primary id so a stale
+            // userGroupName from the list payload cannot hide a just-saved change.
+            const fromId = this.getGroupName(userOrGroupId.userGroupId);
+            if (fromId) {
+                return fromId;
             }
-            return this.getGroupName(userOrGroupId.userGroupId);
+            const fromApi = (userOrGroupId.userGroupName || '').trim();
+            return fromApi || null;
         }
         if (!userOrGroupId || userOrGroupId === 0) {
             return null;

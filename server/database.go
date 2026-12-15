@@ -428,6 +428,7 @@ func (db *Database) migrate() error {
 		{"migrateAutoEnableNewTalkgroups", migrateAutoEnableNewTalkgroups},
 		{"migrateTalkgroupHidden", migrateTalkgroupHidden},
 		{"migrateTalkgroupTranscriptionExclude", migrateTalkgroupTranscriptionExclude},
+		{"migrateTalkgroupTranscribeOnToneOnly", migrateTalkgroupTranscribeOnToneOnly},
 		{"migrateRequireListenerSignIn", migrateRequireListenerSignIn},
 		{"migrateUserGroupFeatures", migrateUserGroupFeatures},
 		{"migrateListenLinks", migrateListenLinks},

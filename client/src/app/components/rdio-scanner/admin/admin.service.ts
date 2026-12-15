@@ -989,6 +989,7 @@ export interface Talkgroup {
     hidden?: boolean;                   // Hidden from user channel list and no new calls ingested; history kept
     /** Skip STT for this talkgroup (alert-driven or Transcribe all calls). */
     transcriptionExclude?: boolean;
+    transcribeOnToneOnly?: boolean;
     /** Skip duplicate-call detection for this talkgroup (e.g. single-site conventional/simplex). */
     duplicateDetectionExclude?: boolean;
     retentionDays?: number;             // Days to retain calls; 0 = inherit system/global
@@ -2997,6 +2998,7 @@ export class RdioScannerAdminService implements OnDestroy {
             alertEveryCall: this.ngFormBuilder.control(talkgroup?.alertEveryCall !== false),
             hidden: this.ngFormBuilder.control(talkgroup?.hidden || false),
             transcriptionExclude: this.ngFormBuilder.control(talkgroup?.transcriptionExclude || false),
+            transcribeOnToneOnly: this.ngFormBuilder.control(talkgroup?.transcribeOnToneOnly || false),
             duplicateDetectionExclude: this.ngFormBuilder.control(talkgroup?.duplicateDetectionExclude || false),
             retentionDays: this.ngFormBuilder.control(talkgroup?.retentionDays ?? 0, [Validators.min(0)]),
             incidentMapping: this.newIncidentMappingForm(talkgroup?.incidentMapping, { inherit: true }),

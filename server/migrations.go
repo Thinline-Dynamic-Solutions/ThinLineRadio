@@ -3421,6 +3421,15 @@ func migrateTalkgroupTranscriptionExclude(db *Database) error {
 	return nil
 }
 
+// migrateTalkgroupTranscribeOnToneOnly queues STT only when tone detection
+// matched a tone set on that call (issue #387).
+func migrateTalkgroupTranscribeOnToneOnly(db *Database) error {
+	if _, err := db.Sql.Exec(`ALTER TABLE "talkgroups" ADD COLUMN IF NOT EXISTS "transcribeOnToneOnly" boolean NOT NULL DEFAULT false`); err != nil {
+		return fmt.Errorf("migrateTalkgroupTranscribeOnToneOnly: %w", err)
+	}
+	return nil
+}
+
 // migrateTalkgroupDuplicateDetectionExclude lets a talkgroup skip duplicate-call
 // suppression (single-site channels that never have true duplicates).
 func migrateTalkgroupDuplicateDetectionExclude(db *Database) error {

@@ -992,7 +992,7 @@ func (queue *TranscriptionQueue) processKeywords(callId uint64, systemId uint64,
 				if call != nil && queue.controller.AlertEngine != nil {
 					cooldownTgId = queue.controller.AlertEngine.cooldownTalkgroupId(call)
 				}
-				if queue.controller.AlertEngine != nil && queue.controller.AlertEngine.isToneAlertCooldownActive(cooldownTgId) {
+				if queue.controller.AlertEngine != nil && queue.controller.AlertEngine.isTonePushCooldownBlocked(cooldownTgId, callId) {
 					secs := queue.controller.AlertEngine.getAlertCooldownSeconds(cooldownTgId)
 					queue.controller.Logs.LogEvent(LogLevelInfo, fmt.Sprintf(
 						"keyword alert cooldown active for talkgroup %d (cooldown=%ds) — skipping keyword push for call %d",

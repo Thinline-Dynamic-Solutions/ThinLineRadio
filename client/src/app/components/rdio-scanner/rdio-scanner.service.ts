@@ -786,10 +786,10 @@ export class RdioScannerService implements OnDestroy {
         if (options?.priority) {
             this.callQueue.unshift(call);
 
-        } else if (this.priorityPlayService.isPriority(call.system, call.talkgroup)) {
-            // Priority Play (#335): insert ahead of non-priority calls, keeping FIFO within priority calls.
+        } else if (this.priorityPlayService.getLevel(call.system, call.talkgroup) > 0) {
+            const callLevel = this.priorityPlayService.getLevel(call.system, call.talkgroup);
             const insertAt = this.callQueue.findIndex(
-                (queued) => !this.priorityPlayService.isPriority(queued.system, queued.talkgroup),
+                (queued) => this.priorityPlayService.getLevel(queued.system, queued.talkgroup) < callLevel,
             );
             if (insertAt === -1) {
                 this.callQueue.push(call);
@@ -1883,7 +1883,6 @@ export class RdioScannerService implements OnDestroy {
     }
 
     private rebuildLivefeedMap(): void {
-        const autoEnable = !!this.config?.options?.autoEnableNewTalkgroups;
         // No Channels picker: force all scoped talkgroups on for listening.
         const forceAllChannels = this.config?.options?.features?.channels === false;
         const currentKeys = new Set<string>();
@@ -1910,7 +1909,7 @@ export class RdioScannerService implements OnDestroy {
                     tgMap[tg.id] = existsInSavedMap && !newlyInScope
                         ? this.livefeedMap[sys.id][tg.id]
                         : {
-                            active: autoEnable,
+                            active: false,
                         } as RdioScannerLivefeed;
                 }
 

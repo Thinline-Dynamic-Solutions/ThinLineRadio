@@ -1062,6 +1062,16 @@ export class RdioScannerConsoleComponent implements OnChanges, OnDestroy, OnInit
         return `${Math.round(seconds)}s`;
     }
 
+    /** Control site label when upload included site / siteRef (#368). */
+    callSiteLabel(call: RdioScannerCall | undefined): string {
+        if (!call) return '';
+        const label = call.siteData?.label?.trim();
+        if (label) return label;
+        const ref = call.siteData?.siteRef ?? call.site;
+        if (ref == null || ref === 0) return '';
+        return `Site ${ref}`;
+    }
+
     /** Now-playing row prefers the live `callUnit` if it matches; otherwise falls back to the static unit. */
     displaySourceForNowPlaying(call: RdioScannerCall): string {
         if (this.call?.id != null && call.id === this.call.id) {
