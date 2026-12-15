@@ -1014,6 +1014,17 @@ export class RdioScannerSettingsComponent implements OnDestroy, OnInit {
         });
     }
     
+    /**
+     * The linked subscription still bills but its last payment failed
+     * (past_due or unpaid). Plan changes and checkout are refused until the
+     * invoice is paid, so the page offers the billing portal instead.
+     */
+    paymentProblem(): boolean {
+        const s = this.accountInfo?.subscriptionStatus;
+        return !!this.accountInfo?.stripeSubscriptionId && !!this.accountInfo?.stripeCustomerId
+            && (s === 'past_due' || s === 'unpaid');
+    }
+
     openCheckout(): void {
         if (!this.accountInfo?.email) {
             this.snackBar.open('Unable to get your email address', 'Close', { duration: 3000 });
