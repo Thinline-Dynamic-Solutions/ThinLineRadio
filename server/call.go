@@ -290,6 +290,10 @@ func (call *Call) MarshalJSON() ([]byte, error) {
 		callMap["frequency"] = call.Frequency
 	}
 
+	if call.Duration > 0 {
+		callMap["duration"] = call.Duration
+	}
+
 	return json.Marshal(callMap)
 }
 
@@ -403,6 +407,10 @@ func (call *Call) MarshalJSONWithEncryption(key []byte) ([]byte, error) {
 	}
 	if call.Frequency > 0 {
 		callMap["frequency"] = call.Frequency
+	}
+
+	if call.Duration > 0 {
+		callMap["duration"] = call.Duration
 	}
 
 	return json.Marshal(callMap)

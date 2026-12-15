@@ -252,6 +252,23 @@
       </section>
     }
 
+    @if (userRegistrationEnabled && !hasStoredPin()) {
+      <section class="section account-access">
+        <h2>Account</h2>
+        <p class="muted">Sign in or create an account to manage subscriptions on this phone.</p>
+        <div class="account-access-actions">
+          <button mat-raised-button color="primary" type="button" (click)="onLoginClick()">
+            <mat-icon>login</mat-icon>
+            Sign in
+          </button>
+          <button mat-stroked-button type="button" (click)="onRegisterClick()">
+            <mat-icon>person_add</mat-icon>
+            Create account
+          </button>
+        </div>
+      </section>
+    }
+
     @if (accountInfo?.systemAdmin) {
       <div class="footer-actions">
         <button mat-stroked-button type="button" (click)="openAdmin()">

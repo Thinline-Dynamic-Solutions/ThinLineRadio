@@ -29,6 +29,8 @@ import { PlanChangePreview, PlanChangeRow, ReplaceablePlan } from '../plan-revie
 })
 export class RdioScannerMobileWebHubComponent implements OnInit, OnDestroy {
     @Output() signOut = new EventEmitter<void>();
+    @Output() requestLogin = new EventEmitter<void>();
+    @Output() requestRegister = new EventEmitter<void>();
 
     branding = 'ThinLine Radio';
     userRegistrationEnabled = false;
@@ -107,6 +109,14 @@ export class RdioScannerMobileWebHubComponent implements OnInit, OnDestroy {
 
     onSignOutClick(): void {
         this.signOut.emit();
+    }
+
+    onLoginClick(): void {
+        this.requestLogin.emit();
+    }
+
+    onRegisterClick(): void {
+        this.requestRegister.emit();
     }
 
     private getPin(): string | undefined {

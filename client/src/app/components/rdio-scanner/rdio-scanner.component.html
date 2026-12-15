@@ -19,7 +19,9 @@
   <!-- Mobile web: no scanner UI — account, billing, app links only -->
   @if (!hasVerificationToken() && (!authRequired || userAuthenticated) && !showSubscribeAuth && isMobileRestrictedBrowser) {
     <rdio-scanner-mobile-web-hub
-      (signOut)="onSignOut()">
+      (signOut)="onSignOut()"
+      (requestLogin)="onRequestLogin()"
+      (requestRegister)="onRequestSubscribe()">
     </rdio-scanner-mobile-web-hub>
   }
 
