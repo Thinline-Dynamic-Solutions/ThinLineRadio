@@ -1,5 +1,52 @@
 # Change log
 
+## Version 26.12.15 - Released December 15, 2026
+
+### Added
+
+- **Incident grouping** ([#385](https://github.com/Thinline-Dynamic-Solutions/ThinLineRadio/pull/385))
+  - Optional grouping of a dispatch call and the radio traffic that follows it into one incident with a feed card. Off by default (`incidentGroupingEnabled`).
+
+- **Facebook social posting for incidents** ([#386](https://github.com/Thinline-Dynamic-Solutions/ThinLineRadio/pull/386))
+  - Connect Facebook pages in admin, post an incident graphic, caption, and scanner link. Page tokens stay server-side. Maps use OpenStreetMap tiles.
+
+- **Transcribe on tone only** ([#387](https://github.com/Thinline-Dynamic-Solutions/ThinLineRadio/issues/387))
+  - Per-talkgroup toggle: after local tone detection, STT runs only when a tone set matched, so busy channels do not burn transcription on routine traffic.
+
+- **Multi-level Priority Play** ([#380](https://github.com/Thinline-Dynamic-Solutions/ThinLineRadio/issues/380))
+  - Web bolt cycles Off → Standard → P1 → P2 → P3. Higher levels play ahead in the queue without interrupting the call already playing. Phone app matches via Shorebird patch on 26.11.041.
+
+- **Alerts & Text channel filter** ([#379](https://github.com/Thinline-Dynamic-Solutions/ThinLineRadio/issues/379))
+  - Filter transcripts to All, Live feed on, Favorites, or Scan lists.
+
+- **Control site on Recent and now-playing** ([#368](https://github.com/Thinline-Dynamic-Solutions/ThinLineRadio/issues/368))
+  - Shows the call’s site label or site ID when the ingest path provides it.
+
+### Fixed
+
+- **Past-due listeners sent to a dead checkout** ([#373](https://github.com/Thinline-Dynamic-Solutions/ThinLineRadio/issues/373), [#374](https://github.com/Thinline-Dynamic-Solutions/ThinLineRadio/pull/374))
+
+- **User Groups list order was random** ([#375](https://github.com/Thinline-Dynamic-Solutions/ThinLineRadio/issues/375), [#376](https://github.com/Thinline-Dynamic-Solutions/ThinLineRadio/pull/376))
+  - Groups are sorted A–Z.
+
+- **Stripe customer missing at checkout for automatic tax** ([#383](https://github.com/Thinline-Dynamic-Solutions/ThinLineRadio/issues/383), [#384](https://github.com/Thinline-Dynamic-Solutions/ThinLineRadio/pull/384))
+
+- **Call duration missing in Search and Recent** ([#377](https://github.com/Thinline-Dynamic-Solutions/ThinLineRadio/issues/377), [#372](https://github.com/Thinline-Dynamic-Solutions/ThinLineRadio/issues/372), [#389](https://github.com/Thinline-Dynamic-Solutions/ThinLineRadio/pull/389))
+  - Duration is probed and stored before write, included on live call JSON, and shown in Recent (e.g. `14s`).
+
+- **Mobile web hub had no Sign in / Create account with a free group** ([#388](https://github.com/Thinline-Dynamic-Solutions/ThinLineRadio/issues/388), [#389](https://github.com/Thinline-Dynamic-Solutions/ThinLineRadio/pull/389))
+
+- **Alert cooldown on double-tone agencies** ([#378](https://github.com/Thinline-Dynamic-Solutions/ThinLineRadio/issues/378))
+  - A pre-alert blocks a *different* call’s full push inside the cooldown window; the same call can still upgrade pre → full. Cooldown uses the tone talkgroup consistently.
+
+- **Changing a user’s group in admin did not update the list** ([#382](https://github.com/Thinline-Dynamic-Solutions/ThinLineRadio/issues/382))
+  - Primary group and memberships stay in sync; the list label resolves from the current primary id.
+
+### Improved
+
+- **Auto-populated talkgroups stay off the live feed** ([#381](https://github.com/Thinline-Dynamic-Solutions/ThinLineRadio/issues/381))
+  - New channels start inactive in Channel Select; group ACL wildcards are unchanged.
+
 ## Version 26.12.08 - Released December 15, 2026
 
 ### Security
