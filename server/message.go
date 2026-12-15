@@ -23,6 +23,7 @@ import (
 const (
 	MessageCommandAlert          = "ALT"
 	MessageCommandIncident       = "INC"
+	MessageCommandIncidentGroup  = "IGR"
 	MessageCommandCall           = "CAL"
 	MessageCommandConfig         = "CFG"
 	MessageCommandError          = "ERR"

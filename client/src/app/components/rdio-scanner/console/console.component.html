@@ -379,6 +379,63 @@
           </div>
         </section>
 
+        <!-- Recent calls: the last hour, under the scanner face. -->
+        <section class="recent-calls" aria-label="Recent calls">
+          <div class="recent-calls__head">
+            <mat-icon>history</mat-icon>
+            <span class="recent-calls__title">Recent calls</span>
+            @if (callsLastHour.length) {
+              <span class="recent-calls__count">{{ callsLastHour.length }}</span>
+            }
+            <span class="recent-calls__spacer"></span>
+            <button type="button" class="recent-calls__search" (click)="showSearchPanel()"
+              matTooltip="Search the archive (/)" aria-label="Search the archive">
+              <mat-icon>search</mat-icon>
+            </button>
+          </div>
+          @if (callsLastHour.length === 0) {
+            <div class="recent-calls__empty">
+              @if (livefeedOnline) {
+                <mat-icon>sensors</mat-icon>
+                <p>Listening. Calls you hear stay here for an hour.</p>
+              } @else {
+                <mat-icon>podcasts</mat-icon>
+                <p>The live feed is off.</p>
+                <button type="button" class="link-btn" (click)="livefeed()">
+                  <mat-icon>play_arrow</mat-icon> Start live feed
+                </button>
+              }
+            </div>
+          } @else {
+            <ul class="recent-calls__list">
+              @for (c of callsLastHour; track c?.id ?? $index) {
+                <li class="rc-row"
+                  [class.row-playing]="isRowPlaying(c)"
+                  [class.row-selected]="selectedHistoryCall?.id === c?.id"
+                  [style.--row-tag]="rowTagColor(c)"
+                  (click)="onHistoryRowClick(c)">
+                  <span class="rc-icon">
+                    @if (isRowPlaying(c)) {
+                      <span class="row-eq" aria-label="Playing"><i></i><i></i><i></i></span>
+                    } @else {
+                      <mat-icon aria-hidden="true">play_arrow</mat-icon>
+                    }
+                  </span>
+                  <span class="rc-main">
+                    <span class="rc-tg">{{ c?.talkgroupData?.label || c?.talkgroup || '0' }}</span>
+                    <span class="rc-sub">{{ c?.systemData?.label || c?.system }} · {{ displayUnitForCall(c) }}</span>
+                  </span>
+                  <span class="rc-time">{{ $safeNavigationMigration(c?.dateTime) | instanceDate:timeFormat }}</span>
+                  @if (selectedHistoryCall?.id === c?.id && isTranscriptionEnabled && c?.transcript) {
+                    <p class="rc-transcript"
+                      [innerHTML]="renderTranscript(c.transcript, c.transcriptAnnotations)"></p>
+                  }
+                </li>
+              }
+            </ul>
+          }
+        </section>
+
         <rdio-scanner-weather-widget></rdio-scanner-weather-widget>
       </aside>
 
@@ -388,286 +445,22 @@
           [selectedIndex]="boardTabIndex"
           (selectedIndexChange)="onBoardIndexChange($event)">
 
-          <!-- ─── TRANSMISSIONS (recent + archive search) ─── -->
-          <mat-tab>
-            <ng-template mat-tab-label>
-              <span class="tab-label">
-                <mat-icon>graphic_eq</mat-icon>
-                Transmissions
-                @if (livefeedOnline) {
-                  <span class="live-dot" aria-hidden="true"></span>
-                }
-              </span>
-            </ng-template>
-            <div class="tab-panel tab-panel--fill calls-panel">
-              <div class="calls-toolbar">
-                <div class="segmented" role="tablist" aria-label="Transmissions view">
-                  <button type="button" class="segmented__btn"
-                    role="tab"
-                    [attr.aria-selected]="transmissionsPanelMode === 'recent'"
-                    [class.active]="transmissionsPanelMode === 'recent'"
-                    (click)="setTransmissionsPanelMode('recent')">
-                    <mat-icon>history</mat-icon>
-                    Recent
-                    @if (callsLastHour.length) {
-                      <span class="segmented__count">{{ callsLastHour.length }}</span>
-                    }
-                  </button>
-                  <button type="button" class="segmented__btn"
-                    role="tab"
-                    [attr.aria-selected]="transmissionsPanelMode === 'search'"
-                    [class.active]="transmissionsPanelMode === 'search'"
-                    (click)="setTransmissionsPanelMode('search')">
-                    <mat-icon>search</mat-icon>
-                    Search archive
-                    @if (replayLocked) {
-                      <mat-icon class="tab-lock" aria-label="Locked">lock</mat-icon>
-                    }
-                  </button>
-                </div>
-                <span class="calls-toolbar__hint">
-                  @if (transmissionsPanelMode === 'recent') {
-                    Last hour · click any call to play it
-                  } @else {
-                    Results load as you scroll
-                  }
-                </span>
-              </div>
-
-              @if (transmissionsPanelMode === 'recent') {
-                <div class="calls-recent">
-                  @if (callsLastHour.length === 0) {
-                    <div class="empty-state">
-                      <div class="empty-state__icon" [class.is-on]="livefeedOnline">
-                        <mat-icon>{{ livefeedOnline ? 'sensors' : 'podcasts' }}</mat-icon>
-                      </div>
-                      @if (livefeedOnline) {
-                        <h3>Listening for traffic</h3>
-                        <p>Calls you hear are listed here for an hour. Click one to play it again.</p>
-                      } @else {
-                        <h3>The live feed is off</h3>
-                        <p>Start the live feed to hear calls from the channels you've selected.</p>
-                        <button type="button" class="cta" (click)="livefeed()">
-                          <mat-icon>play_arrow</mat-icon>
-                          Start live feed
-                        </button>
-                      }
-                      <div class="empty-state__links">
-                        <button type="button" class="link-btn" (click)="showSelectPanel()">
-                          <mat-icon>tune</mat-icon> Choose channels
-                        </button>
-                        <button type="button" class="link-btn" (click)="setTransmissionsPanelMode('search')">
-                          <mat-icon>search</mat-icon> Search the archive
-                        </button>
-                      </div>
-                    </div>
-                  } @else {
-                    <div class="calls-list">
-                      <table class="dispatch-table">
-                        <thead>
-                          <tr>
-                            <th class="col-time">Time</th>
-                            <th>Talkgroup</th>
-                            <th class="col-tgid">TGID</th>
-                            <th>Unit</th>
-                            <th class="col-freq">Frequency</th>
-                            @if (isSystemAdmin) {
-                              <th class="col-id">Call ID</th>
-                            }
-                          </tr>
-                        </thead>
-                        <tbody>
-                          @for (c of callsLastHour; track c?.id ?? $index) {
-                            <tr
-                              (click)="onHistoryRowClick(c)"
-                              [class.row-playing]="isRowPlaying(c)"
-                              [class.row-selected]="selectedHistoryCall?.id === c?.id"
-                              [style.--row-tag]="rowTagColor(c)"
-                              [style.background-color]="getTransmissionHistoryBackgroundColor(c)">
-                              <td class="col-time">
-                                @if (isRowPlaying(c)) {
-                                  <span class="row-eq" aria-label="Playing"><i></i><i></i><i></i></span>
-                                } @else {
-                                  <mat-icon class="row-play" aria-hidden="true">play_arrow</mat-icon>
-                                }
-                                {{ $safeNavigationMigration(c?.dateTime) | instanceDate:timeFormat }}
-                              </td>
-                              <td class="tg-cell">
-                                <span class="tg-cell__name">{{ c?.talkgroupData?.label || c?.talkgroup || '0' }}</span>
-                                <span class="tg-cell__sys">{{ c?.systemData?.label || c?.system }}</span>
-                              </td>
-                              <td class="col-tgid mono">{{ displayTgidForCall(c) }}</td>
-                              <td class="src-cell">{{ displayUnitForCall(c) }}</td>
-                              <td class="col-freq mono">{{ formatFrequencyMHz($safeNavigationMigration(c?.frequency)) || '—' }}</td>
-                              @if (isSystemAdmin) {
-                                <td class="col-id mono">{{ c?.id ?? '—' }}</td>
-                              }
-                            </tr>
-                          }
-                        </tbody>
-                      </table>
-                    </div>
-                  }
-
-                  @if (detailCall; as dc) {
-                    @if (showDetailFieldGrid(dc)) {
-                      <div class="detail-card" [style.--row-tag]="rowTagColor(dc)">
-                        <div class="detail-card__head">
-                          <div>
-                            <div class="detail-card__title">{{ dc.talkgroupData?.label || dc.talkgroup }}</div>
-                            <div class="detail-card__sub">{{ dc.systemData?.label || dc.system }} · {{ dc.dateTime | instanceDate:timeFormat }}</div>
-                          </div>
-                          <button type="button" class="link-btn" (click)="onHistoryRowClick(dc)">
-                            <mat-icon>replay</mat-icon> Play again
-                          </button>
-                        </div>
-                        <div class="detail-grid">
-                          <div class="detail-grid__item">
-                            <span class="dk">TGID</span><span class="dv">{{ displayTgidForCall(dc) }}</span>
-                          </div>
-                          <div class="detail-grid__item">
-                            <span class="dk">Tag</span><span class="dv">{{ dc.talkgroupData?.tag || dc.tagData?.label || '—' }}</span>
-                          </div>
-                          <div class="detail-grid__item">
-                            <span class="dk">Unit</span><span class="dv">{{ displayUnitForCall(dc) }}</span>
-                          </div>
-                          <div class="detail-grid__item">
-                            <span class="dk">Frequency</span><span class="dv">{{ formatFrequencyMHz(dc.frequency) || '—' }}</span>
-                          </div>
-                          <div class="detail-grid__item">
-                            <span class="dk">Site</span><span class="dv">{{ dc.siteData?.label || (dc.site ? 'Site ' + dc.site : '—') }}</span>
-                          </div>
-                          @if (isSystemAdmin) {
-                            <div class="detail-grid__item">
-                              <span class="dk">Call ID</span><span class="dv">{{ dc.id }}</span>
-                            </div>
-                          }
-                        </div>
-                        @if (isTranscriptionEnabled && dc.transcript) {
-                          <p class="transcript-body"
-                            [innerHTML]="renderTranscript(dc.transcript, dc.transcriptAnnotations)"></p>
-                        }
-                      </div>
-                    }
-                  }
-                </div>
-              }
-
-              @if (transmissionsPanelMode === 'search') {
-                @if (replayLocked) {
-                  <ng-container *ngTemplateOutlet="lockedPanel; context: { $implicit: 'replay' }"></ng-container>
-                } @else {
-                  <div class="calls-search">
-                    <rdio-scanner-search #archiveSearch></rdio-scanner-search>
-                  </div>
-                }
-              }
-
-              <!-- Inline auth overlay (legacy unlock-code only) -->
-              <div class="legacy-auth" [class.visible]="auth">
-                <div class="legacy-auth-form">
-                  <form autocomplete="off"
-                    [formGroup]="authForm" (ngSubmit)="authenticate()">
-                    <div class="legacy-auth-form__title">
-                      <mat-icon>key</mat-icon> Enter your unlock code
-                    </div>
-                    <mat-form-field appearance="outline">
-                      <input #password matInput type="password" autocomplete="off"
-                        formControlName="password"
-                        placeholder="Unlock code" (blur)="authFocus()">
-                      @if (authForm.get('password')?.hasError('expired')) {
-                        <mat-error>This unlock code has expired</mat-error>
-                      }
-                      @if (authForm.get('password')?.hasError('tooMany')) {
-                        <mat-error>Too many connections</mat-error>
-                      }
-                    </mat-form-field>
-                  </form>
-                </div>
-              </div>
-            </div>
-          </mat-tab>
-
-          <!-- ─── CHANNELS ─── -->
-          <mat-tab>
-            <ng-template mat-tab-label>
-              <span class="tab-label"><mat-icon>tune</mat-icon>Channels
-                @if (channelsLocked) {
-                  <mat-icon class="tab-lock" aria-label="Locked">lock</mat-icon>
-                }
-              </span>
-            </ng-template>
-            <ng-template matTabContent>
-              <div class="tab-panel tab-panel--fill embed-panel">
-                @if (channelsLocked) {
-                  <ng-container *ngTemplateOutlet="lockedPanel; context: { $implicit: 'channels' }"></ng-container>
-                } @else {
-                  <rdio-scanner-select></rdio-scanner-select>
-                }
-              </div>
-            </ng-template>
-          </mat-tab>
-
-          <!-- ─── ALERTS ─── -->
-          @if (isTranscriptionEnabled) {
+          <!-- ─── INCIDENTS ─── -->
+          @if (showIncidentsTab) {
             <mat-tab>
               <ng-template mat-tab-label>
-                <span class="tab-label"><mat-icon>notifications_none</mat-icon>Alerts
-                  @if (alertsLocked) {
+                <span class="tab-label"><mat-icon>local_fire_department</mat-icon>Incidents
+                  @if (mapLocked) {
                     <mat-icon class="tab-lock" aria-label="Locked">lock</mat-icon>
                   }
                 </span>
               </ng-template>
               <ng-template matTabContent>
                 <div class="tab-panel tab-panel--fill embed-panel">
-                  @if (alertsLocked) {
-                    <ng-container *ngTemplateOutlet="lockedPanel; context: { $implicit: 'alerts' }"></ng-container>
+                  @if (mapLocked) {
+                    <ng-container *ngTemplateOutlet="lockedPanel; context: { $implicit: 'map' }"></ng-container>
                   } @else {
-                    <rdio-scanner-alerts panelMode="alertsAndPreferences"></rdio-scanner-alerts>
-                  }
-                </div>
-              </ng-template>
-            </mat-tab>
-          }
-
-          <!-- ─── TRANSCRIPTS ─── -->
-          @if (isTranscriptionEnabled) {
-            <mat-tab>
-              <ng-template mat-tab-label>
-                <span class="tab-label"><mat-icon>subject</mat-icon>Transcripts
-                  @if (transcriptsLocked) {
-                    <mat-icon class="tab-lock" aria-label="Locked">lock</mat-icon>
-                  }
-                </span>
-              </ng-template>
-              <ng-template matTabContent>
-                <div class="tab-panel tab-panel--fill embed-panel">
-                  @if (transcriptsLocked) {
-                    <ng-container *ngTemplateOutlet="lockedPanel; context: { $implicit: 'transcripts' }"></ng-container>
-                  } @else {
-                    <rdio-scanner-alerts panelMode="transcripts"></rdio-scanner-alerts>
-                  }
-                </div>
-              </ng-template>
-            </mat-tab>
-          }
-
-          <!-- ─── STATS ─── -->
-          @if (isTranscriptionEnabled) {
-            <mat-tab>
-              <ng-template mat-tab-label>
-                <span class="tab-label"><mat-icon>insights</mat-icon>Stats
-                  @if (statsLocked) {
-                    <mat-icon class="tab-lock" aria-label="Locked">lock</mat-icon>
-                  }
-                </span>
-              </ng-template>
-              <ng-template matTabContent>
-                <div class="tab-panel tab-panel--fill embed-panel">
-                  @if (statsLocked) {
-                    <ng-container *ngTemplateOutlet="lockedPanel; context: { $implicit: 'stats' }"></ng-container>
-                  } @else {
-                    <rdio-scanner-alerts panelMode="stats"></rdio-scanner-alerts>
+                    <rdio-scanner-incidents></rdio-scanner-incidents>
                   }
                 </div>
               </ng-template>
@@ -706,6 +499,120 @@
             </mat-tab>
           }
 
+          <!-- ─── ALERTS ─── -->
+          @if (isTranscriptionEnabled) {
+            <mat-tab>
+              <ng-template mat-tab-label>
+                <span class="tab-label"><mat-icon>notifications_none</mat-icon>Alerts
+                  @if (alertsLocked) {
+                    <mat-icon class="tab-lock" aria-label="Locked">lock</mat-icon>
+                  }
+                </span>
+              </ng-template>
+              <ng-template matTabContent>
+                <div class="tab-panel tab-panel--fill embed-panel">
+                  @if (alertsLocked) {
+                    <ng-container *ngTemplateOutlet="lockedPanel; context: { $implicit: 'alerts' }"></ng-container>
+                  } @else {
+                    <rdio-scanner-alerts panelMode="alertsAndPreferences"></rdio-scanner-alerts>
+                  }
+                </div>
+              </ng-template>
+            </mat-tab>
+          }
+
+          <!-- ─── TRANSCRIPTS ─── -->
+          @if (isTranscriptionEnabled) {
+            <mat-tab>
+              <ng-template mat-tab-label>
+                <span class="tab-label"><mat-icon>subject</mat-icon>Transcripts
+                  @if (transcriptsLocked) {
+                    <mat-icon class="tab-lock" aria-label="Locked">lock</mat-icon>
+                  }
+                </span>
+              </ng-template>
+              <ng-template matTabContent>
+                <div class="tab-panel tab-panel--fill embed-panel calls-panel">
+                  <div class="calls-toolbar">
+                    <div class="segmented" role="tablist" aria-label="Transcripts view">
+                      <button type="button" class="segmented__btn"
+                        role="tab"
+                        [attr.aria-selected]="transcriptsPanelMode === 'transcripts'"
+                        [class.active]="transcriptsPanelMode === 'transcripts'"
+                        (click)="setTranscriptsPanelMode('transcripts')">
+                        <mat-icon>subject</mat-icon>
+                        Transcripts
+                      </button>
+                      <button type="button" class="segmented__btn"
+                        role="tab"
+                        [attr.aria-selected]="transcriptsPanelMode === 'archive'"
+                        [class.active]="transcriptsPanelMode === 'archive'"
+                        (click)="setTranscriptsPanelMode('archive')">
+                        <mat-icon>search</mat-icon>
+                        Search archive
+                        @if (replayLocked) {
+                          <mat-icon class="tab-lock" aria-label="Locked">lock</mat-icon>
+                        }
+                      </button>
+                    </div>
+                    @if (transcriptsPanelMode === 'archive') {
+                      <span class="calls-toolbar__hint">Results load as you scroll</span>
+                    }
+                  </div>
+                  @if (transcriptsPanelMode === 'transcripts') {
+                    @if (transcriptsLocked) {
+                      <ng-container *ngTemplateOutlet="lockedPanel; context: { $implicit: 'transcripts' }"></ng-container>
+                    } @else {
+                      <rdio-scanner-alerts panelMode="transcripts"></rdio-scanner-alerts>
+                    }
+                  } @else {
+                    <ng-container *ngTemplateOutlet="archivePanel"></ng-container>
+                  }
+                </div>
+              </ng-template>
+            </mat-tab>
+          }
+
+          <!-- ─── ARCHIVE (transcription off: no Transcripts tab to hold it) ─── -->
+          @if (!isTranscriptionEnabled) {
+            <mat-tab>
+              <ng-template mat-tab-label>
+                <span class="tab-label"><mat-icon>search</mat-icon>Archive
+                  @if (replayLocked) {
+                    <mat-icon class="tab-lock" aria-label="Locked">lock</mat-icon>
+                  }
+                </span>
+              </ng-template>
+              <ng-template matTabContent>
+                <div class="tab-panel tab-panel--fill embed-panel calls-panel">
+                  <ng-container *ngTemplateOutlet="archivePanel"></ng-container>
+                </div>
+              </ng-template>
+            </mat-tab>
+          }
+
+          <!-- ─── STATS ─── -->
+          @if (isTranscriptionEnabled) {
+            <mat-tab>
+              <ng-template mat-tab-label>
+                <span class="tab-label"><mat-icon>insights</mat-icon>Stats
+                  @if (statsLocked) {
+                    <mat-icon class="tab-lock" aria-label="Locked">lock</mat-icon>
+                  }
+                </span>
+              </ng-template>
+              <ng-template matTabContent>
+                <div class="tab-panel tab-panel--fill embed-panel">
+                  @if (statsLocked) {
+                    <ng-container *ngTemplateOutlet="lockedPanel; context: { $implicit: 'stats' }"></ng-container>
+                  } @else {
+                    <rdio-scanner-alerts panelMode="stats"></rdio-scanner-alerts>
+                  }
+                </div>
+              </ng-template>
+            </mat-tab>
+          }
+
           <!-- ─── SETTINGS ─── -->
           <mat-tab>
             <ng-template mat-tab-label>
@@ -726,6 +633,29 @@
             </ng-template>
           </mat-tab>
         </mat-tab-group>
+
+        <!-- Inline auth overlay (legacy unlock-code only) -->
+        <div class="legacy-auth" [class.visible]="auth">
+          <div class="legacy-auth-form">
+            <form autocomplete="off"
+              [formGroup]="authForm" (ngSubmit)="authenticate()">
+              <div class="legacy-auth-form__title">
+                <mat-icon>key</mat-icon> Enter your unlock code
+              </div>
+              <mat-form-field appearance="outline">
+                <input #password matInput type="password" autocomplete="off"
+                  formControlName="password"
+                  placeholder="Unlock code" (blur)="authFocus()">
+                @if (authForm.get('password')?.hasError('expired')) {
+                  <mat-error>This unlock code has expired</mat-error>
+                }
+                @if (authForm.get('password')?.hasError('tooMany')) {
+                  <mat-error>Too many connections</mat-error>
+                }
+              </mat-form-field>
+            </form>
+          </div>
+        </div>
       </main>
 
       @if (isTranscriptionEnabled && alertsSideRailEnabled) {
@@ -745,6 +675,16 @@
       }
     </div>
   </div>
+
+  <ng-template #archivePanel>
+    @if (replayLocked) {
+      <ng-container *ngTemplateOutlet="lockedPanel; context: { $implicit: 'replay' }"></ng-container>
+    } @else {
+      <div class="calls-search">
+        <rdio-scanner-search #archiveSearch></rdio-scanner-search>
+      </div>
+    }
+  </ng-template>
 
   <ng-template #lockedPanel let-feature let-compact="compact">
     <div class="locked-panel" [class.locked-panel--compact]="compact">
@@ -818,6 +758,29 @@
             (checkoutCancel)="onCheckoutCancel()">
           </rdio-scanner-stripe-checkout>
         }
+      </div>
+    </div>
+  }
+
+  <!-- SELECT TG: the channel picker as a pop-over. -->
+  @if (channelPickerOpen) {
+    <div class="channel-picker-overlay" (click)="closeChannelPicker()" (keydown.escape)="closeChannelPicker()">
+      <div class="channel-picker" role="dialog" aria-label="Choose talkgroups" (click)="$event.stopPropagation()">
+        <div class="channel-picker__head">
+          <mat-icon>tune</mat-icon>
+          <h2>Choose talkgroups</h2>
+          <span class="channel-picker__spacer"></span>
+          <button type="button" class="channel-picker__close" (click)="closeChannelPicker()" aria-label="Close" matTooltip="Close (Esc)">
+            <mat-icon>close</mat-icon>
+          </button>
+        </div>
+        <div class="channel-picker__body embed-panel">
+          @if (channelsLocked) {
+            <ng-container *ngTemplateOutlet="lockedPanel; context: { $implicit: 'channels' }"></ng-container>
+          } @else {
+            <rdio-scanner-select></rdio-scanner-select>
+          }
+        </div>
       </div>
     </div>
   }

@@ -671,6 +671,8 @@ func main() {
 	http.HandleFunc("/api/incidents", wrapHandler(corsMiddleware(http.HandlerFunc(controller.Api.IncidentsHandler))).ServeHTTP)
 	http.HandleFunc("/api/incidents/pin/", wrapHandler(corsMiddleware(http.HandlerFunc(controller.Api.IncidentPinHandler))).ServeHTTP)
 	http.HandleFunc("/api/incidents/report/", wrapHandler(corsMiddleware(http.HandlerFunc(controller.Api.IncidentReportHandler))).ServeHTTP)
+	http.HandleFunc("/api/incident-groups", wrapHandler(corsMiddleware(http.HandlerFunc(controller.Api.IncidentGroupsHandler))).ServeHTTP)
+	http.HandleFunc("/api/incident-groups/", wrapHandler(corsMiddleware(http.HandlerFunc(controller.Api.IncidentGroupHandler))).ServeHTTP)
 	http.HandleFunc("/api/map/boundaries", wrapHandler(corsMiddleware(http.HandlerFunc(controller.Api.MapBoundariesHandler))).ServeHTTP)
 	http.HandleFunc("/api/map/tiles/", tileWrapHandler(corsMiddleware(http.HandlerFunc(controller.Api.MapTilesHandler))).ServeHTTP)
 	go removeLegacyMapTileCache()

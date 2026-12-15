@@ -2550,6 +2550,52 @@
               <mat-slide-toggle color="primary" formControlName="incidentMappingEnabled"></mat-slide-toggle>
             </div>
           </div>
+          <div class="row">
+            <p>
+              <span class="mat-body">Group calls into incidents</span><br>
+              <span class="mat-caption">
+                Adds an Incidents tab to the scanner console. A dispatch starts an incident; later calls at the same
+                address, or naming a unit already on it, join it. The title is the most serious call nature heard
+                (set severity per category under Call Natures). Needs incident mapping on.
+              </span>
+            </p>
+            <div>
+              <mat-slide-toggle color="primary" formControlName="incidentGroupingEnabled"></mat-slide-toggle>
+            </div>
+          </div>
+          @if (mappingForm.get('incidentGroupingEnabled')?.value) {
+            <div class="row">
+              <p>
+                <span class="mat-body">Incident active window (minutes)</span><br>
+                <span class="mat-caption">An incident closes after this long with no radio traffic. Same-address calls join only while it is active.</span>
+              </p>
+              <mat-form-field>
+                <input type="number" min="5" max="720" step="5" matInput formControlName="incidentActiveMinutes" autocomplete="off">
+              </mat-form-field>
+            </div>
+            <div class="row">
+              <p>
+                <span class="mat-body">Unit follow-up window (minutes)</span><br>
+                <span class="mat-caption">How long after the last traffic a call naming one of the incident's units (e.g. "Medic 12 transporting") still joins it.</span>
+              </p>
+              <mat-form-field>
+                <input type="number" min="5" max="720" step="5" matInput formControlName="incidentUnitWindowMinutes" autocomplete="off">
+              </mat-form-field>
+            </div>
+            <div class="row">
+              <p>
+                <span class="mat-body">Unit words</span><br>
+                <span class="mat-caption">
+                  Words that make "&lt;word&gt; &lt;number&gt;" a unit, comma separated. Use alias=Name for abbreviations
+                  (eng=Engine). Leave empty for the built-in list: engine, ladder, medic, ambulance, rescue, squad,
+                  tanker, brush, battalion, car, unit, deputy, trooper…
+                </span>
+              </p>
+              <mat-form-field class="mapping-row-full">
+                <input matInput formControlName="incidentUnitWords" autocomplete="off" placeholder="engine, eng=Engine, medic, …">
+              </mat-form-field>
+            </div>
+          }
 <div class="row mapping-row-full">
             <div class="mapping-external-warn" role="note" style="border-color: rgba(76, 175, 80, 0.35); background: rgba(76, 175, 80, 0.08);">
               <mat-icon class="mapping-external-warn-icon" color="accent">check_circle</mat-icon>

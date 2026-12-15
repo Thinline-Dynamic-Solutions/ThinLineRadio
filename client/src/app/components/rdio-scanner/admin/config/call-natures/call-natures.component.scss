@@ -355,3 +355,26 @@
     width: 220px;
     margin-top: 8px;
 }
+
+.cn-sev-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 1px 7px;
+    border-radius: 4px;
+    font-size: 10.5px;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: #fff;
+    background: #64748b;
+
+    &[data-sev='high'] { background: #e5243b; }
+    &[data-sev='moderate'] { background: #f08c1a; }
+
+    .cn-sev-auto {
+        font-weight: 600;
+        text-transform: none;
+        opacity: 0.75;
+    }
+}

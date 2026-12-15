@@ -1391,6 +1391,18 @@ func applyMappingIntegrationFromMap(cfg *MappingIntegration, m map[string]any) {
 	if v, ok := m["mapboxAccessToken"].(string); ok {
 		cfg.MapboxAccessToken = strings.TrimSpace(v)
 	}
+	if v, ok := anyToBool(m["incidentGroupingEnabled"]); ok {
+		cfg.IncidentGroupingEnabled = v
+	}
+	if v, ok := m["incidentActiveMinutes"].(float64); ok && v >= 0 {
+		cfg.IncidentActiveMinutes = uint(v)
+	}
+	if v, ok := m["incidentUnitWindowMinutes"].(float64); ok && v >= 0 {
+		cfg.IncidentUnitWindowMinutes = uint(v)
+	}
+	if v, ok := m["incidentUnitWords"].(string); ok {
+		cfg.IncidentUnitWords = strings.TrimSpace(v)
+	}
 }
 
 // migrateLegacyOpenAIIntegration copies OpenAI credentials stored under autoLearnToneSetConfig (older builds).

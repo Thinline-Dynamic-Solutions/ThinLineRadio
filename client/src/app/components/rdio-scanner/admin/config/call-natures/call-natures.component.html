@@ -180,6 +180,12 @@
               @if (nature.source === 'local' && hasCatalogNatures) {
                 <span class="cn-local-badge">Local</span>
               }
+              @if (nature.effectiveSeverity) {
+                <span class="cn-sev-badge" [attr.data-sev]="nature.effectiveSeverity"
+                  [matTooltip]="nature.severity ? 'Incident severity (set here)' : 'Incident severity (automatic from the label)'">
+                  {{ nature.effectiveSeverity }}@if (!nature.severity) { <span class="cn-sev-auto">auto</span> }
+                </span>
+              }
               @if (nature.expireMinutes) {
                 <span class="cn-expire-badge"
                   matTooltip="Incidents in this category are removed from the map {{ formatExpire(nature.expireMinutes) }} after dispatch">
@@ -237,6 +243,22 @@
               <p class="cn-expire-hint">
                 Removes this category's incidents from the live map after this many minutes, overriding the viewer's time range.
                 Disabled categories never expire incidents.
+              </p>
+            </div>
+            <div class="cn-edit-row cn-expire-row">
+              <mat-form-field appearance="outline" class="cn-field-expire">
+                <mat-label>Incident severity</mat-label>
+                <mat-select formControlName="severity">
+                  @for (o of severityOptions; track o.value) {
+                    <mat-option [value]="o.value">
+                      {{ o.label }}@if (!o.value && callNatures[editingIndex!]?.effectiveSeverity && !callNatures[editingIndex!]?.severity) { ({{ callNatures[editingIndex!].effectiveSeverity }}) }
+                    </mat-option>
+                  }
+                </mat-select>
+              </mat-form-field>
+              <p class="cn-expire-hint">
+                Sets the HIGH / MODERATE / LOW badge on incidents in this category. An incident takes its title from the most
+                serious category heard on any of its calls. Automatic uses ThinLine's built-in list.
               </p>
             </div>
             <div class="cn-edit-phrases">

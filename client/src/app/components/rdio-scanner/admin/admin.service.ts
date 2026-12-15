@@ -267,6 +267,10 @@ export interface CallNature {
     expireMinutes?: number;
     createdAt?: number;
     source?: 'catalog' | 'local' | string;
+    /** Incident severity set by the admin; empty = automatic (see effectiveSeverity). */
+    severity?: '' | 'high' | 'moderate' | 'low' | string;
+    /** Severity in effect: the admin value, or the built-in default for this label. */
+    effectiveSeverity?: 'high' | 'moderate' | 'low' | string;
 }
 
 export interface CallNatureCatalogSync {

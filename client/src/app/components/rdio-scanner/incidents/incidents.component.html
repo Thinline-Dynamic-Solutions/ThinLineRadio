@@ -1,0 +1,222 @@
+<div class="incidents" #scroller>
+  @if (!detail) {
+    <!-- ─── FEED ─── -->
+    <div class="feed-head">
+      <div class="feed-title">
+        <h2>Incidents</h2>
+        <span class="feed-sub">{{ activeCount }} active · last 24 hours</span>
+      </div>
+      <div class="feed-filters" role="tablist">
+        @for (f of filters; track f.id) {
+          <button type="button" class="filter" [class.on]="filter === f.id" (click)="setFilter(f.id)">{{ f.label }}</button>
+        }
+      </div>
+    </div>
+
+    @if (loading) {
+      <div class="feed-empty">Loading incidents…</div>
+    } @else if (error) {
+      <div class="feed-empty">{{ error }}</div>
+    } @else if (!visibleIncidents.length) {
+      <div class="feed-empty">
+        <mat-icon>radio</mat-icon>
+        @if (allHiddenByTalkgroups) {
+          <p>No incidents on the talkgroups you have turned on. Turn on more talkgroups with Select TG to see them here.</p>
+        } @else {
+          <p>No incidents yet. A dispatch starts one; follow-up traffic about the same address or units joins it.</p>
+        }
+      </div>
+    } @else {
+      <div class="feed-list">
+        @for (inc of visibleIncidents; track inc.id) {
+          <ng-container *ngTemplateOutlet="card; context: { $implicit: inc, timelineOpen: expanded.has(inc.id) }"></ng-container>
+        }
+      </div>
+    }
+  } @else {
+    <!-- ─── DETAIL ─── -->
+    @let inc = detail.incident;
+    <button type="button" class="back" (click)="backToFeed()">← Live feed</button>
+    <div class="detail">
+      <div class="detail-main">
+        <section class="hero" [attr.data-kind]="inc.kind" [class.sev-high]="inc.severity === 'high'">
+          <div class="badges">
+            <span class="badge sev" [attr.data-sev]="inc.severity">{{ inc.severity }}</span>
+            <span class="badge status" [class.active]="isActive(inc)">
+              @if (isActive(inc)) { <i class="dot"></i> }{{ isActive(inc) ? 'Active' : 'Closed' }}
+            </span>
+            <span class="badge kind" [attr.data-kind]="inc.kind"><mat-icon>{{ kind(inc).icon }}</mat-icon>{{ kind(inc).label }}</span>
+            <span class="badge area">{{ inc.systemLabel }}</span>
+          </div>
+          <h1>{{ inc.title }}</h1>
+          @if (inc.address) {
+            <div class="addr big">
+              <mat-icon>place</mat-icon>{{ inc.address }}
+              @if (pinQuality(inc); as q) { <span class="pinq" [attr.data-q]="inc.pinQuality" [title]="q.hint">{{ q.label }}</span> }
+              @if (priorAtAddress) { <span class="prior" title="Earlier incidents at this address">{{ priorAtAddress }} prior</span> }
+            </div>
+          }
+          @if (inc.units.length) {
+            <div class="units">
+              @for (u of inc.units; track u) { <span class="unit" [attr.data-kind]="inc.kind">{{ u }}</span> }
+            </div>
+          }
+          <div class="facts">
+            <div class="fact"><label>Dispatched</label><span>{{ dateTime(inc.startedAt) }}</span></div>
+            <div class="fact"><label>Last traffic</label><span>{{ ago(inc.lastActivityAt) }}</span></div>
+            <div class="fact"><label>Duration</label><span>{{ span(inc.lastActivityAt - inc.startedAt) }}</span></div>
+            <div class="fact"><label>Radio updates</label><span>{{ inc.updateCount }}</span></div>
+            <div class="fact"><label>Heard on</label><span>{{ inc.systemLabel }}</span></div>
+            <div class="fact"><label>Incident #</label><span class="mono">{{ inc.number }}</span></div>
+          </div>
+          <div class="hero-foot">
+            <button type="button" class="play" (click)="play(inc.dispatchCallId)" aria-label="Play dispatch audio">
+              <mat-icon>play_arrow</mat-icon>
+            </button>
+            <span class="play-label">Dispatch</span>
+            <span class="spacer"></span>
+            <button type="button" class="link" (click)="share(inc)">Share</button>
+          </div>
+        </section>
+
+        <h3 class="section">Radio updates <span>oldest first</span></h3>
+        <div class="timeline">
+          @for (c of detail.calls; track c.callId) {
+            <ng-container *ngTemplateOutlet="timelineRow; context: { $implicit: c, kindName: inc.kind }"></ng-container>
+          }
+        </div>
+
+        @if (inc.address) {
+          <h3 class="section">History at this address <span>past year</span></h3>
+          @if (!detail.history?.length) {
+            <div class="feed-empty small">No other incidents at {{ inc.address }}.</div>
+          } @else {
+            <div class="history">
+              @for (h of detail.history; track h.id) {
+                <button type="button" class="history-row" [attr.data-kind]="h.kind" (click)="openDetail(h.id)">
+                  <span class="h-sev" [attr.data-sev]="h.severity" [title]="h.severity + ' severity'"></span>
+                  <span class="h-when">{{ historyDate(h.startedAt) }}</span>
+                  <span class="h-title">
+                    {{ h.title }}
+                    @if (h.startedAt > inc.startedAt) { <em>later</em> }
+                  </span>
+                  <span class="h-units">{{ h.units.length ? h.units.join(', ') : '' }}</span>
+                  <span class="h-num">#{{ h.number }}</span>
+                  <mat-icon>chevron_right</mat-icon>
+                </button>
+              }
+            </div>
+          }
+        }
+      </div>
+
+      <div class="detail-side">
+        <div class="map-wrap">
+          @if (inc.lat || inc.lon) {
+            <div #detailMap class="map"></div>
+          } @else {
+            <div class="map map-none"><mat-icon>location_off</mat-icon><span>No pin for this incident</span></div>
+          }
+        </div>
+        <p class="map-note">Pinned from the address heard on the radio. It may be slightly off.</p>
+
+        <h3 class="section">Nearby, same area <span>within 6 hours</span></h3>
+        @if (!detail.nearby.length) {
+          <div class="feed-empty small">Nothing else on {{ inc.systemLabel }} around this time.</div>
+        }
+        <div class="feed-list">
+          @for (n of detail.nearby; track n.id) {
+            <ng-container *ngTemplateOutlet="card; context: { $implicit: n, timelineOpen: expanded.has(n.id) }"></ng-container>
+          }
+        </div>
+      </div>
+    </div>
+  }
+</div>
+
+<!-- ─── CARD ─── -->
+<ng-template #card let-inc let-timelineOpen="timelineOpen">
+  <article class="card" [attr.data-kind]="inc.kind" [class.sev-high]="inc.severity === 'high'">
+    <div class="card-top">
+      <div class="badges">
+        <span class="badge sev" [attr.data-sev]="inc.severity">{{ inc.severity }}</span>
+        <span class="badge status" [class.active]="isActive(inc)">
+          @if (isActive(inc)) { <i class="dot"></i> }{{ isActive(inc) ? 'Active' : 'Closed' }}
+        </span>
+        <span class="badge kind" [attr.data-kind]="inc.kind"><mat-icon>{{ kind(inc).icon }}</mat-icon>{{ kind(inc).label }}</span>
+        <span class="badge area">{{ inc.systemLabel }}</span>
+      </div>
+      <span class="when">
+        {{ clock(inc.startedAt) }} · {{ ago(inc.startedAt) }}
+        @if (inc.distanceMiles !== undefined) { · {{ inc.distanceMiles }} mi }
+      </span>
+    </div>
+    <h4>{{ inc.title }}</h4>
+    @if (inc.address) {
+      <div class="addr">
+        <mat-icon>place</mat-icon>{{ inc.address }}
+        @if (pinQuality(inc); as q) { <span class="pinq" [attr.data-q]="inc.pinQuality" [title]="q.hint">{{ q.label }}</span> }
+        @if (inc.priorCount) {
+          <button type="button" class="prior" title="Earlier incidents at this address" (click)="openDetail(inc.id)">{{ inc.priorCount }} prior</button>
+        }
+      </div>
+    }
+    @if (inc.units.length) {
+      <div class="units">
+        @for (u of inc.units; track u) { <span class="unit" [attr.data-kind]="inc.kind">{{ u }}</span> }
+      </div>
+    }
+    @if (inc.dispatchTranscript) {
+      <p class="transcript">“{{ inc.dispatchTranscript }}”</p>
+    }
+    <div class="card-foot">
+      <button type="button" class="play" (click)="play(inc.dispatchCallId, $event)" aria-label="Play dispatch audio">
+        <mat-icon>play_arrow</mat-icon>
+      </button>
+      <span class="play-label">Dispatch</span>
+      @if (inc.updateCount > 0) {
+        <button type="button" class="updates" [class.open]="timelineOpen" (click)="toggleUpdates(inc)">
+          Updates <b>{{ inc.updateCount }}</b><mat-icon>{{ timelineOpen ? 'expand_less' : 'expand_more' }}</mat-icon>
+        </button>
+      }
+      <span class="spacer"></span>
+      <span class="number">#{{ inc.number }}</span>
+      <button type="button" class="link" (click)="share(inc, $event)">Share</button>
+      <button type="button" class="link strong" (click)="openDetail(inc.id)">Details →</button>
+    </div>
+    @if (timelineOpen) {
+      <div class="timeline inline">
+        @if (timeline(inc.id); as calls) {
+          @for (c of calls; track c.callId) {
+            <ng-container *ngTemplateOutlet="timelineRow; context: { $implicit: c, kindName: inc.kind }"></ng-container>
+          }
+        } @else {
+          <div class="feed-empty small">Loading timeline…</div>
+        }
+      </div>
+    }
+  </article>
+</ng-template>
+
+<!-- ─── TIMELINE ROW ─── -->
+<ng-template #timelineRow let-c let-kindName="kindName">
+  <div class="tl-row">
+    <span class="tl-time">{{ clockSeconds(c.timestamp) }}</span>
+    <div class="tl-body">
+      <div class="tl-head">
+        <span class="tl-label" [class.dispatch]="c.isDispatch">{{ callLabel(c) }}</span>
+        @if (c.hasTones) { <span class="badge tones">Tones</span> }
+        <span class="tl-tg">{{ c.talkgroupLabel }}</span>
+      </div>
+      <p class="tl-text">{{ c.transcript || '(no transcript)' }}</p>
+      @if (c.units.length) {
+        <div class="units">
+          @for (u of c.units; track u) { <span class="unit" [attr.data-kind]="kindName">{{ u }}</span> }
+        </div>
+      }
+    </div>
+    <button type="button" class="play small" (click)="play(c.callId)" aria-label="Play this call">
+      <mat-icon>play_arrow</mat-icon>
+    </button>
+  </div>
+</ng-template>

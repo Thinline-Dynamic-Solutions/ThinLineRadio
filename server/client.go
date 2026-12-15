@@ -381,6 +381,8 @@ func (client *Client) SendConfig(groups *Groups, options *Options, systems *Syst
 			"uiAccentColor":           options.UIAccentColor,
 			"transcriptionEnabled":    options.TranscriptionConfig.Enabled,
 			"incidentMappingEnabled": options.MappingIntegration.IncidentMappingEnabled,
+			"incidentGroupingEnabled": options.MappingIntegration.IncidentMappingEnabled &&
+				options.MappingIntegration.IncidentGroupingEnabled,
 			"newPinFlashSeconds": func() uint {
 				// Empty tone sound means the UX fields were never saved — use product defaults.
 				if strings.TrimSpace(options.MappingIntegration.NewPinToneSound) == "" &&
@@ -559,6 +561,12 @@ func (clients *Clients) Count() int {
 // EmitIncidentUpdate notifies connected clients that incident mapping finished
 // for a call (map pin / alert location icon refresh). Does not require livefeed.
 func (clients *Clients) EmitIncidentUpdate(controller *Controller, call *Call, payload map[string]any) {
+	clients.emitToMapClients(controller, call, MessageCommandIncident, payload)
+}
+
+// emitToMapClients sends one message to every client that may see call on the
+// map: the map feature, the listener's delay, moderation and access rules.
+func (clients *Clients) emitToMapClients(controller *Controller, call *Call, command string, payload any) {
 	if controller == nil || call == nil || call.System == nil || call.Talkgroup == nil || payload == nil {
 		return
 	}
@@ -594,7 +602,7 @@ func (clients *Clients) EmitIncidentUpdate(controller *Controller, call *Call, p
 	}
 	clients.mutex.Unlock()
 
-	msg := &Message{Command: MessageCommandIncident, Payload: payload}
+	msg := &Message{Command: command, Payload: payload}
 	for _, c := range targets {
 		select {
 		case c.Send <- msg:

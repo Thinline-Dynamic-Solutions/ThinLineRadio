@@ -6,6 +6,12 @@ import { Injectable } from '@angular/core';
 import { BehaviorSubject, Subject } from 'rxjs';
 import { RdioScannerIncidentMapComponent } from './incident-map.component';
 
+/** A request to show an incident on the Incidents tab: by incident id, or by one of its calls. */
+export interface OpenIncidentRequest {
+    incidentGroupId?: number;
+    callId?: number;
+}
+
 /** Lets the docked scanner-column sidebar find the active map instance. */
 @Injectable()
 export class IncidentMapBridgeService {
@@ -32,5 +38,23 @@ export class IncidentMapBridgeService {
 
     getMap(): RdioScannerIncidentMapComponent | null {
         return this.mapRef.value;
+    }
+
+    // A map pin opens its incident. The console switches to the Incidents tab
+    // and the incidents view, created lazily with the tab, takes the request.
+    private readonly openIncidentRef = new Subject<OpenIncidentRequest>();
+    readonly openIncident$ = this.openIncidentRef.asObservable();
+    private pendingOpen: OpenIncidentRequest | null = null;
+
+    requestOpenIncident(req: OpenIncidentRequest): void {
+        this.pendingOpen = req;
+        this.openIncidentRef.next(req);
+    }
+
+    /** The open request not yet handled, cleared on read. */
+    takePendingIncident(): OpenIncidentRequest | null {
+        const req = this.pendingOpen;
+        this.pendingOpen = null;
+        return req;
     }
 }

@@ -132,6 +132,8 @@ export class RdioScannerAdminCallNaturesComponent implements OnInit, OnDestroy {
             expireMinutes: nature.expireMinutes ?? 0,
             createdAt: nature.createdAt,
             source: nature.source === 'catalog' ? 'catalog' : 'local',
+            severity: nature.severity || '',
+            effectiveSeverity: nature.effectiveSeverity || '',
         };
     }
 
@@ -276,6 +278,7 @@ export class RdioScannerAdminCallNaturesComponent implements OnInit, OnDestroy {
             enabled: [nature.enabled !== false],
             order: [nature.order || 0],
             expireMinutes: [nature.expireMinutes || 0, [Validators.min(0), Validators.max(10080), Validators.pattern(/^\d+$/)]],
+            severity: [nature.severity || ''],
         });
         this.editingPhrases = [...(nature.phrases || [])];
         const phrasesControl = this.editingForm.get('phrases');
@@ -351,10 +354,18 @@ export class RdioScannerAdminCallNaturesComponent implements OnInit, OnDestroy {
             enabled: true,
             order: 0,
             expireMinutes: 0,
+            severity: '',
         });
         this.startEdit(0);
         this.cdr.markForCheck();
     }
+
+    readonly severityOptions = [
+        { value: '', label: 'Automatic' },
+        { value: 'high', label: 'High' },
+        { value: 'moderate', label: 'Moderate' },
+        { value: 'low', label: 'Low' },
+    ];
 
     formatExpire(minutes: number | undefined): string {
         const m = minutes || 0;
