@@ -383,6 +383,8 @@ func (client *Client) SendConfig(groups *Groups, options *Options, systems *Syst
 			"incidentMappingEnabled": options.MappingIntegration.IncidentMappingEnabled,
 			"incidentGroupingEnabled": options.MappingIntegration.IncidentMappingEnabled &&
 				options.MappingIntegration.IncidentGroupingEnabled,
+			// socialPosting shows Post on incidents for admins and social.post roles.
+			"socialPosting": client.Controller != nil && client.Controller.SocialPosting.CanPost(client.User),
 			"newPinFlashSeconds": func() uint {
 				// Empty tone sound means the UX fields were never saved — use product defaults.
 				if strings.TrimSpace(options.MappingIntegration.NewPinToneSound) == "" &&
@@ -405,7 +407,6 @@ func (client *Client) SendConfig(groups *Groups, options *Options, systems *Syst
 				}
 				return "quiet"
 			}(),
-			"mapBasemapProvider": options.MappingIntegration.MapBasemapProvider,
 			// Audio encryption: clients need the relay URL and client token to
 			// perform their own ECDH key exchange. The raw AES key is never sent here.
 			// The client token is auto-fetched from the relay using the server's API key.

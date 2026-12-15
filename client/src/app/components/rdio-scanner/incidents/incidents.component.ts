@@ -13,14 +13,18 @@ import {
     OnInit,
     ViewChild,
 } from '@angular/core';
+import { HttpHeaders } from '@angular/common/http';
+import { MatDialog } from '@angular/material/dialog';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import * as L from 'leaflet';
 import { Subscription, timer } from 'rxjs';
 import packageInfo from '../../../../../package.json';
 import { copyText } from '../clipboard.util';
 import { IncidentMapBridgeService, OpenIncidentRequest } from '../incident-map/incident-map-bridge.service';
+import { BASEMAP_ATTRIBUTION, basemapTileUrl } from '../mapping/basemap';
 import { RdioScannerIncidentGroup } from '../rdio-scanner';
 import { RdioScannerService } from '../rdio-scanner.service';
+import { SocialPostDialogComponent, SocialPostDialogData } from '../social/social-post-dialog.component';
 import { IncidentGroupCall, IncidentGroupDetail, IncidentGroupsService } from './incidents.service';
 
 const TILE_CACHE_BUST = packageInfo.version;
@@ -93,6 +97,7 @@ export class RdioScannerIncidentsComponent implements OnInit, OnDestroy, AfterVi
         private rdioScannerService: RdioScannerService,
         private mapBridge: IncidentMapBridgeService,
         private snackBar: MatSnackBar,
+        private matDialog: MatDialog,
         private cdr: ChangeDetectorRef,
         private ngZone: NgZone,
     ) {}
@@ -331,6 +336,24 @@ export class RdioScannerIncidentsComponent implements OnInit, OnDestroy, AfterVi
         }
     }
 
+    /** Admins and social.post roles can post incidents to connected pages. */
+    get canPostSocial(): boolean {
+        return !!this.rdioScannerService.getConfig()?.options?.socialPosting;
+    }
+
+    postSocial(inc: RdioScannerIncidentGroup, event?: Event): void {
+        event?.stopPropagation();
+        const pin = this.pin;
+        const data: SocialPostDialogData = {
+            incidentId: inc.id,
+            title: inc.address ? `${inc.title} · ${inc.address}` : inc.title,
+            headers: pin ? new HttpHeaders().set('Authorization', `Bearer ${pin}`) : new HttpHeaders(),
+        };
+        this.matDialog.open(SocialPostDialogComponent, {
+            data, width: '640px', maxWidth: '96vw', panelClass: 'social-post-panel', autoFocus: false,
+        });
+    }
+
     async share(inc: RdioScannerIncidentGroup, event?: Event): Promise<void> {
         event?.stopPropagation();
         const where = inc.address ? ` at ${inc.address}` : '';
@@ -437,10 +460,10 @@ export class RdioScannerIncidentsComponent implements OnInit, OnDestroy, AfterVi
         }
         this.ngZone.runOutsideAngular(() => {
             this.map = L.map(el, { zoomControl: true, attributionControl: true }).setView([inc.lat, inc.lon], inc.pinQuality === 'exact' ? 16 : 14);
-            L.tileLayer(`/api/map/tiles/dark/{z}/{x}/{y}.png?v=${TILE_CACHE_BUST}`, {
+            L.tileLayer(basemapTileUrl(TILE_CACHE_BUST), {
                 maxZoom: 19,
-                maxNativeZoom: 16,
-                attribution: 'Tiles &copy; Esri',
+                maxNativeZoom: 19,
+                attribution: BASEMAP_ATTRIBUTION,
                 crossOrigin: true,
             }).addTo(this.map);
             this.updateMarker();

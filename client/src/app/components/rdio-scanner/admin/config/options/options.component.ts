@@ -766,8 +766,6 @@ export class RdioScannerAdminOptionsComponent implements OnInit, AfterViewInit, 
                     : 5),
                 newPinToneEnabled: cfg.newPinToneEnabled ?? true,
                 newPinToneSound: cfg.newPinToneSound || 'quiet',
-                mapBasemapProvider: cfg.mapBasemapProvider === 'mapbox' ? 'mapbox' : 'default',
-                mapboxAccessToken: cfg.mapboxAccessToken || '',
             }, { emitEvent: false });
             this.mappingBaseline = JSON.stringify(this.mappingForm.getRawValue());
             this.refreshPanelBaseline('mapping');
@@ -1538,7 +1536,6 @@ export class RdioScannerAdminOptionsComponent implements OnInit, AfterViewInit, 
         'suppressUnknownNaturePins',
         'sendLocationContext',
         'newPinToneEnabled',
-        'mapBasemapProvider',
     ] as const;
 
     /** Subscribe each toggle so flipping it immediately persists just that key. */
@@ -1644,8 +1641,6 @@ export class RdioScannerAdminOptionsComponent implements OnInit, AfterViewInit, 
             newPinFlashSeconds: [5],
             newPinToneEnabled: [true],
             newPinToneSound: ['quiet'],
-            mapBasemapProvider: ['default'],
-            mapboxAccessToken: [''],
         });
         this.loadMappingConfig();
         this.setupMappingToggleAutoSave();

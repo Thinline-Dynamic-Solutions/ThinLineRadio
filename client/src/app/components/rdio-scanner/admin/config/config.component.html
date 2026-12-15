@@ -210,6 +210,15 @@
       </button>
     }
 
+    @if (sectionAllowed('social-posting')) {
+      <button type="button" class="sidebar-item"
+        [class.active]="activeSection === 'social-posting'"
+        (click)="setSection('social-posting')">
+        <mat-icon>campaign</mat-icon>
+        <span>Social Posting</span>
+      </button>
+    }
+
     @if (sectionAllowed('call-natures')) {
       <button type="button" class="sidebar-item"
         [class.active]="activeSection === 'call-natures'"
@@ -293,6 +302,8 @@
       <rdio-scanner-admin-listeners></rdio-scanner-admin-listeners>
     } @else if (activeSection === 'share-links') {
       <rdio-scanner-admin-share-links></rdio-scanner-admin-share-links>
+    } @else if (activeSection === 'social-posting') {
+      <rdio-scanner-admin-social-posting></rdio-scanner-admin-social-posting>
     } @else if (activeSection === 'dispatch-alerts') {
       <rdio-scanner-admin-dispatch-alerts></rdio-scanner-admin-dispatch-alerts>
     } @else if (activeSection === 'server-alerts') {
