@@ -196,14 +196,15 @@ func (svc *PublicApiService) handleCall(w http.ResponseWriter, r *http.Request, 
 		sysId, tgId                  uint64
 		ts                           int64
 		transcript, status, sum, seq string
-		hasTones                     bool
+		hasTones, hasAudio           bool
+		duration                     float64
 		units                        pq.Int64Array
 		toneSetIds                   pq.StringArray
 	)
 	err := svc.controller.Database.Sql.QueryRow(
-		fmt.Sprintf(`SELECT c."systemId", c."talkgroupId", c."timestamp", COALESCE(c."transcript",''), COALESCE(c."transcriptionStatus",''), COALESCE(c."alertSummary",''), COALESCE(c."hasTones", false), COALESCE(c."toneSequence",'{}'), %s, %s FROM "calls" AS c WHERE c."callId" = $1`, callUnitRefsColumn, callToneSetIdsColumn),
+		fmt.Sprintf(`SELECT c."systemId", c."talkgroupId", c."timestamp", COALESCE(c."transcript",''), COALESCE(c."transcriptionStatus",''), COALESCE(c."alertSummary",''), COALESCE(c."hasTones", false), COALESCE(c."toneSequence",'{}'), %s, %s, COALESCE(c."audioDuration", 0), (COALESCE(c."audioPath",'') <> '' OR COALESCE(octet_length(c."audio"), 0) > 0) FROM "calls" AS c WHERE c."callId" = $1`, callUnitRefsColumn, callToneSetIdsColumn),
 		callId,
-	).Scan(&sysId, &tgId, &ts, &transcript, &status, &sum, &hasTones, &seq, &units, &toneSetIds)
+	).Scan(&sysId, &tgId, &ts, &transcript, &status, &sum, &hasTones, &seq, &units, &toneSetIds, &duration, &hasAudio)
 	if err != nil {
 		notFound()
 		return
@@ -256,6 +257,8 @@ func (svc *PublicApiService) handleCall(w http.ResponseWriter, r *http.Request, 
 		"alertSummary":        sum,
 		"units":               []int64(units),
 		"hasTones":            hasTones,
+		"hasAudio":            hasAudio,
+		"duration":            duration,
 		"toneSets":            toneSets,
 	}
 	if seq = strings.TrimSpace(seq); seq != "" && seq != "{}" && json.Valid([]byte(seq)) {

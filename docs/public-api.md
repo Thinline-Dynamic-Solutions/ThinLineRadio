@@ -29,6 +29,7 @@ Data responses are filtered with the same system/talkgroup access as the user’
 | **Health** | `GET /health`, `/health/live`, `/health/systems`, `/health/systems/{systemRef}` |
 | **Transcripts** | `GET /transcripts`, `/transcripts/{callId}` |
 | **Alert webhooks** | Outbound destinations + `CRUD /webhooks` |
+| **Audio** | `GET /calls/{id}/audio`. Off by default, so transcript-only keys can't download recordings. |
 
 Key and webhook management (`/keys`, `/webhooks`) requires public API enabled and the user’s signed-in session PIN (`Authorization: Bearer <pin>`), which the console API dialog sends. `tlr_…` keys can’t mint keys or change webhooks, so a leaked key can be revoked without it having created others.
 
@@ -97,7 +98,27 @@ curl -fsS -H "Authorization: Bearer tlr_…" \
   https://your-host/api/public/v1/calls/12345
 ```
 
-Returns the call's refs and labels, `timestamp`, `transcript` (empty if the call was never transcribed, unlike `/transcripts/{id}` which returns 404), `transcriptionStatus`, `units`, `hasTones`, `toneSets` (`[{id, label}]` that fired) and the raw `toneSequence` when tones were detected. No audio. The same access and delay rules as transcripts apply.
+Returns the call's refs and labels, `timestamp`, `transcript` (empty if the call was never transcribed, unlike `/transcripts/{id}` which returns 404), `transcriptionStatus`, `units`, `hasTones`, `toneSets` (`[{id, label}]` that fired), the raw `toneSequence` when tones were detected, `hasAudio` and `duration` (seconds; `0` when unknown). No audio bytes. The same access and delay rules as transcripts apply.
+
+## Call audio
+
+Needs the **Audio** grant.
+
+```bash
+# The stored recording, as-is
+curl -fsS -OJ -H "Authorization: Bearer tlr_…" \
+  https://your-host/api/public/v1/calls/12345/audio
+
+# Converted to 16-bit mono WAV (original sample rate), through ffmpeg
+curl -fsS -OJ -H "Authorization: Bearer tlr_…" \
+  "https://your-host/api/public/v1/calls/12345/audio?format=wav"
+```
+
+Returns the audio with its `Content-Type` (for example `audio/mpeg`) and `Content-Disposition: attachment; filename="call-12345.mp3"`. `format` is `original` (the default) or `wav`.
+
+The same access and delay rules as transcripts apply: a call the key's user can't access, or one still inside the listener delay, returns `404`, the same as a call that doesn't exist. Each download is logged with the key and call ID.
+
+Audio downloads have their own limit of **30 per minute per key**, on top of the general limit; over it returns `429` with `Retry-After`.
 
 ## Alert webhooks (outbound)
 
@@ -147,7 +168,7 @@ Same as Slack with `destinationType=discord` and a Discord channel webhook URL.
 
 ## Rate limits
 
-About **120 requests per minute per key**. Excess returns `429`.
+About **120 requests per minute per key**. Excess returns `429`. Call audio downloads also count against a separate **30 per minute per key**.
 
 ## Admin tracking
 

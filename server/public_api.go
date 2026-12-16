@@ -30,6 +30,9 @@ type PublicApiCapabilities struct {
 	Health        bool `json:"health"`
 	Transcripts   bool `json:"transcripts"`
 	AlertWebhooks bool `json:"alertWebhooks"`
+	// Audio allows downloading call audio. Off by default, so transcript-only
+	// keys can't pull recordings.
+	Audio bool `json:"audio"`
 }
 
 func parsePublicApiCapabilities(raw string) PublicApiCapabilities {
@@ -61,6 +64,8 @@ func (user *User) HasPublicApiCapability(name string) bool {
 		return caps.Transcripts
 	case "alertwebhooks", "alert_webhooks", "alertWebhooks":
 		return caps.AlertWebhooks
+	case "audio":
+		return caps.Audio
 	default:
 		return false
 	}
@@ -105,14 +110,16 @@ type publicApiRateBucket struct {
 type PublicApiService struct {
 	controller *Controller
 
-	rateMu sync.Mutex
-	rates  map[uint64]*publicApiRateBucket
+	rateMu     sync.Mutex
+	rates      map[uint64]*publicApiRateBucket
+	audioRates map[uint64]*publicApiRateBucket
 }
 
 func NewPublicApiService(c *Controller) *PublicApiService {
 	return &PublicApiService{
 		controller: c,
 		rates:      make(map[uint64]*publicApiRateBucket),
+		audioRates: make(map[uint64]*publicApiRateBucket),
 	}
 }
 
@@ -267,6 +274,9 @@ func (svc *PublicApiService) Router(w http.ResponseWriter, r *http.Request) {
 		svc.handleToneSets(w, r)
 	case path == "units" && r.Method == http.MethodGet:
 		svc.handleUnits(w, r)
+	case strings.HasPrefix(path, "calls/") && strings.HasSuffix(path, "/audio") && r.Method == http.MethodGet:
+		id, _ := strconv.ParseUint(strings.TrimSuffix(strings.TrimPrefix(path, "calls/"), "/audio"), 10, 64)
+		svc.handleCallAudio(w, r, id)
 	case strings.HasPrefix(path, "calls/") && r.Method == http.MethodGet:
 		id, _ := strconv.ParseUint(strings.TrimPrefix(path, "calls/"), 10, 64)
 		svc.handleCall(w, r, id)
