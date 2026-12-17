@@ -340,6 +340,11 @@ func (db *Database) migrate() error {
 		return formatError(err, "")
 	}
 
+	// One-time: full listener directory resync (email + name + account status) after directory upgrade
+	if err := migrateRelayListenerDirectoryResync(db); err != nil {
+		return formatError(err, "")
+	}
+
 	// Add name column to downstreams table
 	if err := migrateDownstreamsName(db); err != nil {
 		return formatError(err, "")

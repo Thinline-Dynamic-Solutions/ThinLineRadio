@@ -96,10 +96,10 @@ type Users struct {
 	// the full user list just to find the admin's subscription status.
 	groupAdmins map[uint64]*User
 
-	relayListenerMu                sync.Mutex
-	onRelayListenerEmailAdded     func(email string)
-	onRelayListenerEmailRemoved   func(email string)
-	onRelayListenerEmailChanged   func(oldEmail, newEmail string)
+	relayListenerMu              sync.Mutex
+	onRelayListenerUserUpserted  func(user *User)
+	onRelayListenerUserRemoved   func(email string)
+	onRelayListenerUserEmailChanged func(oldEmail string, user *User)
 }
 
 func NewUsers() *Users {
@@ -110,52 +110,58 @@ func NewUsers() *Users {
 	}
 }
 
-// SetRelayListenerEmailSyncCallbacks notifies the relay when listener emails are added, removed, or changed.
-func (users *Users) SetRelayListenerEmailSyncCallbacks(added func(string), removed func(string), changed func(oldEmail, newEmail string)) {
+// SetRelayListenerEmailSyncCallbacks notifies the relay when listeners are added, removed, or profile/email fields change.
+func (users *Users) SetRelayListenerEmailSyncCallbacks(upserted func(*User), removed func(string), emailChanged func(oldEmail string, user *User)) {
 	users.relayListenerMu.Lock()
-	users.onRelayListenerEmailAdded = added
-	users.onRelayListenerEmailRemoved = removed
-	users.onRelayListenerEmailChanged = changed
+	users.onRelayListenerUserUpserted = upserted
+	users.onRelayListenerUserRemoved = removed
+	users.onRelayListenerUserEmailChanged = emailChanged
 	users.relayListenerMu.Unlock()
 }
 
-func (users *Users) notifyRelayListenerEmailAdded(email string) {
+func (users *Users) notifyRelayListenerUserUpserted(user *User) {
+	if user == nil {
+		return
+	}
+	e := NormalizeEmail(user.Email)
+	if e == "" || ValidateEmail(e) != nil {
+		return
+	}
+	users.relayListenerMu.Lock()
+	fn := users.onRelayListenerUserUpserted
+	users.relayListenerMu.Unlock()
+	if fn != nil {
+		go fn(user)
+	}
+}
+
+func (users *Users) notifyRelayListenerUserRemoved(email string) {
 	e := NormalizeEmail(email)
 	if e == "" || ValidateEmail(e) != nil {
 		return
 	}
 	users.relayListenerMu.Lock()
-	fn := users.onRelayListenerEmailAdded
+	fn := users.onRelayListenerUserRemoved
 	users.relayListenerMu.Unlock()
 	if fn != nil {
 		go fn(e)
 	}
 }
 
-func (users *Users) notifyRelayListenerEmailRemoved(email string) {
-	e := NormalizeEmail(email)
-	if e == "" || ValidateEmail(e) != nil {
-		return
-	}
-	users.relayListenerMu.Lock()
-	fn := users.onRelayListenerEmailRemoved
-	users.relayListenerMu.Unlock()
-	if fn != nil {
-		go fn(e)
-	}
-}
-
-func (users *Users) notifyRelayListenerEmailChanged(oldEmail, newEmail string) {
+func (users *Users) notifyRelayListenerUserEmailChanged(oldEmail string, user *User) {
 	oldN := NormalizeEmail(oldEmail)
-	newN := NormalizeEmail(newEmail)
+	newN := ""
+	if user != nil {
+		newN = NormalizeEmail(user.Email)
+	}
 	if oldN == newN {
 		return
 	}
 	users.relayListenerMu.Lock()
-	fn := users.onRelayListenerEmailChanged
+	fn := users.onRelayListenerUserEmailChanged
 	users.relayListenerMu.Unlock()
 	if fn != nil {
-		go fn(oldN, newN)
+		go fn(oldN, user)
 	}
 }
 
@@ -1012,13 +1018,17 @@ func (users *Users) Update(user *User) error {
 	user.loadGroupMemberships() // keep the membership cache in sync with UserGroupId/UserGroupIds
 	user.loadDelayMaps()
 
-	var oldEmailForRelay, newEmailForRelay string
-	var emailChanged bool
+	var oldEmailForRelay string
+	var emailChanged, profileChanged bool
 	if existing, ok := users.users[user.Id]; ok {
 		if NormalizeEmail(existing.Email) != NormalizeEmail(user.Email) {
 			emailChanged = true
 			oldEmailForRelay = existing.Email
-			newEmailForRelay = user.Email
+		}
+		if strings.TrimSpace(existing.FirstName) != strings.TrimSpace(user.FirstName) ||
+			strings.TrimSpace(existing.LastName) != strings.TrimSpace(user.LastName) ||
+			strings.TrimSpace(existing.SubscriptionStatus) != strings.TrimSpace(user.SubscriptionStatus) {
+			profileChanged = true
 		}
 		if existing.Pin != "" && existing.Pin != user.Pin {
 			delete(users.pins, existing.Pin)
@@ -1027,6 +1037,8 @@ func (users *Users) Update(user *User) error {
 		if existing.IsGroupAdmin && existing.UserGroupId > 0 && existing.UserGroupId != user.UserGroupId {
 			delete(users.groupAdmins, existing.UserGroupId)
 		}
+	} else {
+		profileChanged = true
 	}
 
 	users.users[user.Id] = user
@@ -1045,7 +1057,9 @@ func (users *Users) Update(user *User) error {
 	users.mutex.Unlock()
 
 	if emailChanged {
-		users.notifyRelayListenerEmailChanged(oldEmailForRelay, newEmailForRelay)
+		users.notifyRelayListenerUserEmailChanged(oldEmailForRelay, user)
+	} else if profileChanged {
+		users.notifyRelayListenerUserUpserted(user)
 	}
 	return nil
 }
@@ -1070,7 +1084,7 @@ func (users *Users) Remove(id uint64) error {
 	users.mutex.Unlock()
 
 	if removed {
-		users.notifyRelayListenerEmailRemoved(removedEmail)
+		users.notifyRelayListenerUserRemoved(removedEmail)
 	}
 	return nil
 }
@@ -1606,7 +1620,7 @@ func (users *Users) SaveNewUser(user *User, db *Database) error {
 	}
 	users.mutex.Unlock()
 
-	users.notifyRelayListenerEmailAdded(user.Email)
+	users.notifyRelayListenerUserUpserted(user)
 	return nil
 }
 

@@ -2211,6 +2211,38 @@ func migrateRelayListenerEmailsResync(db *Database) error {
 	return nil
 }
 
+// migrateRelayListenerDirectoryResync clears the sync-done flag again so every scanner
+// pushes its full listener directory (email + name + account status) after this upgrade.
+// Startup also full-syncs every boot now; this migration covers in-place upgrades that
+// keep the old process flag in options until restart.
+func migrateRelayListenerDirectoryResync(db *Database) error {
+	const migrationName = "20261217000000-relay-listener-directory-resync"
+	formatError := errorFormatter("migration", "migrateRelayListenerDirectoryResync")
+
+	var count int
+	if err := db.Sql.QueryRow(`SELECT COUNT(*) FROM "rdioScannerMeta" WHERE "name" = '` + migrationName + `'`).Scan(&count); err != nil {
+		return formatError(err, "checking migration status")
+	}
+	if count > 0 {
+		return nil
+	}
+
+	log.Printf("running database migration %s", migrationName)
+
+	res, err := db.Exec(`UPDATE "options" SET "value" = 'false' WHERE "key" = 'relayListenerEmailsInitialSyncDone'`)
+	if err != nil {
+		return formatError(err, "clear relayListenerEmailsInitialSyncDone")
+	}
+	if n, _ := res.RowsAffected(); n > 0 {
+		log.Printf("relay listener directory: reset sync flag for full resync with names/status (%d row(s))", n)
+	}
+
+	if _, err := db.Exec(`INSERT INTO "rdioScannerMeta" ("name") VALUES ('` + migrationName + `')`); err != nil {
+		return formatError(err, "recording migration")
+	}
+	return nil
+}
+
 // fixAutoIncrementSequences - Resets auto-increment sequences to prevent duplicate key errors
 // This ensures that all sequences are set to MAX(id) + 1 for their respective tables
 func fixAutoIncrementSequences(db *Database) error {

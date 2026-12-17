@@ -3665,9 +3665,9 @@ func (controller *Controller) Start() error {
 	controller.markStartupReady(startupStart)
 
 	controller.Users.SetRelayListenerEmailSyncCallbacks(
-		controller.relayListenerEmailAdded,
-		controller.relayListenerEmailRemoved,
-		controller.relayListenerEmailChanged,
+		controller.relayListenerUserUpserted,
+		controller.relayListenerUserRemoved,
+		controller.relayListenerUserEmailChanged,
 	)
 	go controller.maybeBootstrapRelayListenerEmails()
 

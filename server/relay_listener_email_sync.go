@@ -1,6 +1,7 @@
 // Copyright (C) 2025 Thinline Dynamic Solutions
 //
-// Listener emails on the relay: one-time full list after upgrade, then add/remove/update deltas.
+// Listener directory on the relay: full replace on startup + periodic heal,
+// and add/remove/profile deltas when users change.
 
 package main
 
@@ -14,32 +15,73 @@ import (
 	"time"
 )
 
+const relayListenerEmailPeriodicInterval = 6 * time.Hour
+
+// RelayListenerRecord is one listener account pushed to the relay directory.
+type RelayListenerRecord struct {
+	Email              string `json:"email"`
+	FirstName          string `json:"first_name"`
+	LastName           string `json:"last_name"`
+	SubscriptionStatus string `json:"subscription_status"`
+}
 
 func (controller *Controller) maybeBootstrapRelayListenerEmails() {
 	if controller.Options.RelayServerAPIKey == "" {
-		log.Printf("relay listener emails: skipping initial sync (relayServerAPIKey not configured)")
+		log.Printf("relay listener emails: skipping sync (relayServerAPIKey not configured)")
 		return
 	}
-	if controller.Options.RelayListenerEmailsInitialSyncDone {
-		return
+	// Always full-replace on startup so historical accounts and drifted deltas heal
+	// after upgrade (the one-shot flag alone left many scanners incomplete).
+	ok := controller.postRelayListenerEmailFullReplace()
+	if !ok {
+		for attempt := 1; attempt <= 5; attempt++ {
+			time.Sleep(time.Duration(attempt) * 30 * time.Second)
+			if controller.postRelayListenerEmailFullReplace() {
+				ok = true
+				break
+			}
+		}
 	}
-	if !controller.postRelayListenerEmailFullReplace() {
-		log.Printf("relay listener emails: initial full sync failed — will retry on next restart")
-		return
+	if ok {
+		if !controller.Options.RelayListenerEmailsInitialSyncDone {
+			controller.Options.RelayListenerEmailsInitialSyncDone = true
+			if err := controller.Options.Write(controller.Database); err != nil {
+				log.Printf("relay listener emails: save initial-sync flag: %v", err)
+			} else {
+				controller.SyncConfigToFile()
+			}
+		}
+		log.Printf("relay listener emails: startup full sync completed")
+	} else {
+		log.Printf("relay listener emails: startup full sync failed — periodic sync will keep trying")
 	}
-	controller.Options.RelayListenerEmailsInitialSyncDone = true
-	if err := controller.Options.Write(controller.Database); err != nil {
-		log.Printf("relay listener emails: save initial-sync flag: %v", err)
-		return
+	go controller.relayListenerEmailPeriodicSyncLoop()
+}
+
+func (controller *Controller) relayListenerEmailPeriodicSyncLoop() {
+	ticker := time.NewTicker(relayListenerEmailPeriodicInterval)
+	defer ticker.Stop()
+	for range ticker.C {
+		if controller.Options.RelayServerAPIKey == "" {
+			continue
+		}
+		if controller.postRelayListenerEmailFullReplace() {
+			log.Printf("relay listener emails: periodic full sync completed")
+		}
 	}
-	controller.SyncConfigToFile()
-	log.Printf("relay listener emails: initial full sync completed and flag saved")
 }
 
 func (controller *Controller) postRelayListenerEmailFullReplace() bool {
-	emails := collectListenerEmailsForRelay(controller.Users)
-	log.Printf("relay listener emails: POST /api/scanner-listener-emails (%d listener email(s))", len(emails))
-	payload, err := json.Marshal(map[string][]string{"emails": emails})
+	listeners := controller.collectListenerRecordsForRelay()
+	emails := make([]string, 0, len(listeners))
+	for _, l := range listeners {
+		emails = append(emails, l.Email)
+	}
+	log.Printf("relay listener emails: POST /api/scanner-listener-emails (%d listener(s))", len(listeners))
+	payload, err := json.Marshal(map[string]any{
+		"emails":    emails,    // legacy relays
+		"listeners": listeners, // name + plan aware relays
+	})
 	if err != nil {
 		log.Printf("relay listener emails: marshal: %v", err)
 		return false
@@ -52,7 +94,7 @@ func (controller *Controller) postRelayListenerEmailFullReplace() bool {
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+strings.TrimSpace(controller.Options.RelayServerAPIKey))
-	client := &http.Client{Timeout: 25 * time.Second}
+	client := &http.Client{Timeout: 60 * time.Second}
 	resp, err := client.Do(req)
 	if err != nil {
 		log.Printf("relay listener emails: post full list: %v", err)
@@ -67,16 +109,16 @@ func (controller *Controller) postRelayListenerEmailFullReplace() bool {
 	return true
 }
 
-func (controller *Controller) postRelayListenerEmailDelta(add, remove []string) {
+func (controller *Controller) postRelayListenerEmailDelta(upsert []RelayListenerRecord, remove []string) {
 	if controller.Options.RelayServerAPIKey == "" {
 		return
 	}
-	add = dedupeNormEmails(add)
+	upsert = dedupeRelayListenerRecords(upsert)
 	remove = dedupeNormEmails(remove)
-	if len(add) == 0 && len(remove) == 0 {
+	if len(upsert) == 0 && len(remove) == 0 {
 		return
 	}
-	payload, err := json.Marshal(map[string][]string{"add": add, "remove": remove})
+	payload, err := json.Marshal(map[string]any{"add": upsert, "remove": remove})
 	if err != nil {
 		log.Printf("relay listener emails delta: marshal: %v", err)
 		return
@@ -89,7 +131,7 @@ func (controller *Controller) postRelayListenerEmailDelta(add, remove []string) 
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+strings.TrimSpace(controller.Options.RelayServerAPIKey))
-	client := &http.Client{Timeout: 15 * time.Second}
+	client := &http.Client{Timeout: 20 * time.Second}
 	resp, err := client.Do(req)
 	if err != nil {
 		log.Printf("relay listener emails delta: post: %v", err)
@@ -102,23 +144,41 @@ func (controller *Controller) postRelayListenerEmailDelta(add, remove []string) 
 	}
 }
 
-func (controller *Controller) relayListenerEmailAdded(email string) {
-	controller.postRelayListenerEmailDelta([]string{email}, nil)
+func (controller *Controller) relayListenerFromUser(user *User) RelayListenerRecord {
+	if user == nil {
+		return RelayListenerRecord{}
+	}
+	return RelayListenerRecord{
+		Email:              NormalizeEmail(user.Email),
+		FirstName:          strings.TrimSpace(user.FirstName),
+		LastName:           strings.TrimSpace(user.LastName),
+		SubscriptionStatus: strings.TrimSpace(user.SubscriptionStatus),
+	}
 }
 
-func (controller *Controller) relayListenerEmailRemoved(email string) {
+func (controller *Controller) relayListenerUserUpserted(user *User) {
+	rec := controller.relayListenerFromUser(user)
+	if rec.Email == "" || ValidateEmail(rec.Email) != nil {
+		return
+	}
+	controller.postRelayListenerEmailDelta([]RelayListenerRecord{rec}, nil)
+}
+
+func (controller *Controller) relayListenerUserRemoved(email string) {
 	controller.postRelayListenerEmailDelta(nil, []string{email})
 }
 
-func (controller *Controller) relayListenerEmailChanged(oldEmail, newEmail string) {
-	var add, remove []string
-	if oldEmail != "" {
-		remove = append(remove, oldEmail)
+func (controller *Controller) relayListenerUserEmailChanged(oldEmail string, user *User) {
+	var remove []string
+	if old := NormalizeEmail(oldEmail); old != "" {
+		remove = append(remove, old)
 	}
-	if newEmail != "" {
-		add = append(add, newEmail)
+	rec := controller.relayListenerFromUser(user)
+	var upsert []RelayListenerRecord
+	if rec.Email != "" && ValidateEmail(rec.Email) == nil {
+		upsert = append(upsert, rec)
 	}
-	controller.postRelayListenerEmailDelta(add, remove)
+	controller.postRelayListenerEmailDelta(upsert, remove)
 }
 
 func dedupeNormEmails(in []string) []string {
@@ -138,22 +198,43 @@ func dedupeNormEmails(in []string) []string {
 	return out
 }
 
-func collectListenerEmailsForRelay(users *Users) []string {
+func dedupeRelayListenerRecords(in []RelayListenerRecord) []RelayListenerRecord {
 	seen := make(map[string]struct{})
-	var out []string
-	for _, u := range users.GetAllUsers() {
-		e := NormalizeEmail(u.Email)
-		if e == "" {
+	var out []RelayListenerRecord
+	for _, r := range in {
+		n := strings.TrimSpace(strings.ToLower(r.Email))
+		if n == "" {
 			continue
 		}
-		if err := ValidateEmail(e); err != nil {
+		if _, ok := seen[n]; ok {
 			continue
 		}
-		if _, ok := seen[e]; ok {
+		seen[n] = struct{}{}
+		r.Email = n
+		r.FirstName = strings.TrimSpace(r.FirstName)
+		r.LastName = strings.TrimSpace(r.LastName)
+		r.SubscriptionStatus = strings.TrimSpace(r.SubscriptionStatus)
+		out = append(out, r)
+	}
+	return out
+}
+
+func (controller *Controller) collectListenerRecordsForRelay() []RelayListenerRecord {
+	seen := make(map[string]struct{})
+	var out []RelayListenerRecord
+	for _, u := range controller.Users.GetAllUsers() {
+		rec := controller.relayListenerFromUser(u)
+		if rec.Email == "" {
 			continue
 		}
-		seen[e] = struct{}{}
-		out = append(out, e)
+		if err := ValidateEmail(rec.Email); err != nil {
+			continue
+		}
+		if _, ok := seen[rec.Email]; ok {
+			continue
+		}
+		seen[rec.Email] = struct{}{}
+		out = append(out, rec)
 	}
 	return out
 }

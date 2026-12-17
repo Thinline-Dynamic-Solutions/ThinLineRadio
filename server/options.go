@@ -204,7 +204,8 @@ type Options struct {
 	DispatchAlertSound                string `json:"-"` // managed by /api/admin/dispatch-alerts
 	RelayServerURL                    string `json:"relayServerURL"` // always getRelayServerURL(); persisted for compatibility only
 	RelayServerAPIKey                 string `json:"relayServerAPIKey"`
-	// After a successful one-time POST of all listener emails to the relay, this stays true (persisted).
+	// True after at least one successful full listener-directory POST to the relay (persisted).
+	// Startup and periodic syncs still full-replace regardless; this is mainly for logging/ops.
 	RelayListenerEmailsInitialSyncDone bool `json:"relayListenerEmailsInitialSyncDone"`
 	// When the relay has fully suspended this server, the operator may unlock the public web UI from admin;
 	// push notifications stay disabled until the relay clears suspension.
