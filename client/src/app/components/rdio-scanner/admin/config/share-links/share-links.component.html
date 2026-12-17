@@ -5,7 +5,7 @@
         <h4>Scanner links</h4>
         <p class="mat-caption intro">
           Give an agency live radio on the Scanner tab of the ThinLine 911 app, on only the channels you pick.
-          These links work only in the ThinLine 911 app. Sending one to an agency hands ThinLine 911 its key for you.
+          These links work only in the ThinLine 911 app. Sending one asks ThinLine 911. Staff approve it before the agency can listen.
         </p>
       } @else {
         <h3>Share links</h3>
@@ -56,7 +56,7 @@
           {{ sending ? 'Sending…' : 'Send' }}
         </button>
       </div>
-      <p class="mat-caption">ThinLine 911 checks the link with this server, saves its key, and turns on the agency's Scanner tab.</p>
+      <p class="mat-caption">ThinLine 911 checks the link with this server. The agency's Scanner tab turns on after ThinLine staff approve it.</p>
     </section>
   }
 
@@ -150,15 +150,18 @@
             <td class="name">{{ link.name }}</td>
             @if (forApp) {
               <td class="agencies">
-                @for (s of sentTo(link); track s.agencyId) {
-                  <span class="agency-chip" [matTooltip]="'Sent ' + (s.sentAt | date:'medium')">
-                    {{ s.agencyName || 'Agency ' + s.agencyId }}
-                    <button type="button" (click)="unsend(s)" matTooltip="Take off this agency"><mat-icon>close</mat-icon></button>
-                  </span>
-                }
-                <button mat-stroked-button type="button" class="send-btn" (click)="openSend(link)">
-                  <mat-icon>send</mat-icon>Send to agency
-                </button>
+                <div class="agency-list">
+                  @for (s of sentTo(link); track s.agencyId) {
+                    <span class="agency-chip" [class.pending]="s.status === 'pending'" [matTooltip]="s.status === 'pending' ? 'Waiting for ThinLine 911 staff to approve' : ('Sent ' + (s.sentAt | date:'medium'))">
+                      {{ s.agencyName || 'Agency ' + s.agencyId }}
+                      @if (s.status === 'pending') { <span class="pending-label">Waiting</span> }
+                      <button type="button" (click)="unsend(s)" [matTooltip]="s.status === 'pending' ? 'Cancel this request' : 'Take off this agency'"><mat-icon>close</mat-icon></button>
+                    </span>
+                  }
+                  <button mat-stroked-button type="button" class="send-btn" (click)="openSend(link)">
+                    <mat-icon>send</mat-icon>Send to agency
+                  </button>
+                </div>
               </td>
             } @else {
               <td>

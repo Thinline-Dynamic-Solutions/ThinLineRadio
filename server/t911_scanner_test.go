@@ -36,6 +36,8 @@ func TestT911ScannerLinks(t *testing.T) {
 	t.Setenv("TLR_T911_URL", t911.URL+"/api/tone-alert")
 	controller.Options.T911 = T911Connection{URL: "x", APIKey: "srv-key"}
 	controller.Options.BaseUrl = "https://radio.example/"
+	controller.Options.Branding = "Test Scanner"
+	controller.Options.Email = "owner@example.com"
 
 	controller.ListenLinks = NewListenLinks()
 	app := &ListenLink{Id: 5, Token: "tok5", Name: "Trumbull Fire", Enabled: true, AppOnly: true, AppKey: strings.Repeat("a", 64)}
@@ -60,7 +62,8 @@ func TestT911ScannerLinks(t *testing.T) {
 		t.Fatalf("send: %d %s", code, body)
 	}
 	if len(calls) != 1 || calls[0].Method != http.MethodPut || calls[0].Key != "srv-key" ||
-		calls[0].Body["link"] != "https://radio.example/l/tok5" || calls[0].Body["appKey"] != app.AppKey || calls[0].Body["agencyId"] != float64(12) {
+		calls[0].Body["link"] != "https://radio.example/l/tok5" || calls[0].Body["appKey"] != app.AppKey || calls[0].Body["agencyId"] != float64(12) ||
+		calls[0].Body["branding"] != "Test Scanner" || calls[0].Body["email"] != "owner@example.com" || calls[0].Body["baseUrl"] != "https://radio.example" {
 		t.Fatalf("sent %+v", calls)
 	}
 	if s := controller.Options.T911Conn().Scanner; len(s) != 1 || s[0].LinkId != 5 || s[0].AgencyName != "Bazetta FD" {

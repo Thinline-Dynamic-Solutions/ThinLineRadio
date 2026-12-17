@@ -24,6 +24,9 @@ type T911ScannerSend struct {
 	AgencyName string `json:"agencyName"`
 	LinkURL    string `json:"linkUrl"`
 	SentAt     int64  `json:"sentAt"`
+	// Status is pending until ThinLine 911 staff approve a new agency.
+	// Empty means the link is already on that agency.
+	Status string `json:"status,omitempty"`
 }
 
 var t911ConnMu sync.Mutex
@@ -57,24 +60,103 @@ func t911ReplyError(status int, body []byte, err error) string {
 	return fmt.Sprintf("ThinLine 911 returned %d", status)
 }
 
-func t911Scanner(method, query, apiKey string, body any) error {
+func t911Scanner(method, query, apiKey string, body any) (string, error) {
 	var payload []byte
 	if body != nil {
 		payload, _ = json.Marshal(body)
 	}
 	status, reply, err := t911Call(t911Base(t911ToneAlertURL()), method, "/api/tlr/scanner"+query, apiKey, payload)
 	if msg := t911ReplyError(status, reply, err); msg != "" {
-		return errors.New(msg)
+		return "", errors.New(msg)
 	}
-	return nil
+	var out struct {
+		Status string `json:"status"`
+	}
+	_ = json.Unmarshal(reply, &out)
+	if out.Status == "" {
+		out.Status = "approved"
+	}
+	return out.Status, nil
 }
 
-func sendT911Scanner(apiKey string, agencyID int64, linkURL, appKey string) error {
-	return t911Scanner(http.MethodPut, "", apiKey, map[string]any{"agencyId": agencyID, "link": linkURL, "appKey": appKey})
+func (controller *Controller) t911OwnerContact() (map[string]string, error) {
+	branding := strings.TrimSpace(controller.Options.Branding)
+	email := strings.TrimSpace(controller.Options.Email)
+	base := strings.TrimRight(strings.TrimSpace(controller.Options.BaseUrl), "/")
+	if branding == "" {
+		return nil, errors.New("Set this scanner's name under Options, Branding, then send again.")
+	}
+	if !strings.Contains(email, "@") {
+		return nil, errors.New("Set a support email under Options, Branding, then send again.")
+	}
+	if base == "" {
+		return nil, errors.New("Set this server's public address (Options → Base URL) first.")
+	}
+	return map[string]string{"branding": branding, "email": email, "baseUrl": base}, nil
+}
+
+func sendT911Scanner(apiKey string, agencyID int64, linkURL, appKey string, contact map[string]string) (string, error) {
+	body := map[string]any{"agencyId": agencyID, "link": linkURL, "appKey": appKey}
+	for k, v := range contact {
+		body[k] = v
+	}
+	return t911Scanner(http.MethodPut, "", apiKey, body)
+}
+
+func (controller *Controller) pushT911Contact() {
+	conn := controller.Options.T911Conn()
+	contact, err := controller.t911OwnerContact()
+	if conn.APIKey == "" || err != nil {
+		return
+	}
+	payload, _ := json.Marshal(contact)
+	_, _, _ = t911Call(t911Base(t911ToneAlertURL()), http.MethodPut, "/api/tlr/contact", conn.APIKey, payload)
 }
 
 func removeT911Scanner(apiKey string, agencyID int64) error {
-	return t911Scanner(http.MethodDelete, "?agencyId="+strconv.FormatInt(agencyID, 10), apiKey, nil)
+	_, err := t911Scanner(http.MethodDelete, "?agencyId="+strconv.FormatInt(agencyID, 10), apiKey, nil)
+	return err
+}
+
+// refreshT911ScannerSends updates local send status from ThinLine 911.
+// Denied requests are dropped. Approved ones stay, marked as sent.
+func (controller *Controller) refreshT911ScannerSends() (T911Connection, error) {
+	conn := controller.Options.T911Conn()
+	if conn.APIKey == "" || len(conn.Scanner) == 0 {
+		return conn, nil
+	}
+	status, body, err := t911Call(t911Base(t911ToneAlertURL()), http.MethodGet, "/api/tlr/scanner", conn.APIKey, nil)
+	if msg := t911ReplyError(status, body, err); msg != "" {
+		return conn, errors.New(msg)
+	}
+	var out struct {
+		Requests []struct {
+			AgencyID int64  `json:"agencyId"`
+			Status   string `json:"status"`
+		} `json:"requests"`
+	}
+	if json.Unmarshal(body, &out) != nil {
+		return conn, errors.New("ThinLine 911 returned an unexpected scanner status")
+	}
+	latest := map[int64]string{}
+	for _, req := range out.Requests {
+		latest[req.AgencyID] = req.Status
+	}
+	return controller.updateT911Conn(func(c *T911Connection) {
+		var kept []T911ScannerSend
+		for _, s := range c.Scanner {
+			switch latest[s.AgencyId] {
+			case "denied", "cancelled":
+				continue
+			case "pending":
+				s.Status = "pending"
+			case "approved":
+				s.Status = ""
+			}
+			kept = append(kept, s)
+		}
+		c.Scanner = kept
+	})
 }
 
 // t911ListenLinkURL is the address ThinLine 911 opens for link.
@@ -124,6 +206,14 @@ func (admin *Admin) T911ScannerHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch r.Method {
+	case http.MethodGet:
+		conn, err := controller.refreshT911ScannerSends()
+		if err != nil {
+			writeAdminJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+			return
+		}
+		writeAdminJSON(w, http.StatusOK, map[string]any{"connection": t911ConnectionJSON(conn)})
+
 	case http.MethodPost:
 		var req struct {
 			LinkId     uint64 `json:"linkId"`
@@ -149,10 +239,19 @@ func (admin *Admin) T911ScannerHandler(w http.ResponseWriter, r *http.Request) {
 			writeAdminJSON(w, http.StatusBadRequest, map[string]string{"error": "Set this server's public address (Options → Base URL) first."})
 			return
 		}
-		if err := sendT911Scanner(conn.APIKey, req.AgencyId, linkURL, link.AppKey); err != nil {
+		contact, err := controller.t911OwnerContact()
+		if err != nil {
+			writeAdminJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			return
+		}
+		sendStatus, err := sendT911Scanner(conn.APIKey, req.AgencyId, linkURL, link.AppKey, contact)
+		if err != nil {
 			controller.Logs.LogEvent(LogLevelWarn, fmt.Sprintf("thinline911: send scanner link %q to agency %d: %v", link.Name, req.AgencyId, err))
 			writeAdminJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
 			return
+		}
+		if sendStatus != "pending" {
+			sendStatus = ""
 		}
 		conn, err := controller.updateT911Conn(func(c *T911Connection) {
 			var kept []T911ScannerSend
@@ -162,7 +261,7 @@ func (admin *Admin) T911ScannerHandler(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 			c.Scanner = append(kept, T911ScannerSend{LinkId: link.Id, AgencyId: req.AgencyId,
-				AgencyName: strings.TrimSpace(req.AgencyName), LinkURL: linkURL, SentAt: time.Now().UnixMilli()})
+				AgencyName: strings.TrimSpace(req.AgencyName), LinkURL: linkURL, SentAt: time.Now().UnixMilli(), Status: sendStatus})
 		})
 		if err != nil {
 			controller.Logs.LogEvent(LogLevelWarn, fmt.Sprintf("thinline911: save scanner links: %v", err))
@@ -236,7 +335,12 @@ func (controller *Controller) t911ListenLinkChanged(id uint64, link *ListenLink)
 			if link == nil {
 				err = removeT911Scanner(conn.APIKey, s.AgencyId)
 			} else {
-				err = sendT911Scanner(conn.APIKey, s.AgencyId, s.LinkURL, appKey)
+				contact, contactErr := controller.t911OwnerContact()
+				if contactErr != nil {
+					err = contactErr
+				} else {
+					_, err = sendT911Scanner(conn.APIKey, s.AgencyId, s.LinkURL, appKey, contact)
+				}
 			}
 			if err != nil {
 				controller.Logs.LogEvent(LogLevelWarn, fmt.Sprintf("thinline911: update scanner link for %s: %v", s.AgencyName, err))

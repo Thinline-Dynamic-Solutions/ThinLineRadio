@@ -19,6 +19,7 @@ export interface T911ScannerSend {
   agencyName: string;
   linkUrl: string;
   sentAt: number;
+  status?: string;
 }
 
 export interface T911Connection {
@@ -517,7 +518,8 @@ export class RdioScannerAdminThinline911Component implements OnInit, OnDestroy {
 
   get filteredCities(): string[] {
     const q = this.locCity.trim().toLowerCase();
-    return q ? this.locCities.filter(c => c.toLowerCase().includes(q)) : this.locCities;
+    if (!q) return [];
+    return this.locCities.filter(c => c.toLowerCase().includes(q)).slice(0, 80);
   }
 
   stateName(code: string): string {

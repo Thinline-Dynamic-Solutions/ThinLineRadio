@@ -6,7 +6,7 @@
  * ****************************************************************************
  */
 
-import { ChangeDetectionStrategy, ChangeDetectorRef, Component, EventEmitter, Input, OnInit, Output } from '@angular/core';
+import { ChangeDetectionStrategy, ChangeDetectorRef, Component, EventEmitter, Input, OnDestroy, OnInit, Output } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { FormBuilder, FormGroup, Validators } from '@angular/forms';
 import { MatDialog } from '@angular/material/dialog';
@@ -49,7 +49,7 @@ interface T911Agency {
   name: string;
   city: string;
   state: string;
-  /** 'none', 'this server' or 'other' */
+  /** 'none', 'this server', 'pending' or 'other' */
   scanner: string;
   linkHint: string;
 }
@@ -61,7 +61,7 @@ interface T911Agency {
   changeDetection: ChangeDetectionStrategy.OnPush,
   standalone: false,
 })
-export class RdioScannerAdminShareLinksComponent implements OnInit {
+export class RdioScannerAdminShareLinksComponent implements OnInit, OnDestroy {
   /** 'thinline911' shows only ThinLine 911 app links and sends them to agencies. */
   @Input() mode: 'public' | 'thinline911' = 'public';
   @Input() connected = false;
@@ -90,6 +90,7 @@ export class RdioScannerAdminShareLinksComponent implements OnInit {
   private systems: System[] = [];
   private configGroups: any[] = [];
   private configTags: any[] = [];
+  private scannerPoll: ReturnType<typeof setInterval> | null = null;
 
   constructor(
     private http: HttpClient,
@@ -121,6 +122,26 @@ export class RdioScannerAdminShareLinksComponent implements OnInit {
       this.configGroups = config.groups || [];
       this.configTags = config.tags || [];
       this.cdr.markForCheck();
+    });
+    if (this.forApp) {
+      this.refreshScannerSends();
+      this.scannerPoll = setInterval(() => this.refreshScannerSends(), 8000);
+    }
+  }
+
+  ngOnDestroy(): void {
+    if (this.scannerPoll) {
+      clearInterval(this.scannerPoll);
+    }
+  }
+
+  private refreshScannerSends(): void {
+    if (!this.forApp || !this.connected || !(this.sent || []).some(s => s.status === 'pending')) {
+      return;
+    }
+    this.http.get<{ connection: T911Connection }>('/api/admin/t911/scanner', { headers: this.adminService.getAuthHeaders() }).subscribe({
+      next: (res) => this.sentChange.emit(res.connection),
+      error: () => undefined,
     });
   }
 
@@ -406,6 +427,9 @@ export class RdioScannerAdminShareLinksComponent implements OnInit {
       const link = this.allLinks.find(l => l.id === current.linkId);
       return `Has ${link ? `"${link.name}"` : 'a link'} from this server`;
     }
+    if (a.scanner === 'pending') {
+      return 'Waiting for ThinLine 911 staff to approve';
+    }
     if (a.scanner === 'this server') {
       return 'Has a link from this server';
     }
@@ -437,7 +461,10 @@ export class RdioScannerAdminShareLinksComponent implements OnInit {
         this.sending = false;
         this.sendFor = null;
         this.sentChange.emit(res.connection);
-        this.snackBar.open(`${agency.name} can now listen to "${link.name}" in the ThinLine 911 app`, 'Close', { duration: 4000 });
+        const pending = (res.connection?.scanner || []).some(s => s.agencyId === agency.id && s.status === 'pending');
+        this.snackBar.open(pending
+          ? `Waiting for ThinLine 911 staff to approve "${link.name}" for ${agency.name}`
+          : `${agency.name} can now listen to "${link.name}" in the ThinLine 911 app`, 'Close', { duration: 5000 });
         this.cdr.markForCheck();
       },
       error: (err) => {
@@ -449,7 +476,10 @@ export class RdioScannerAdminShareLinksComponent implements OnInit {
   }
 
   unsend(s: T911ScannerSend): void {
-    if (!confirm(`Take this scanner link off ${s.agencyName || 'the agency'} in ThinLine 911? Their Scanner tab turns off.`)) {
+    const waiting = s.status === 'pending';
+    if (!confirm(waiting
+      ? `Cancel the request to send this scanner link to ${s.agencyName || 'the agency'}?`
+      : `Take this scanner link off ${s.agencyName || 'the agency'} in ThinLine 911? Their Scanner tab turns off.`)) {
       return;
     }
     this.http.delete<{ connection: T911Connection }>(`/api/admin/t911/scanner?agencyId=${s.agencyId}`, { headers: this.adminService.getAuthHeaders() }).subscribe({

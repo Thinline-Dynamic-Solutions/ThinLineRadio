@@ -232,6 +232,7 @@ func (admin *Admin) T911AdminHandler(w http.ResponseWriter, r *http.Request) {
 	controller := admin.Controller
 	switch r.Method {
 	case http.MethodGet:
+		go controller.pushT911Contact()
 		writeAdminJSON(w, http.StatusOK, map[string]any{
 			"connection": t911ConnectionJSON(controller.Options.T911Conn()),
 			"toneSets":   controller.t911ToneSetRows(),

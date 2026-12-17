@@ -41,7 +41,7 @@
     .mat-caption { margin: 8px 0 0; opacity: 0.7; }
   }
 
-  .agencies {
+  .agency-list {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -57,6 +57,17 @@
     font-size: 12.5px;
     background: rgba(56, 224, 164, 0.14);
     color: #7ff0c6;
+
+    &.pending {
+      background: rgba(255, 166, 61, 0.16);
+      color: #ffc27a;
+    }
+
+    .pending-label {
+      margin-left: 4px;
+      font-size: 11px;
+      opacity: 0.85;
+    }
 
     button {
       display: inline-flex;

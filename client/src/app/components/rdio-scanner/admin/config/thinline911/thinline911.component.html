@@ -170,7 +170,7 @@
             </mat-select>
           </mat-form-field>
           <mat-form-field appearance="outline">
-            <mat-label>City or township (optional)</mat-label>
+            <mat-label>City, town, township, or village (optional)</mat-label>
             <input matInput [(ngModel)]="locCity" [matAutocomplete]="cityList" autocomplete="off" [disabled]="!locState">
             <mat-autocomplete #cityList="matAutocomplete">
               @for (c of filteredCities; track c) {

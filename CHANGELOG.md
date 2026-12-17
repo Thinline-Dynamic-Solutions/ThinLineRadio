@@ -1,5 +1,23 @@
 # Change log
 
+## Version 26.12.18 - Released December 16, 2026
+
+### Improved
+
+- **ThinLine 911 scanner links**
+  - Sending a scanner to an agency waits for ThinLine 911 staff to approve it.
+  - The send includes this scanner's name, support email, and public address, so ThinLine can reach the server owner.
+  - A waiting send shows **Waiting** until staff approve or deny it.
+
+- **Tone set locations**
+  - The place field is **City, town, township, or village**.
+  - Type to search the place list. ThinLine 911 supplies the names, including towns, townships, villages, and other places.
+
+### Fixed
+
+- **Scanner link rows**
+  - The agency chips stay inside the row, so the line under each scanner link lines up with the other columns.
+
 ## Version 26.12.17 - Released December 16, 2026
 
 ### Improved
