@@ -217,11 +217,9 @@ func sendToneAlertDownstream(controller *Controller, destination string, apiKey 
 // to each unique ThinLine 911 server via POST /api/sync-tone-sets.
 // Called once on startup after all system/talkgroup data is loaded.
 func syncToneSetsToDownstreams(controller *Controller) {
-	// Map: baseURL → { apiKey, []toneSetEntry }
-	type toneSetEntry struct {
-		ID    string `json:"id"`
-		Label string `json:"label"`
-	}
+	// Map: baseURL → { apiKey, []t911SyncToneSet }. Tone sets without a
+	// ThinLine 911 location are left out.
+	type toneSetEntry = t911SyncToneSet
 	type destInfo struct {
 		apiKey   string
 		toneSets []toneSetEntry
@@ -232,15 +230,16 @@ func syncToneSetsToDownstreams(controller *Controller) {
 		for _, tg := range sys.Talkgroups.List {
 			// Per-tone-set downstreams
 			for _, ts := range tg.ToneSets {
-				if ts.DownstreamEnabled && ts.DownstreamURL != "" {
+				if ts.DownstreamEnabled && ts.DownstreamURL != "" && ts.T911Location.complete() {
 					base := strings.TrimSuffix(ts.DownstreamURL, "/api/tone-alert")
 					base = strings.TrimRight(base, "/")
 					if _, ok := dests[base]; !ok {
 						dests[base] = &destInfo{apiKey: ts.DownstreamAPIKey}
 					}
 					dests[base].toneSets = append(dests[base].toneSets, toneSetEntry{
-						ID:    ts.Id,
-						Label: ts.Label,
+						ID:       ts.Id,
+						Label:    ts.Label,
+						Location: ts.T911Location,
 					})
 				}
 			}
@@ -252,9 +251,13 @@ func syncToneSetsToDownstreams(controller *Controller) {
 					dests[base] = &destInfo{apiKey: tg.ToneDownstreamAPIKey}
 				}
 				for _, ts := range tg.ToneSets {
+					if !ts.T911Location.complete() {
+						continue
+					}
 					dests[base].toneSets = append(dests[base].toneSets, toneSetEntry{
-						ID:    ts.Id,
-						Label: ts.Label,
+						ID:       ts.Id,
+						Label:    ts.Label,
+						Location: ts.T911Location,
 					})
 				}
 			}
@@ -312,9 +315,25 @@ func dispatchToneDownstreams(controller *Controller, call *Call, toneSet *ToneSe
 	seen := map[string]bool{}
 	var dests []dest
 
+	// 0. ThinLine 911, once this server has its API key. Older per-tone-set or
+	// channel settings pointing at the same URL are skipped below so its key wins.
+	if conn := controller.Options.T911Conn(); toneSet.DownstreamEnabled && conn.APIKey != "" {
+		u := t911ToneAlertURL()
+		seen[u] = true
+		dests = append(dests, dest{url: u, apiKey: conn.APIKey, source: "thinline911"})
+	}
+	isSeen := func(u string) bool {
+		for s := range seen {
+			if sameToneAlertURL(s, u) {
+				return true
+			}
+		}
+		return false
+	}
+
 	// 1. Per-tone-set downstream
 	if toneSet.DownstreamEnabled && toneSet.DownstreamURL != "" {
-		if !seen[toneSet.DownstreamURL] {
+		if !isSeen(toneSet.DownstreamURL) {
 			seen[toneSet.DownstreamURL] = true
 			dests = append(dests, dest{
 				url:    toneSet.DownstreamURL,
@@ -327,7 +346,7 @@ func dispatchToneDownstreams(controller *Controller, call *Call, toneSet *ToneSe
 	// 2. Per-channel downstream — only if this tone set has forwarding enabled
 	if call.Talkgroup != nil && call.Talkgroup.ToneDownstreamEnabled &&
 		call.Talkgroup.ToneDownstreamURL != "" && toneSet.DownstreamEnabled {
-		if !seen[call.Talkgroup.ToneDownstreamURL] {
+		if !isSeen(call.Talkgroup.ToneDownstreamURL) {
 			seen[call.Talkgroup.ToneDownstreamURL] = true
 			dests = append(dests, dest{
 				url:    call.Talkgroup.ToneDownstreamURL,

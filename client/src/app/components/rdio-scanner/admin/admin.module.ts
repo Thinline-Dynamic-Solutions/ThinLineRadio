@@ -59,6 +59,7 @@ import { RelayAccountDialogComponent } from './config/options/relay-account-dial
 import { ServerPathBrowseDialogComponent } from './config/options/server-path-browse-dialog.component';
 import { RdioScannerAdminUserGroupsComponent } from './config/user-groups/user-groups.component';
 import { RdioScannerAdminShareLinksComponent } from './config/share-links/share-links.component';
+import { RdioScannerAdminThinline911Component } from './config/thinline911/thinline911.component';
 import { RdioScannerAdminSocialPostingComponent } from './config/social-posting/social-posting.component';
 import { RdioScannerAdminServerAlertsComponent } from './config/server-alerts/server-alerts.component';
 import { RdioScannerAdminDispatchAlertsComponent } from './config/dispatch-alerts/dispatch-alerts.component';
@@ -129,6 +130,7 @@ import { TalkgroupLocationDialogComponent } from './config/systems/system/talkgr
         RdioScannerAdminUserGroupsComponent,
         RdioScannerAdminSubscriptionBundlesComponent,
         RdioScannerAdminShareLinksComponent,
+        RdioScannerAdminThinline911Component,
         RdioScannerAdminSocialPostingComponent,
         RdioScannerAdminServerAlertsComponent,
         RdioScannerAdminDispatchAlertsComponent,

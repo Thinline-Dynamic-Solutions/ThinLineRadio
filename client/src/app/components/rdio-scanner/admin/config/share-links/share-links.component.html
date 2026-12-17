@@ -1,19 +1,64 @@
-<div class="share-links-admin">
+<div class="share-links-admin" [class.embedded]="forApp">
   <div class="header-actions">
     <div>
-      <h3>Share links</h3>
-      <p class="mat-caption intro">
-        A share link lets anyone listen without signing in, on only the channels you pick.
-        Send it out, post it, or open it in the app. Everything else on the scanner shows as locked with an upgrade prompt.
-      </p>
+      @if (forApp) {
+        <h4>Scanner links</h4>
+        <p class="mat-caption intro">
+          Give an agency live radio on the Scanner tab of the ThinLine 911 app, on only the channels you pick.
+          These links work only in the ThinLine 911 app. Sending one to an agency hands ThinLine 911 its key for you.
+        </p>
+      } @else {
+        <h3>Share links</h3>
+        <p class="mat-caption intro">
+          A share link lets anyone listen without signing in, on only the channels you pick.
+          Send it out, post it, or open it in the app. Everything else on the scanner shows as locked with an upgrade prompt.
+        </p>
+        @if (hiddenCount) {
+          <p class="mat-caption intro">Links for the ThinLine 911 app are on the ThinLine 911 page.</p>
+        }
+      }
     </div>
     @if (!showForm) {
       <button mat-raised-button color="primary" type="button" (click)="startCreate()">
         <mat-icon>add_link</mat-icon>
-        New link
+        {{ forApp ? 'New scanner link' : 'New link' }}
       </button>
     }
   </div>
+
+  @if (sendFor) {
+    <section class="send-panel">
+      <div class="send-head">
+        <mat-icon>send</mat-icon>
+        <span>Send "{{ sendFor.name }}" to an agency</span>
+        <span class="spacer"></span>
+        <button mat-icon-button type="button" (click)="closeSend()" matTooltip="Close"><mat-icon>close</mat-icon></button>
+      </div>
+      @if (agenciesError) {
+        <p class="error">{{ agenciesError }}</p>
+      }
+      <div class="send-row">
+        <mat-form-field appearance="outline" class="agency" subscriptSizing="dynamic">
+          <mat-label>ThinLine 911 agency</mat-label>
+          <mat-icon matPrefix>search</mat-icon>
+          <input matInput [(ngModel)]="agencyQuery" (ngModelChange)="agencyPick = null" [matAutocomplete]="agencyList"
+            autocomplete="off" [placeholder]="agenciesLoading ? 'Loading agencies…' : 'Type to search'">
+          <mat-autocomplete #agencyList="matAutocomplete" class="t911-agency-panel" (optionSelected)="pickAgency($event.option.value)" [displayWith]="agencyText.bind(this)">
+            @for (a of filteredAgencies; track a.id) {
+              <mat-option [value]="a">
+                <span>{{ agencyText(a) }}</span>
+                @if (agencyNote(a)) { <span class="agency-note">{{ agencyNote(a) }}</span> }
+              </mat-option>
+            }
+          </mat-autocomplete>
+        </mat-form-field>
+        <button mat-raised-button color="primary" type="button" [disabled]="!agencyPick || sending" (click)="send()">
+          {{ sending ? 'Sending…' : 'Send' }}
+        </button>
+      </div>
+      <p class="mat-caption">ThinLine 911 checks the link with this server, saves its key, and turns on the agency's Scanner tab.</p>
+    </section>
+  }
 
   @if (showForm) {
     <form class="link-form" [formGroup]="form" (ngSubmit)="save()">
@@ -21,8 +66,8 @@
 
       <mat-form-field appearance="outline" class="full-width">
         <mat-label>Name</mat-label>
-        <input matInput formControlName="name" placeholder="Carroll County Fire (public)" autocomplete="off">
-        <mat-hint>Shown to listeners at the top of the page.</mat-hint>
+        <input matInput formControlName="name" [placeholder]="forApp ? 'Trumbull County Fire' : 'Carroll County Fire (public)'" autocomplete="off">
+        <mat-hint>{{ forApp ? 'Shown on the Scanner tab in the app.' : 'Shown to listeners at the top of the page.' }}</mat-hint>
       </mat-form-field>
 
       <div class="channels-row">
@@ -58,24 +103,13 @@
       </div>
       <p class="mat-caption">Alerts, transcripts, stats and the map need a signed-in account, so they're always locked on a share link.</p>
 
-      <mat-slide-toggle formControlName="appOnly">Only in the ThinLine 911 app</mat-slide-toggle>
-      <p class="mat-caption">
-        The link stops working in browsers and other apps. ThinLine 911 needs this link's app key,
-        shown here after you save.
-      </p>
-      @if (form.value.appOnly && editing?.appKey) {
+      @if (forApp && editing) {
         <div class="channels-row">
           <div>
-            <div class="field-label">App key (give this to ThinLine 911)</div>
-            <div class="channels-summary"><code>{{ editing!.appKey }}</code></div>
+            <div class="field-label">App key</div>
+            <div class="channels-summary">Sent to ThinLine 911 for you. Make a new one if you think it leaked.</div>
           </div>
-          <div>
-            <button mat-stroked-button type="button" (click)="copyAppKey(editing!)">
-              <mat-icon>content_copy</mat-icon>
-              Copy
-            </button>
-            <button mat-button type="button" (click)="newAppKey(editing!)">New key</button>
-          </div>
+          <button mat-button type="button" (click)="newAppKey(editing!)">New key</button>
         </div>
       }
 
@@ -84,7 +118,7 @@
       <div class="form-actions">
         <button mat-button type="button" (click)="cancel()">Cancel</button>
         <button mat-raised-button color="primary" type="submit" [disabled]="saving">
-          {{ editing ? 'Save' : 'Create and copy link' }}
+          {{ editing ? 'Save' : (forApp ? 'Create and send' : 'Create and copy link') }}
         </button>
       </div>
     </form>
@@ -94,15 +128,15 @@
     <div class="empty"><mat-spinner diameter="32"></mat-spinner></div>
   } @else if (!links.length && !showForm) {
     <div class="empty">
-      <mat-icon>link</mat-icon>
-      <p>No share links yet.</p>
+      <mat-icon>{{ forApp ? 'radio' : 'link' }}</mat-icon>
+      <p>{{ forApp ? 'No scanner links yet. Make one, then send it to an agency.' : 'No share links yet.' }}</p>
     </div>
   } @else if (links.length) {
     <table class="links-table">
       <thead>
         <tr>
           <th>Name</th>
-          <th>Link</th>
+          @if (forApp) { <th>Agencies</th> } @else { <th>Link</th> }
           <th>Channels</th>
           <th>Delay</th>
           <th>Listening now</th>
@@ -113,18 +147,27 @@
       <tbody>
         @for (link of links; track link.id) {
           <tr [class.is-off]="!link.active">
-            <td class="name">
-              {{ link.name }}
-              @if (link.appOnly) {
-                <div class="mat-caption">ThinLine 911 app only</div>
-              }
-            </td>
-            <td>
-              <button type="button" class="url-btn" (click)="copy(link)" matTooltip="Copy link">
-                <span>/l/{{ link.token }}</span>
-                <mat-icon>content_copy</mat-icon>
-              </button>
-            </td>
+            <td class="name">{{ link.name }}</td>
+            @if (forApp) {
+              <td class="agencies">
+                @for (s of sentTo(link); track s.agencyId) {
+                  <span class="agency-chip" [matTooltip]="'Sent ' + (s.sentAt | date:'medium')">
+                    {{ s.agencyName || 'Agency ' + s.agencyId }}
+                    <button type="button" (click)="unsend(s)" matTooltip="Take off this agency"><mat-icon>close</mat-icon></button>
+                  </span>
+                }
+                <button mat-stroked-button type="button" class="send-btn" (click)="openSend(link)">
+                  <mat-icon>send</mat-icon>Send to agency
+                </button>
+              </td>
+            } @else {
+              <td>
+                <button type="button" class="url-btn" (click)="copy(link)" matTooltip="Copy link">
+                  <span>/l/{{ link.token }}</span>
+                  <mat-icon>content_copy</mat-icon>
+                </button>
+              </td>
+            }
             <td class="scope">{{ linkScopeSummary(link) }}</td>
             <td>{{ link.delay ? link.delay + ' min' : 'Live' }}</td>
             <td>{{ link.listeners }}</td>

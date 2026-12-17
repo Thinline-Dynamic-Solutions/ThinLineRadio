@@ -6,7 +6,7 @@
  * ****************************************************************************
  */
 
-import { ChangeDetectionStrategy, ChangeDetectorRef, Component, OnInit } from '@angular/core';
+import { ChangeDetectionStrategy, ChangeDetectorRef, Component, EventEmitter, Input, OnInit, Output } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { FormBuilder, FormGroup, Validators } from '@angular/forms';
 import { MatDialog } from '@angular/material/dialog';
@@ -14,6 +14,7 @@ import { MatSnackBar } from '@angular/material/snack-bar';
 import { RdioScannerAdminService, System } from '../../admin.service';
 import { RdioScannerAdminSystemsSelectComponent, SYSTEMS_SELECT_DIALOG_OPTIONS } from '../systems/select/select.component';
 import { copyText } from '../../../clipboard.util';
+import { T911Connection, T911ScannerSend } from '../thinline911/thinline911.component';
 
 interface LinkScope {
   id: number;
@@ -43,6 +44,16 @@ interface ShareLink {
   appKey: string;
 }
 
+interface T911Agency {
+  id: number;
+  name: string;
+  city: string;
+  state: string;
+  /** 'none', 'this server' or 'other' */
+  scanner: string;
+  linkHint: string;
+}
+
 @Component({
   selector: 'rdio-scanner-admin-share-links',
   templateUrl: './share-links.component.html',
@@ -51,7 +62,24 @@ interface ShareLink {
   standalone: false,
 })
 export class RdioScannerAdminShareLinksComponent implements OnInit {
+  /** 'thinline911' shows only ThinLine 911 app links and sends them to agencies. */
+  @Input() mode: 'public' | 'thinline911' = 'public';
+  @Input() connected = false;
+  @Input() sent: T911ScannerSend[] = [];
+  /** The new connection, or undefined when the page should reload it. */
+  @Output() sentChange = new EventEmitter<T911Connection | undefined>();
+
+  private allLinks: ShareLink[] = [];
   links: ShareLink[] = [];
+  hiddenCount = 0;
+
+  agencies: T911Agency[] = [];
+  agenciesError = '';
+  agenciesLoading = false;
+  sendFor: ShareLink | null = null;
+  agencyQuery = '';
+  agencyPick: T911Agency | null = null;
+  sending = false;
   loading = false;
   saving = false;
   editing: ShareLink | null = null;
@@ -96,6 +124,10 @@ export class RdioScannerAdminShareLinksComponent implements OnInit {
     });
   }
 
+  get forApp(): boolean {
+    return this.mode === 'thinline911';
+  }
+
   linkUrl(link: ShareLink): string {
     return `${window.location.origin}/l/${link.token}`;
   }
@@ -104,7 +136,9 @@ export class RdioScannerAdminShareLinksComponent implements OnInit {
     this.loading = true;
     this.http.get<{ links: ShareLink[] }>('/api/admin/listen-links', { headers: this.adminService.getAuthHeaders() }).subscribe({
       next: (res) => {
-        this.links = res.links || [];
+        this.allLinks = res.links || [];
+        this.links = this.allLinks.filter(l => !!l.appOnly === this.forApp);
+        this.hiddenCount = this.allLinks.length - this.links.length;
         this.loading = false;
         this.cdr.markForCheck();
       },
@@ -124,7 +158,7 @@ export class RdioScannerAdminShareLinksComponent implements OnInit {
       delay: 30,
       expiresOn: '',
       enabled: true,
-      appOnly: false,
+      appOnly: this.forApp,
       features: { liveFeed: true, replay: false, channels: false, settings: false },
     });
     this.showForm = true;
@@ -206,7 +240,7 @@ export class RdioScannerAdminShareLinksComponent implements OnInit {
       delay: Math.max(0, Number(v.delay) || 0),
       expiresAt,
       enabled: !!v.enabled,
-      appOnly: !!v.appOnly,
+      appOnly: this.forApp,
       features: {
         liveFeed: !!v.features.liveFeed,
         replay: !!v.features.replay,
@@ -227,7 +261,9 @@ export class RdioScannerAdminShareLinksComponent implements OnInit {
         const created = !this.editing;
         this.editing = null;
         this.load();
-        if (created) {
+        if (created && this.forApp) {
+          this.openSend(link);
+        } else if (created) {
           this.copy(link);
         }
         this.cdr.markForCheck();
@@ -254,9 +290,13 @@ export class RdioScannerAdminShareLinksComponent implements OnInit {
     });
   }
 
-  /** Makes a new app key; ThinLine 911 has to be given the new one. */
+  /** Makes a new app key; this server sends it to the agencies that have the link. */
   newAppKey(link: ShareLink): void {
-    if (!confirm(`Make a new app key for "${link.name}"? The ThinLine 911 app stops working on this link until the new key is entered in ThinLine 911.`)) {
+    const n = this.sentTo(link).length;
+    const msg = n
+      ? `Make a new app key for "${link.name}"? It's sent to ThinLine 911 for the ${n} agenc${n === 1 ? 'y' : 'ies'} using this link. Anyone listening reconnects.`
+      : `Make a new app key for "${link.name}"?`;
+    if (!confirm(msg)) {
       return;
     }
     const body = { name: link.name, systemAccess: link.systemAccess, delay: link.delay, expiresAt: link.expiresAt, newAppKey: true };
@@ -277,11 +317,18 @@ export class RdioScannerAdminShareLinksComponent implements OnInit {
   }
 
   remove(link: ShareLink): void {
-    if (!confirm(`Delete "${link.name}"? Anyone listening on it is disconnected and the link stops working.`)) {
+    const n = this.sentTo(link).length;
+    const also = n ? ` It's also taken off the Scanner tab of ${n} agenc${n === 1 ? 'y' : 'ies'} in ThinLine 911.` : '';
+    if (!confirm(`Delete "${link.name}"? Anyone listening on it is disconnected and the link stops working.${also}`)) {
       return;
     }
     this.http.delete(`/api/admin/listen-links/${link.id}`, { headers: this.adminService.getAuthHeaders() }).subscribe({
-      next: () => this.load(),
+      next: () => {
+        this.load();
+        if (n) {
+          this.sentChange.emit(undefined);
+        }
+      },
       error: (err) => this.snackBar.open(err.error?.error || 'Could not delete the link', 'Close', { duration: 4000 }),
     });
   }
@@ -297,6 +344,120 @@ export class RdioScannerAdminShareLinksComponent implements OnInit {
     this.snackBar.open(url, 'Copy', { duration: 20000 }).onAction().subscribe(async () => {
       const ok = await copyText(url);
       this.snackBar.open(ok ? 'Link copied' : 'Select the link and copy it manually', 'Close', { duration: ok ? 2500 : 6000 });
+    });
+  }
+
+  // ── ThinLine 911 agencies ───────────────────────────────
+
+  sentTo(link: ShareLink): T911ScannerSend[] {
+    return (this.sent || []).filter(s => s.linkId === link.id);
+  }
+
+  openSend(link: ShareLink): void {
+    if (!this.connected) {
+      this.snackBar.open('Enter this server\'s ThinLine 911 API key at the top of the page first.', 'Close', { duration: 5000 });
+      return;
+    }
+    this.sendFor = link;
+    this.agencyQuery = '';
+    this.agencyPick = null;
+    this.loadAgencies();
+    this.cdr.markForCheck();
+  }
+
+  closeSend(): void {
+    this.sendFor = null;
+    this.cdr.markForCheck();
+  }
+
+  loadAgencies(): void {
+    this.agenciesLoading = true;
+    this.agenciesError = '';
+    this.http.get<{ agencies: T911Agency[] }>('/api/admin/t911/agencies', { headers: this.adminService.getAuthHeaders() }).subscribe({
+      next: (res) => {
+        this.agencies = (res.agencies || []).sort((a, b) => a.name.localeCompare(b.name));
+        this.agenciesLoading = false;
+        this.cdr.markForCheck();
+      },
+      error: (err) => {
+        this.agenciesError = err.error?.error || 'Could not load agencies from ThinLine 911.';
+        this.agenciesLoading = false;
+        this.cdr.markForCheck();
+      },
+    });
+  }
+
+  get filteredAgencies(): T911Agency[] {
+    const q = this.agencyQuery.trim().toLowerCase();
+    return q ? this.agencies.filter(a => this.agencyText(a).toLowerCase().includes(q)) : this.agencies;
+  }
+
+  agencyText(a: T911Agency | null): string {
+    if (!a) {
+      return '';
+    }
+    const where = [a.city, a.state].filter(Boolean).join(', ');
+    return where ? `${a.name} (${where})` : a.name;
+  }
+
+  agencyNote(a: T911Agency): string {
+    const current = this.sent.find(s => s.agencyId === a.id);
+    if (current) {
+      const link = this.allLinks.find(l => l.id === current.linkId);
+      return `Has ${link ? `"${link.name}"` : 'a link'} from this server`;
+    }
+    if (a.scanner === 'this server') {
+      return 'Has a link from this server';
+    }
+    if (a.scanner === 'other') {
+      return 'Already has a scanner link from somewhere else';
+    }
+    return '';
+  }
+
+  pickAgency(a: T911Agency): void {
+    this.agencyPick = a;
+    this.agencyQuery = this.agencyText(a);
+    this.cdr.markForCheck();
+  }
+
+  send(): void {
+    const link = this.sendFor;
+    const agency = this.agencyPick;
+    if (!link || !agency) {
+      return;
+    }
+    if (agency.scanner !== 'none' && !confirm(`${agency.name} already has a scanner link. Replace it with "${link.name}"?`)) {
+      return;
+    }
+    this.sending = true;
+    const body = { linkId: link.id, agencyId: agency.id, agencyName: agency.name, origin: window.location.origin };
+    this.http.post<{ connection: T911Connection }>('/api/admin/t911/scanner', body, { headers: this.adminService.getAuthHeaders() }).subscribe({
+      next: (res) => {
+        this.sending = false;
+        this.sendFor = null;
+        this.sentChange.emit(res.connection);
+        this.snackBar.open(`${agency.name} can now listen to "${link.name}" in the ThinLine 911 app`, 'Close', { duration: 4000 });
+        this.cdr.markForCheck();
+      },
+      error: (err) => {
+        this.sending = false;
+        this.snackBar.open(err.error?.error || 'Could not send the link to ThinLine 911', 'Close', { duration: 6000 });
+        this.cdr.markForCheck();
+      },
+    });
+  }
+
+  unsend(s: T911ScannerSend): void {
+    if (!confirm(`Take this scanner link off ${s.agencyName || 'the agency'} in ThinLine 911? Their Scanner tab turns off.`)) {
+      return;
+    }
+    this.http.delete<{ connection: T911Connection }>(`/api/admin/t911/scanner?agencyId=${s.agencyId}`, { headers: this.adminService.getAuthHeaders() }).subscribe({
+      next: (res) => {
+        this.sentChange.emit(res.connection);
+        this.snackBar.open(`Removed from ${s.agencyName || 'the agency'}`, 'Close', { duration: 3000 });
+      },
+      error: (err) => this.snackBar.open(err.error?.error || 'Could not remove the link', 'Close', { duration: 6000 }),
     });
   }
 

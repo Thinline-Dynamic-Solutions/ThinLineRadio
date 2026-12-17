@@ -359,91 +359,18 @@
       </div>
     }
 
-    <!-- Per-channel ThinLine 911 forwarding — shown at the top of tone detection -->
     @if (form.get('toneDetectionEnabled')?.value) {
-      <div class="row">
-        <p>
-          <span class="mat-body">Send tones to ThinLine 911</span><br>
-          <span class="mat-caption">
-            When enabled, every tone alert on <strong>this channel</strong> will be forwarded to the specified
-            ThinLine 911 server with the tone set name, transcript, and audio file.
-            Use this to selectively forward individual channels instead of the global option.
-          </span>
-        </p>
-        <div style="display: flex; flex-direction: column; gap: 12px; width: 100%;">
-          <mat-slide-toggle color="primary" formControlName="toneDownstreamEnabled">
-            Enable channel forwarding
-          </mat-slide-toggle>
-          @if (form.get('toneDownstreamEnabled')?.value) {
-            <mat-form-field floatLabel="auto" style="width: 100%;">
-              <mat-label>Destination URL</mat-label>
-              <input type="url" matInput formControlName="toneDownstreamURL"
-                placeholder="https://thinline911.com/api/tone-alert" autocomplete="off">
-                <mat-hint>Full URL of the ThinLine 911 <code>/api/tone-alert</code> endpoint</mat-hint>
-              </mat-form-field>
-              <mat-form-field floatLabel="auto" style="width: 100%;">
-                <mat-label>API Key</mat-label>
-                <input type="text" class="masked-pw" autocomplete="new-password" matInput formControlName="toneDownstreamAPIKey"
-                  placeholder="Shared API key (sent as X-API-Key header)">
-              </mat-form-field>
-              <!-- Enable / Disable all tone set forwarding -->
-              <mat-slide-toggle color="primary"
-                [checked]="allToneSetsForwardingEnabled()"
-                (change)="setAllToneSetsForwarding($event.checked)">
-                Forward all tone sets
-              </mat-slide-toggle>
-              <!-- Sync tone set list panel -->
-              <div style="background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.1); border-radius: 6px; padding: 14px; margin-top: 4px;">
-                <div style="font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px; color: #aaa; margin-bottom: 10px;">
-                  Sync Tone Set List
-                </div>
-                <!-- Select All + tone set checkboxes -->
-                <div style="margin-bottom: 10px;">
-                  <button type="button" mat-button style="padding: 0; font-size: 12px; height: 28px; min-width: unset; margin-bottom: 6px;"
-                    (click)="selectAllToneSets()">
-                    Select All
-                  </button>
-                  <div style="display: flex; flex-direction: column; gap: 4px;">
-                    @for (ts of getToneSets().controls; track ts; let i = $index) {
-                      <div
-                        style="display: flex; align-items: center; gap: 8px; font-size: 13px;">
-                        <mat-checkbox [checked]="isToneSetSelected($safeNavigationMigration(ts.get('id')?.value))"
-                          (change)="toggleToneSetSelection($safeNavigationMigration(ts.get('id')?.value), $event.checked)">
-                          {{ ts.get('label')?.value || '(unnamed)' }}
-                        </mat-checkbox>
-                      </div>
-                    }
-                    @if (getToneSets().controls.length === 0) {
-                      <div style="font-size: 12px; color: #666;">
-                        No tone sets configured yet.
-                      </div>
-                    }
-                  </div>
-                </div>
-                <!-- Sync button + status -->
-                <div style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap;">
-                  <button type="button" mat-stroked-button color="accent"
-                    [disabled]="syncingToneSets || !form.get('toneDownstreamURL')?.value || syncSelectedIds.size === 0"
-                    (click)="syncToneSetsToDownstream($safeNavigationMigration(form.get('toneDownstreamURL')?.value), $safeNavigationMigration(form.get('toneDownstreamAPIKey')?.value))">
-                    <mat-icon>sync</mat-icon>
-                    {{ syncingToneSets ? 'Syncing…' : 'Sync list with ThinLine 911' }}
-                  </button>
-                  @if (syncToneSetsStatus) {
-                    <span
-                      [style.color]="syncToneSetsStatus.startsWith('✓') ? '#4caf50' : '#f44336'"
-                      style="font-size: 12px;">
-                      {{ syncToneSetsStatus }}
-                    </span>
-                  }
-                </div>
-                <span class="mat-caption" style="color: #666; margin-top: 6px; display: block;">
-                  Sends selected tone set labels to ThinLine 911 so they appear ready to configure in its admin panel. Does not send audio or alerts.
-                </span>
-              </div>
-            }
-          </div>
-        </div>
-      }
+      <div class="t911-moved">
+        <mat-icon>local_fire_department</mat-icon>
+        <span>
+          Sending tones to ThinLine 911, and each tone set's ThinLine 911 location, are set on the
+          <strong>ThinLine 911</strong> page in the sidebar.
+          @if (forwardedToneSetCount()) {
+            {{ forwardedToneSetCount() }} of {{ getToneSets().length }} tone sets here are forwarded.
+          }
+        </span>
+      </div>
+    }
       @if (form.get('toneDetectionEnabled')?.value) {
         <div class="row tone-sets-row">
           <p>
@@ -477,6 +404,9 @@
                       {{ toneSetTitle(toneSet, i) }}
                       @if (toneSetHasLocation(toneSet)) {
                         <mat-icon class="tone-set-loc-icon" matTooltip="Incident map location configured">place</mat-icon>
+                      }
+                      @if (toneSet.get('downstreamEnabled')?.value) {
+                        <mat-icon class="tone-set-loc-icon" matTooltip="Sent to ThinLine 911">local_fire_department</mat-icon>
                       }
                     </span>
                   }
@@ -759,7 +689,6 @@
                         </div>
                       </div>
                     </div>
-                    <!-- ThinLine 911 downstream forwarding (per tone set) -->
                     <div style="margin-top: 10px; padding-top: 10px; border-top: 1px solid rgba(255,255,255,0.08);">
                       <div style="display: flex; flex-wrap: wrap; gap: 12px; align-items: center;">
                         <mat-form-field floatLabel="auto" style="flex: 1; min-width: 240px;">
@@ -772,14 +701,6 @@
                           Alert if no keyword matches
                         </mat-slide-toggle>
                       </div>
-                    </div>
-                    <div class="tone-set-downstream">
-                      <mat-slide-toggle color="primary" formControlName="downstreamEnabled">
-                        <span style="font-weight: 500; font-size: 13px;">Send tones to ThinLine 911</span>
-                      </mat-slide-toggle>
-                      <span class="mat-caption" style="display: block; color: #888; margin-top: 4px;">
-                        Uses the channel URL and API key configured above.
-                      </span>
                     </div>
                   </div>
                 }

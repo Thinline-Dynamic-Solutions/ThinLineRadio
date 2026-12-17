@@ -210,6 +210,15 @@
       </button>
     }
 
+    @if (sectionAllowed('thinline911')) {
+      <button type="button" class="sidebar-item"
+        [class.active]="activeSection === 'thinline911'"
+        (click)="setSection('thinline911')">
+        <mat-icon>local_fire_department</mat-icon>
+        <span>ThinLine 911</span>
+      </button>
+    }
+
     @if (sectionAllowed('social-posting')) {
       <button type="button" class="sidebar-item"
         [class.active]="activeSection === 'social-posting'"
@@ -302,6 +311,8 @@
       <rdio-scanner-admin-listeners></rdio-scanner-admin-listeners>
     } @else if (activeSection === 'share-links') {
       <rdio-scanner-admin-share-links></rdio-scanner-admin-share-links>
+    } @else if (activeSection === 'thinline911') {
+      <rdio-scanner-admin-thinline911></rdio-scanner-admin-thinline911>
     } @else if (activeSection === 'social-posting') {
       <rdio-scanner-admin-social-posting></rdio-scanner-admin-social-posting>
     } @else if (activeSection === 'dispatch-alerts') {

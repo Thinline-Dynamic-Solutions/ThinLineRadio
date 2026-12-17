@@ -417,6 +417,7 @@ func (api *Api) AdminListenLinksHandler(w http.ResponseWriter, r *http.Request) 
 		}
 
 		var link *ListenLink
+		oldAppKey := ""
 		if id == 0 {
 			link = &ListenLink{Enabled: true, Features: FreeGroupDefaultFeatures().ToJSON()}
 		} else {
@@ -427,6 +428,7 @@ func (api *Api) AdminListenLinksHandler(w http.ResponseWriter, r *http.Request) 
 			}
 			copied := *existing
 			link = &copied
+			oldAppKey = existing.AppKey
 		}
 		link.Name = req.Name
 		link.SystemAccess = req.SystemAccess
@@ -462,6 +464,9 @@ func (api *Api) AdminListenLinksHandler(w http.ResponseWriter, r *http.Request) 
 		}
 		if id != 0 {
 			api.Controller.refreshListenLinkClients(id)
+			if link.AppKey != oldAppKey {
+				api.Controller.t911ListenLinkChanged(id, link)
+			}
 		}
 		writeJSON(http.StatusOK, listenLinkJSON(link, 0))
 
@@ -475,6 +480,7 @@ func (api *Api) AdminListenLinksHandler(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 		api.Controller.refreshListenLinkClients(id)
+		api.Controller.t911ListenLinkChanged(id, nil)
 		writeJSON(http.StatusOK, map[string]any{"ok": true})
 
 	default:

@@ -1393,48 +1393,34 @@ func (admin *Admin) SyncToneSetsHandler(w http.ResponseWriter, r *http.Request) 
 	}
 
 	var req struct {
-		URL      string `json:"url"`
-		APIKey   string `json:"apiKey"`
-		ToneSets []struct {
-			ID    string `json:"id"`
-			Label string `json:"label"`
-		} `json:"toneSets"`
+		URL      string            `json:"url"`
+		APIKey   string            `json:"apiKey"`
+		ToneSets []t911SyncToneSet `json:"toneSets"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.URL == "" {
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
 
-	// Derive the base URL → /api/sync-tone-sets
-	base := strings.TrimSuffix(req.URL, "/api/tone-alert")
-	base = strings.TrimRight(base, "/")
-	syncURL := base + "/api/sync-tone-sets"
-
-	payload, _ := json.Marshal(map[string]any{"toneSets": req.ToneSets})
-	proxyReq, err := http.NewRequest(http.MethodPost, syncURL, bytes.NewReader(payload))
-	if err != nil {
-		http.Error(w, `{"error":"invalid url"}`, http.StatusBadRequest)
+	sets, missing := admin.Controller.prepareT911Sync(req.ToneSets)
+	if len(missing) > 0 {
+		http.Error(w, fmt.Sprintf(`{"error":%q}`, t911MissingPlaceError(missing)), http.StatusBadRequest)
 		return
 	}
-	proxyReq.Header.Set("Content-Type", "application/json")
-	if req.APIKey != "" {
-		proxyReq.Header.Set("X-API-Key", req.APIKey)
-	}
 
-	client := &http.Client{Timeout: 10 * time.Second}
-	resp, err := client.Do(proxyReq)
+	syncURL := t911Base(req.URL) + "/api/sync-tone-sets"
+	status, body, err := postT911ToneSetSync(req.URL, req.APIKey, sets)
 	if err != nil {
 		admin.Controller.Logs.LogEvent(LogLevelWarn, fmt.Sprintf("sync-tone-sets proxy: POST to %s: %v", syncURL, err))
 		http.Error(w, fmt.Sprintf(`{"error":%q}`, err.Error()), http.StatusBadGateway)
 		return
 	}
-	defer resp.Body.Close()
 
-	admin.Controller.Logs.LogEvent(LogLevelInfo, fmt.Sprintf("sync-tone-sets: pushed %d tone sets to %s → %s", len(req.ToneSets), syncURL, resp.Status))
+	admin.Controller.Logs.LogEvent(LogLevelInfo, fmt.Sprintf("sync-tone-sets: pushed %d tone sets to %s → %d", len(sets), syncURL, status))
 
 	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(resp.StatusCode)
-	io.Copy(w, resp.Body)
+	w.WriteHeader(status)
+	w.Write(body)
 }
 
 // BroadcastConfig hands the config to the admin loop, the only goroutine

@@ -172,6 +172,9 @@ type Options struct {
 	TranscriptionConfig           TranscriptionConfig `json:"transcriptionConfig"`
 	OpenAIIntegration             OpenAIIntegration   `json:"openAIIntegration"`
 	MappingIntegration            MappingIntegration  `json:"mappingIntegration"`
+	// T911 is the ThinLine 911 connection. Saved only by the ThinLine 911
+	// admin page (options key t911Connection), never by the bulk options save.
+	T911 T911Connection `json:"-"`
 	AudioStorage                  AudioStorageConfig  `json:"audioStorage"`
 	AutoLearnToneSetConfig        AutoLearnToneSetConfig `json:"autoLearnToneSetConfig"`
 	TranscriptionEnhancement      bool                `json:"transcriptionEnhancement"`
@@ -2030,6 +2033,8 @@ func (options *Options) Read(db *Database) error {
 			if err := json.Unmarshal([]byte(value.String), &raw); err == nil {
 				applyAudioStorageFromMap(&options.AudioStorage, raw)
 			}
+		case "t911Connection":
+			_ = json.Unmarshal([]byte(value.String), &options.T911)
 		case "mappingIntegration":
 			var raw map[string]any
 			if err := json.Unmarshal([]byte(value.String), &raw); err == nil {

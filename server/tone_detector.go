@@ -66,6 +66,9 @@ type ToneSet struct {
 	GeoLon          float64 `json:"geoLon"`
 	GeoRadiusMiles  float64 `json:"geoRadiusMiles"`
 	LocationContext string  `json:"locationContext"`
+	// T911Location is the state/county/city ThinLine 911 files this tone set
+	// under. Required before the tone set can be synced to ThinLine 911.
+	T911Location *T911Place `json:"t911Location,omitempty"`
 	// Patterns are additional tone patterns that also trigger this tone set,
 	// such as an all-call tone or a second tone pair for the same department.
 	Patterns []TonePattern `json:"patterns,omitempty"`

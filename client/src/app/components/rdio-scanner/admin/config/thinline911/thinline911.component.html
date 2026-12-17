@@ -1,0 +1,262 @@
+<div class="t911-admin">
+  <div class="header-actions">
+    <div>
+      <h3>ThinLine 911</h3>
+      <p class="mat-caption intro">
+        Send tone alerts and live radio from this server to ThinLine 911 agencies.
+      </p>
+    </div>
+    @if (view === 'tones') {
+      <button mat-raised-button color="primary" type="button" (click)="sync()"
+        [disabled]="syncing || saving || loading || !forwardedTotal">
+        <mat-icon>sync</mat-icon>
+        {{ syncing ? 'Syncing…' : 'Sync to ThinLine 911' }}
+      </button>
+    }
+  </div>
+
+  @if (loading && !rows.length) {
+    <div class="empty"><mat-spinner diameter="32"></mat-spinner></div>
+  } @else if (loadError) {
+    <div class="empty">
+      <mat-icon>error_outline</mat-icon>
+      <p>{{ loadError }}</p>
+      <button mat-stroked-button type="button" (click)="load()">Try again</button>
+    </div>
+  } @else {
+
+    <!-- Connection -->
+    <section class="card connection">
+      <div class="card-head">
+        <div class="card-title">
+          <mat-icon>hub</mat-icon>
+          <span>Connection</span>
+          <span class="pill" [attr.data-state]="connected ? 'on' : 'off'">{{ connected ? 'Set up' : 'Not set up' }}</span>
+        </div>
+        <span class="mat-caption muted">{{ lastSyncText }}</span>
+      </div>
+      <div class="row">
+        <div class="servers">
+          <div class="field-label">ThinLine 911 servers</div>
+          <div class="server main">
+            <mat-icon>cloud</mat-icon>
+            <span class="host">{{ hostOf(connection.url) }}</span>
+            <span class="role">Main</span>
+          </div>
+          @for (b of connection.backups; track b) {
+            <div class="server">
+              <mat-icon>dns</mat-icon>
+              <span class="host">{{ hostOf(b) }}</span>
+              <span class="role">Backup</span>
+            </div>
+          }
+          <span class="mat-caption muted">Alerts, syncs and scanner links try the backups when the main address can't be reached.</span>
+        </div>
+        <mat-form-field appearance="outline" class="key">
+          <mat-label>API key</mat-label>
+          <input matInput [type]="showKey ? 'text' : 'password'" [(ngModel)]="apiKey" autocomplete="new-password" spellcheck="false">
+          <button mat-icon-button matSuffix type="button" (click)="showKey = !showKey" [matTooltip]="showKey ? 'Hide key' : 'Show key'">
+            <mat-icon>{{ showKey ? 'visibility_off' : 'visibility' }}</mat-icon>
+          </button>
+          <mat-hint>Or paste a key you already have.</mat-hint>
+        </mat-form-field>
+      </div>
+      @if (!connected) {
+        <div class="key-request">
+          @if (keyPending) {
+            <p>Waiting for approval in the ThinLine 911 dashboard{{ connection.requestName ? ' as ' + connection.requestName : '' }}. The key is saved here when it is approved.</p>
+            <button mat-stroked-button type="button" (click)="checkKeyRequest()" [disabled]="requesting">Check now</button>
+          } @else {
+            <p>{{ keyDenied ? 'The last request was not approved. You can ask again.' : 'A new server can ask ThinLine 911 for its key. Staff approve the request, and the key is saved here.' }}</p>
+            <button mat-raised-button color="primary" type="button" (click)="requestKey()" [disabled]="requesting">{{ requesting ? 'Requesting…' : 'Request a key' }}</button>
+          }
+        </div>
+      }
+    </section>
+
+    <div class="tabs" role="tablist">
+      <button type="button" role="tab" class="tab" [class.active]="view === 'tones'" (click)="view = 'tones'">
+        <mat-icon>notifications_active</mat-icon>Tone alerts <b>{{ forwardedTotal }}</b>
+      </button>
+      <button type="button" role="tab" class="tab" [class.active]="view === 'scanner'" (click)="view = 'scanner'">
+        <mat-icon>radio</mat-icon>Scanner links <b>{{ connection.scanner.length || 0 }}</b>
+      </button>
+    </div>
+
+    @if (view === 'scanner') {
+      <rdio-scanner-admin-share-links mode="thinline911" [connected]="connected" [sent]="connection.scanner || []"
+        (sentChange)="onScannerChange($event)"></rdio-scanner-admin-share-links>
+    } @else {
+
+    @if (forwardedMissing) {
+      <div class="notice">
+        <mat-icon>location_off</mat-icon>
+        <span>{{ forwardedMissing }} forwarded tone set{{ forwardedMissing === 1 ? '' : 's' }} need{{ forwardedMissing === 1 ? 's' : '' }} a location before syncing.</span>
+        <button mat-button type="button" (click)="search = ''; systemId = 'all'; setFilter('needs')">Show them</button>
+      </div>
+    }
+
+    <!-- Toolbar -->
+    <div class="toolbar">
+      <mat-form-field appearance="outline" class="search" subscriptSizing="dynamic">
+        <mat-icon matPrefix>search</mat-icon>
+        <input matInput placeholder="Search tone sets, talkgroups, places" [(ngModel)]="search" (ngModelChange)="refresh()" autocomplete="off">
+        @if (search) {
+          <button mat-icon-button matSuffix type="button" (click)="search = ''; refresh()"><mat-icon>close</mat-icon></button>
+        }
+      </mat-form-field>
+      <mat-form-field appearance="outline" class="system" subscriptSizing="dynamic">
+        <mat-select [(ngModel)]="systemId" (selectionChange)="refresh()">
+          <mat-option value="all">All systems</mat-option>
+          @for (s of systems; track s.id) {
+            <mat-option [value]="s.id">{{ s.label }}</mat-option>
+          }
+        </mat-select>
+      </mat-form-field>
+      <div class="filters">
+        <button type="button" class="filter" [class.active]="filter === 'all'" (click)="setFilter('all')">All <b>{{ counts.all }}</b></button>
+        <button type="button" class="filter" [class.active]="filter === 'forwarded'" (click)="setFilter('forwarded')">Forwarded <b>{{ counts.forwarded }}</b></button>
+        <button type="button" class="filter" [class.active]="filter === 'off'" (click)="setFilter('off')">Not forwarded <b>{{ counts.off }}</b></button>
+        <button type="button" class="filter warn" [class.active]="filter === 'needs'" (click)="setFilter('needs')">Needs location <b>{{ counts.needs }}</b></button>
+      </div>
+    </div>
+
+    <!-- Bulk actions -->
+    @if (selected.size) {
+      <div class="bulk">
+        <span><b>{{ selected.size }}</b> selected</span>
+        <button mat-stroked-button type="button" (click)="bulkForward(true)"><mat-icon>send</mat-icon>Forward</button>
+        <button mat-stroked-button type="button" (click)="bulkForward(false)"><mat-icon>cancel_schedule_send</mat-icon>Stop forwarding</button>
+        <button mat-stroked-button type="button" (click)="openLocationForSelected()"><mat-icon>place</mat-icon>Set location</button>
+        <span class="spacer"></span>
+        <button mat-button type="button" (click)="clearSelection()">Clear</button>
+      </div>
+    }
+
+    <!-- Location panel -->
+    @if (locationFor) {
+      <section class="card location-panel">
+        <div class="card-head">
+          <div class="card-title">
+            <mat-icon>place</mat-icon>
+            <span>Location for {{ locationFor.length }} tone set{{ locationFor.length === 1 ? '' : 's' }}</span>
+          </div>
+          <button mat-icon-button type="button" (click)="closeLocation()" matTooltip="Close"><mat-icon>close</mat-icon></button>
+        </div>
+        @if (placesError) {
+          <p class="error">{{ placesError }}</p>
+        }
+        <div class="row">
+          <mat-form-field appearance="outline">
+            <mat-label>State</mat-label>
+            <mat-select [(ngModel)]="locState" (selectionChange)="onStateChange()">
+              @for (s of places; track s.c) {
+                <mat-option [value]="s.c">{{ s.n }}</mat-option>
+              }
+              @if (!places.length && locState) {
+                <mat-option [value]="locState">{{ locState }}</mat-option>
+              }
+            </mat-select>
+            @if (placesLoading) { <mat-hint>Loading places from ThinLine 911…</mat-hint> }
+          </mat-form-field>
+          <mat-form-field appearance="outline">
+            <mat-label>County</mat-label>
+            <mat-select [(ngModel)]="locCounty" [disabled]="!locState">
+              @for (c of locCounties; track c) {
+                <mat-option [value]="c">{{ c }}</mat-option>
+              }
+              @if (!locCounties.length && locCounty) {
+                <mat-option [value]="locCounty">{{ locCounty }}</mat-option>
+              }
+            </mat-select>
+          </mat-form-field>
+          <mat-form-field appearance="outline">
+            <mat-label>City or township (optional)</mat-label>
+            <input matInput [(ngModel)]="locCity" [matAutocomplete]="cityList" autocomplete="off" [disabled]="!locState">
+            <mat-autocomplete #cityList="matAutocomplete">
+              @for (c of filteredCities; track c) {
+                <mat-option [value]="c">{{ c }}</mat-option>
+              }
+            </mat-autocomplete>
+          </mat-form-field>
+        </div>
+        <div class="panel-actions">
+          <button mat-button type="button" (click)="applyLocation(true)">Clear location</button>
+          <span class="spacer"></span>
+          <button mat-button type="button" (click)="closeLocation()">Cancel</button>
+          <button mat-raised-button color="primary" type="button" [disabled]="!locState || !locCounty" (click)="applyLocation()">Apply</button>
+        </div>
+      </section>
+    }
+
+    <!-- List -->
+    @if (!groups.length) {
+      <div class="empty">
+        <mat-icon>notifications_off</mat-icon>
+        @if (!rows.length) {
+          <p>No tone sets yet. Add them on a talkgroup under Systems.</p>
+        } @else {
+          <p>No tone sets match.</p>
+        }
+      </div>
+    }
+
+    @for (sys of groups; track sys.id) {
+      <section class="system-group">
+        <div class="system-head">
+          <mat-checkbox [checked]="allSelected(talkgroupRows(sys))" [indeterminate]="someSelected(talkgroupRows(sys))"
+            (change)="toggleRows(talkgroupRows(sys))"></mat-checkbox>
+          <span class="system-label">{{ sys.label }}</span>
+          <span class="muted">{{ sys.count }} tone set{{ sys.count === 1 ? '' : 's' }}</span>
+        </div>
+
+        @for (tg of sys.talkgroups; track tg.key) {
+          <div class="talkgroup">
+            <div class="talkgroup-head">
+              <mat-checkbox [checked]="allSelected(tg.rows)" [indeterminate]="someSelected(tg.rows)"
+                (change)="toggleRows(tg.rows)"></mat-checkbox>
+              <span class="tg-label">{{ tg.label }}</span>
+              <span class="tg-ref">TG {{ tg.ref }}</span>
+              <span class="spacer"></span>
+              <button mat-button type="button" class="small" (click)="openLocation(tg.rows)">
+                <mat-icon>place</mat-icon>Location for all
+              </button>
+            </div>
+
+            @for (row of tg.rows; track key(row)) {
+              <div class="tone-row" [class.is-selected]="isSelected(row)" [class.is-off]="!row.forward">
+                <mat-checkbox [checked]="isSelected(row)" (change)="toggleRow(row)"></mat-checkbox>
+                <div class="tone-name">
+                  {{ row.label }}
+                  @if (isEdited(row)) { <span class="edited" matTooltip="Not saved yet">•</span> }
+                </div>
+                <button type="button" class="place" (click)="openLocation([row])"
+                  [class.missing]="!hasLocation(row)" [class.needed]="row.forward && !hasLocation(row)">
+                  <mat-icon>{{ hasLocation(row) ? 'place' : 'location_off' }}</mat-icon>
+                  <span>{{ hasLocation(row) ? placeText(row) : (row.forward ? 'Needs a location' : 'No location') }}</span>
+                </button>
+                <mat-slide-toggle [checked]="row.forward" (change)="toggleForward(row)"
+                  [matTooltip]="row.forward ? 'Sent to ThinLine 911' : 'Not sent to ThinLine 911'"></mat-slide-toggle>
+              </div>
+            }
+          </div>
+        }
+      </section>
+    }
+
+    }
+
+    <!-- Unsaved changes -->
+    @if (dirtyCount || connectionDirty) {
+      <div class="save-bar">
+        <mat-icon>edit_note</mat-icon>
+        <span>{{ unsavedText }}</span>
+        <span class="spacer"></span>
+        <button mat-button type="button" (click)="discard()" [disabled]="saving">Discard</button>
+        <button mat-raised-button color="primary" type="button" (click)="save()" [disabled]="saving">
+          {{ saving ? 'Saving…' : 'Save' }}
+        </button>
+      </div>
+    }
+  }
+</div>

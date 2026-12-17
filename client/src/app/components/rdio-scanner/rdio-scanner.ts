@@ -100,6 +100,14 @@ export interface RdioScannerToneSet {
     geoLon?: number;
     geoRadiusMiles?: number;
     locationContext?: string;
+    t911Location?: RdioScannerT911Place;
+}
+
+/** State/county/city that ThinLine 911 files a tone set under. */
+export interface RdioScannerT911Place {
+    state: string;
+    county: string;
+    city?: string;
 }
 
 export interface RdioScannerToneSpec {

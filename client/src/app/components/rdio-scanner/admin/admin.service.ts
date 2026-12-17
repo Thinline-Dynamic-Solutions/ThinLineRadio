@@ -44,6 +44,14 @@ import type {
     MappingTalkgroupLocationSuggestResult,
 } from '../mapping/mapping.types';
 
+/** One state in ThinLine 911's place list: code, name, counties, cities. */
+export interface T911PlaceState {
+    c: string;
+    n: string;
+    co: string[];
+    ci: string[];
+}
+
 /** Align duplicate-detection ms values with admin form validators (min 100 / 1000). */
 function normalizedDuplicateTimestampWindowMs(value: unknown): number {
     const n = typeof value === 'number' ? value : parseFloat(String(value ?? ''));
@@ -2956,6 +2964,9 @@ export class RdioScannerAdminService implements OnDestroy {
                     geoLon: this.ngFormBuilder.control(toneSet.geoLon ?? null),
                     geoRadiusMiles: this.ngFormBuilder.control(toneSet.geoRadiusMiles ?? null),
                     locationContext: this.ngFormBuilder.control(toneSet.locationContext || ''),
+                    t911State: this.ngFormBuilder.control(toneSet.t911Location?.state || ''),
+                    t911County: this.ngFormBuilder.control(toneSet.t911Location?.county || ''),
+                    t911City: this.ngFormBuilder.control(toneSet.t911Location?.city || ''),
                     patterns: this.ngFormBuilder.array(
                         (Array.isArray(toneSet.patterns) ? toneSet.patterns : []).map((p: any) => this.newTonePatternForm(p)),
                     ),
@@ -3198,12 +3209,19 @@ export class RdioScannerAdminService implements OnDestroy {
         );
     }
 
-    syncToneSets(url: string, apiKey: string, toneSets: { id: string; label: string }[]): Observable<any> {
-        return this.ngHttpClient.post<any>(
-            '/api/admin/sync-tone-sets',
-            { url, apiKey, toneSets },
-            { headers: this.getHeaders() },
-        );
+    private t911Places?: Promise<T911PlaceState[]>;
+
+    /** ThinLine 911's state/county/city list, loaded through this server. */
+    getT911Places(): Promise<T911PlaceState[]> {
+        if (!this.t911Places) {
+            const p = firstValueFrom(this.ngHttpClient.get<T911PlaceState[]>(
+                '/api/admin/t911-places',
+                { headers: this.getHeaders() },
+            ));
+            p.catch(() => { this.t911Places = undefined; });
+            this.t911Places = p;
+        }
+        return this.t911Places;
     }
 
     analyzeToneHistory(systemId: number, talkgroupId: number, limit = 200, hours = 168): Observable<ToneHistoryAnalyzeResponse> {

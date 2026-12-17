@@ -1,6 +1,87 @@
 .share-links-admin {
   padding: 20px;
 
+  &.embedded { padding: 0; }
+
+  h4 {
+    margin: 0 0 4px;
+    font-size: 16px;
+    font-weight: 500;
+  }
+
+  .spacer { flex: 1; }
+
+  .send-panel {
+    padding: 12px 20px 16px;
+    margin-bottom: 20px;
+    border: 1px solid rgba(79, 163, 255, 0.4);
+    border-radius: 8px;
+    background: #242424;
+
+    .send-head {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 8px;
+      font-size: 15px;
+      font-weight: 500;
+
+      mat-icon { opacity: 0.7; }
+    }
+
+    .send-row {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+
+      .agency { flex: 1 1 auto; max-width: 560px; }
+    }
+
+    .error { color: #f44336; margin: 0 0 8px; }
+    .mat-caption { margin: 8px 0 0; opacity: 0.7; }
+  }
+
+  .agencies {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .agency-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px 4px 2px 10px;
+    border-radius: 999px;
+    font-size: 12.5px;
+    background: rgba(56, 224, 164, 0.14);
+    color: #7ff0c6;
+
+    button {
+      display: inline-flex;
+      padding: 2px;
+      border: none;
+      border-radius: 50%;
+      background: transparent;
+      color: inherit;
+      cursor: pointer;
+
+      &:hover { background: rgba(255, 255, 255, 0.12); }
+    }
+
+    mat-icon {
+      width: 14px;
+      height: 14px;
+      font-size: 14px;
+    }
+  }
+
+  .send-btn {
+    height: 30px;
+    font-size: 12.5px;
+  }
+
   .header-actions {
     display: flex;
     justify-content: space-between;
@@ -175,4 +256,11 @@
       color: #ffa63d;
     }
   }
+}
+
+::ng-deep .t911-agency-panel .agency-note {
+  display: block;
+  font-size: 11.5px;
+  line-height: 1.2;
+  opacity: 0.6;
 }

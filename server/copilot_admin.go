@@ -3,11 +3,8 @@
 package main
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
-	"io"
-	"net/http"
 	"regexp"
 	"strings"
 	"time"
@@ -1171,39 +1168,25 @@ func (admin *Admin) copilotStripeSync() (map[string]any, error) {
 
 func (admin *Admin) copilotSyncToneSets(payloadJSON []byte) (map[string]any, error) {
 	var req struct {
-		URL      string `json:"url"`
-		APIKey   string `json:"apiKey"`
-		ToneSets []struct {
-			ID    string `json:"id"`
-			Label string `json:"label"`
-		} `json:"toneSets"`
+		URL      string            `json:"url"`
+		APIKey   string            `json:"apiKey"`
+		ToneSets []t911SyncToneSet `json:"toneSets"`
 	}
 	if err := json.Unmarshal(payloadJSON, &req); err != nil || req.URL == "" {
 		return nil, fmt.Errorf("payload.url and payload.toneSets are required")
 	}
-	base := strings.TrimSuffix(req.URL, "/api/tone-alert")
-	base = strings.TrimRight(base, "/")
-	syncURL := base + "/api/sync-tone-sets"
-	payload, _ := json.Marshal(map[string]any{"toneSets": req.ToneSets})
-	proxyReq, err := http.NewRequest(http.MethodPost, syncURL, bytes.NewReader(payload))
+	sets, missing := admin.Controller.prepareT911Sync(req.ToneSets)
+	if len(missing) > 0 {
+		return nil, fmt.Errorf("%s", t911MissingPlaceError(missing))
+	}
+	status, body, err := postT911ToneSetSync(req.URL, req.APIKey, sets)
 	if err != nil {
 		return nil, err
 	}
-	proxyReq.Header.Set("Content-Type", "application/json")
-	if req.APIKey != "" {
-		proxyReq.Header.Set("X-API-Key", req.APIKey)
+	if status < 200 || status >= 300 {
+		return nil, fmt.Errorf("sync-tone-sets status %d: %s", status, string(body))
 	}
-	client := &http.Client{Timeout: 10 * time.Second}
-	resp, err := client.Do(proxyReq)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-	body, _ := io.ReadAll(resp.Body)
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, fmt.Errorf("sync-tone-sets status %d: %s", resp.StatusCode, string(body))
-	}
-	return map[string]any{"status": resp.StatusCode, "body": string(body)}, nil
+	return map[string]any{"status": status, "body": string(body)}, nil
 }
 
 func (admin *Admin) copilotCreateUser(payloadJSON []byte) (map[string]any, error) {

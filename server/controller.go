@@ -704,11 +704,11 @@ func (controller *Controller) IngestCall(call *Call) {
 			}
 
 			talkgroup = &Talkgroup{
-				GroupIds:      []uint64{groupId},
-				Label:         fmt.Sprintf("%d", talkgroupId),
-				Name:          fmt.Sprintf("%d", talkgroupId),
-				TalkgroupRef:  talkgroupId,
-				TagId:         tagId,
+				GroupIds:       []uint64{groupId},
+				Label:          fmt.Sprintf("%d", talkgroupId),
+				Name:           fmt.Sprintf("%d", talkgroupId),
+				TalkgroupRef:   talkgroupId,
+				TagId:          tagId,
 				Order:          maxOrder + 1, // Assign order at the end of the list
 				AlertsEnabled:  system.AutoPopulateAlertsEnabled,
 				AlertEveryCall: true,
@@ -2885,30 +2885,30 @@ func (controller *Controller) queueTranscriptionIfNeeded(call *Call, toneDone <-
 	if hydraEnabled && hydraAPIKey != "" && call.TransmissionId != "" {
 		// Same duration gate as local STT — Hydra previously skipped MinCallDuration.
 		minDuration := controller.Options.TranscriptionConfig.MinCallDuration
-	go func() {
-		controller.waitForToneDetectionBeforeTranscription(call, toneDone)
-		if skipToneOnlyTranscription(call) {
-			controller.Logs.LogEvent(LogLevelInfo, fmt.Sprintf("skipping Hydra transcription for call %d: no_tone_match (transcribeOnToneOnly)", call.Id))
-			controller.markTranscriptionSkipped(call.Id, "no_tone_match")
-			return
-		}
-		skip, reason, audioDuration, err := controller.transcriptionDurationDecision(call, minDuration)
-		if err != nil {
-			controller.Logs.LogEvent(LogLevelWarn, fmt.Sprintf("ffprobe failed for call %d (will skip Hydra transcription): %v", call.Id, err))
-			controller.markTranscriptionFailed(call.Id, reason)
-			return
-		}
-		if skip {
-			if strings.HasPrefix(reason, "tone_only_remaining") {
-				controller.Logs.LogEvent(LogLevelInfo, fmt.Sprintf("skipping Hydra transcription for call %d: %s (total %.1fs)", call.Id, reason, audioDuration))
-				updateQuery := fmt.Sprintf(`UPDATE "calls" SET "transcriptionStatus" = 'completed' WHERE "callId" = %d`, call.Id)
-				controller.Database.Sql.Exec(updateQuery)
+		go func() {
+			controller.waitForToneDetectionBeforeTranscription(call, toneDone)
+			if skipToneOnlyTranscription(call) {
+				controller.Logs.LogEvent(LogLevelInfo, fmt.Sprintf("skipping Hydra transcription for call %d: no_tone_match (transcribeOnToneOnly)", call.Id))
+				controller.markTranscriptionSkipped(call.Id, "no_tone_match")
 				return
 			}
-			controller.Logs.LogEvent(LogLevelInfo, fmt.Sprintf("skipping Hydra transcription for call %d: %s (total %.1fs)", call.Id, reason, audioDuration))
-			controller.markTranscriptionSkipped(call.Id, reason)
-			return
-		}
+			skip, reason, audioDuration, err := controller.transcriptionDurationDecision(call, minDuration)
+			if err != nil {
+				controller.Logs.LogEvent(LogLevelWarn, fmt.Sprintf("ffprobe failed for call %d (will skip Hydra transcription): %v", call.Id, err))
+				controller.markTranscriptionFailed(call.Id, reason)
+				return
+			}
+			if skip {
+				if strings.HasPrefix(reason, "tone_only_remaining") {
+					controller.Logs.LogEvent(LogLevelInfo, fmt.Sprintf("skipping Hydra transcription for call %d: %s (total %.1fs)", call.Id, reason, audioDuration))
+					updateQuery := fmt.Sprintf(`UPDATE "calls" SET "transcriptionStatus" = 'completed' WHERE "callId" = %d`, call.Id)
+					controller.Database.Sql.Exec(updateQuery)
+					return
+				}
+				controller.Logs.LogEvent(LogLevelInfo, fmt.Sprintf("skipping Hydra transcription for call %d: %s (total %.1fs)", call.Id, reason, audioDuration))
+				controller.markTranscriptionSkipped(call.Id, reason)
+				return
+			}
 
 			var dbTransmissionId string
 			verifyQuery := `SELECT "transmissionId" FROM "calls" WHERE "callId" = $1`
@@ -3994,6 +3994,9 @@ func (controller *Controller) readAllData() error {
 
 	// Check for duplicate emails and log them
 	controller.checkDuplicateEmails()
+
+	controller.migrateT911Connection()
+	go controller.watchT911KeyRequest()
 
 	// Issue #283: with auto-enable off (default), freeze All/"*" grants so newly
 	// created systems/talkgroups are not silently included in existing groups.

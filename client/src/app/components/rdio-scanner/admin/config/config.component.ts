@@ -328,6 +328,7 @@ export class RdioScannerAdminConfigComponent implements OnDestroy, OnInit {
         'logs': { label: 'Logs', icon: 'article' },
         'listeners': { label: 'Listeners', icon: 'headset' },
         'share-links': { label: 'Share Links', icon: 'link' },
+        'thinline911': { label: 'ThinLine 911', icon: 'local_fire_department' },
         'social-posting': { label: 'Social Posting', icon: 'campaign' },
         'call-natures': { label: 'Call Natures', icon: 'category' },
         'system-health': { label: 'System Health', icon: 'health_and_safety' },
@@ -709,6 +710,13 @@ export class RdioScannerAdminConfigComponent implements OnDestroy, OnInit {
                         }
                         if (toneSet.locationContext) {
                             converted.locationContext = toneSet.locationContext;
+                        }
+                        if (toneSet.t911State) {
+                            converted.t911Location = {
+                                state: toneSet.t911State,
+                                county: toneSet.t911County || '',
+                                city: String(toneSet.t911City || '').trim(),
+                            };
                         }
 
                         const spec = (freq: any, min: any, max: any) => {

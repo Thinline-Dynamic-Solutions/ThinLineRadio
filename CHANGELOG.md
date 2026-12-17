@@ -1,5 +1,24 @@
 # Change log
 
+## Version 26.12.16 - Released December 16, 2026
+
+### Added
+
+- **ThinLine 911 admin page**
+  - Admin has a **ThinLine 911** section for this server's connection, tone alerts, and scanner links.
+  - The ThinLine 911 address is fixed. Alerts, tone-set sync, and scanner links try the backup servers when the main address can't be reached.
+  - A server with no key can **Request a key**. Staff approve it in ThinLine 911, and this server saves the key itself.
+  - Tone alerts lists every tone set. Each forwarded tone set gets a state, county, and optional city, then **Sync to ThinLine 911**.
+  - Scanner links are the listen links that only work in the ThinLine 911 app. A new link can be sent to an agency. A new app key, or deleting the link, is sent to the agencies that have it.
+
+### Improved
+
+- **Tone forwarding moved off the channel page**
+  - Sending tones to ThinLine 911 is set on the ThinLine 911 page instead of each channel. The channel page says where it moved.
+  - On first start, existing ThinLine 911 forwarding is copied onto that connection, so alerts already set up keep going out.
+  - A tone set is synced only after it has a ThinLine 911 location.
+  - Public share links stay on **Share Links**. App-only links are on the ThinLine 911 page.
+
 ## Version 26.12.15 - Released December 15, 2026
 
 ### Added

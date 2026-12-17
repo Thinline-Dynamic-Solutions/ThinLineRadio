@@ -422,6 +422,12 @@ func main() {
 
 	http.HandleFunc("/api/admin/tone-import", wrapHandler(controller.Admin.requireLocalhost(controller.Admin.ToneImportHandler)).ServeHTTP)
 	http.HandleFunc("/api/admin/sync-tone-sets", wrapHandler(controller.Admin.requireLocalhost(controller.Admin.SyncToneSetsHandler)).ServeHTTP)
+	http.HandleFunc("/api/admin/t911-places", wrapHandler(controller.Admin.requireLocalhost(controller.Admin.T911PlacesHandler)).ServeHTTP)
+	http.HandleFunc("/api/admin/t911", wrapHandler(controller.Admin.requireLocalhost(controller.Admin.T911AdminHandler)).ServeHTTP)
+	http.HandleFunc("/api/admin/t911/sync", wrapHandler(controller.Admin.requireLocalhost(controller.Admin.T911SyncHandler)).ServeHTTP)
+	http.HandleFunc("/api/admin/t911/agencies", wrapHandler(controller.Admin.requireLocalhost(controller.Admin.T911AgenciesHandler)).ServeHTTP)
+	http.HandleFunc("/api/admin/t911/scanner", wrapHandler(controller.Admin.requireLocalhost(controller.Admin.T911ScannerHandler)).ServeHTTP)
+	http.HandleFunc("/api/admin/t911/key-request", wrapHandler(controller.Admin.requireLocalhost(controller.Admin.T911KeyRequestHandler)).ServeHTTP)
 	http.HandleFunc("/api/admin/tone-history-analyze", wrapHandler(controller.Admin.requireLocalhost(controller.Admin.ToneHistoryAnalyzeHandler)).ServeHTTP)
 	http.HandleFunc("/api/admin/tone-set-recent-calls", wrapHandler(controller.Admin.requireLocalhost(controller.Admin.ToneSetRecentCallsHandler)).ServeHTTP)
 	http.HandleFunc("/api/admin/unit-alias-suggestions", wrapHandler(controller.Admin.requireLocalhost(controller.Admin.UnitAliasSuggestionsHandler)).ServeHTTP)

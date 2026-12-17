@@ -52,9 +52,6 @@ export class RdioScannerAdminTalkgroupComponent implements OnInit, OnDestroy {
     @ViewChild('csvFileInput') csvFileInput?: ElementRef<HTMLInputElement>;
 
     importingToneSets = false;
-    syncingToneSets   = false;
-    syncToneSetsStatus = '';
-    syncSelectedIds   = new Set<string>();
 
     // Tone sets are collapsed by default to keep the talkgroup editor compact;
     // tracked by tone-set id so the expanded state survives add/remove reorders.
@@ -62,9 +59,6 @@ export class RdioScannerAdminTalkgroupComponent implements OnInit, OnDestroy {
 
     /** A/B vs long-tone exclusivity subscriptions, keyed by tone-set FormGroup. */
     private toneExclusiveSubs = new Map<FormGroup, Subscription>();
-    private forwardingSub?: Subscription;
-    static readonly defaultToneForwardURL = 'https://thinline911.com/api/tone-alert';
-
     private readonly abToneKeys = [
         'aToneFrequency', 'aToneMinDuration', 'aToneMaxDuration',
         'bToneFrequency', 'bToneMinDuration', 'bToneMaxDuration',
@@ -137,19 +131,11 @@ export class RdioScannerAdminTalkgroupComponent implements OnInit, OnDestroy {
 
         setTimeout(() => this.restoreSelectValuesIfCleared());
         this.wireAllToneSetExclusivity();
-        this.forwardingSub = this.form?.get('toneDownstreamEnabled')?.valueChanges.subscribe((on) => {
-            const url = this.form?.get('toneDownstreamURL');
-            if (on && url && !String(url.value || '').trim()) {
-                url.setValue(RdioScannerAdminTalkgroupComponent.defaultToneForwardURL);
-                url.markAsDirty();
-            }
-        });
     }
 
     ngOnDestroy(): void {
         this.stopToneAudio();
         this.clearToneExclusiveSubs();
-        this.forwardingSub?.unsubscribe();
     }
 
     private restoreSelectValuesIfCleared(): void {
@@ -300,6 +286,9 @@ export class RdioScannerAdminTalkgroupComponent implements OnInit, OnDestroy {
             geoLon: [toneSet?.geoLon ?? null],
             geoRadiusMiles: [toneSet?.geoRadiusMiles ?? null],
             locationContext: [toneSet?.locationContext ?? ''],
+            t911State: [toneSet?.t911Location?.state ?? ''],
+            t911County: [toneSet?.t911Location?.county ?? ''],
+            t911City: [toneSet?.t911Location?.city ?? ''],
             patterns: this.formBuilder.array(
                 ((toneSet as any)?.patterns || []).map((p: any) => this.adminService.newTonePatternForm(p)),
             ),
@@ -537,74 +526,8 @@ export class RdioScannerAdminTalkgroupComponent implements OnInit, OnDestroy {
             });
     }
 
-    allToneSetsForwardingEnabled(): boolean {
-        const controls = this.getToneSets().controls;
-        return controls.length > 0 && controls.every(c => c.get('downstreamEnabled')?.value === true);
-    }
-
-    setAllToneSetsForwarding(enabled: boolean): void {
-        this.getToneSets().controls.forEach(ctrl => {
-            ctrl.get('downstreamEnabled')?.setValue(enabled);
-        });
-    }
-
-    isToneSetSelected(id: string): boolean {
-        return this.syncSelectedIds.has(id);
-    }
-
-    toggleToneSetSelection(id: string, checked: boolean): void {
-        if (checked) {
-            this.syncSelectedIds.add(id);
-        } else {
-            this.syncSelectedIds.delete(id);
-        }
-    }
-
-    selectAllToneSets(): void {
-        const all = this.getToneSets().controls.every(c => this.syncSelectedIds.has(c.get('id')?.value));
-        if (all) {
-            // All already selected — deselect all (toggle behaviour)
-            this.syncSelectedIds.clear();
-        } else {
-            this.getToneSets().controls.forEach(c => {
-                const id = c.get('id')?.value;
-                if (id) this.syncSelectedIds.add(id);
-            });
-        }
-    }
-
-    syncToneSetsToDownstream(url: string, apiKey: string): void {
-        if (!url || this.syncingToneSets) return;
-
-        const toneSets = this.getToneSets().controls
-            .filter(c => this.syncSelectedIds.has(c.get('id')?.value))
-            .map(c => ({
-                id:    c.get('id')?.value    || '',
-                label: c.get('label')?.value || '',
-            }))
-            .filter(ts => ts.label);
-
-        if (toneSets.length === 0) {
-            this.snackBar.open('No tone sets selected to sync', '', { duration: 3000 });
-            return;
-        }
-
-        this.syncingToneSets    = true;
-        this.syncToneSetsStatus = '';
-
-        this.adminService.syncToneSets(url, apiKey, toneSets)
-            .pipe(finalize(() => { this.syncingToneSets = false; }))
-            .subscribe({
-                next: () => {
-                    this.syncToneSetsStatus = `✓ Synced ${toneSets.length} tone set${toneSets.length === 1 ? '' : 's'}`;
-                    this.snackBar.open('Tone sets synced to ThinLine 911', '', { duration: 4000 });
-                },
-                error: (err) => {
-                    const msg = err?.error?.error || 'Sync failed — check URL and API key';
-                    this.syncToneSetsStatus = `✗ ${msg}`;
-                    this.snackBar.open(msg, '', { duration: 5000 });
-                },
-            });
+    forwardedToneSetCount(): number {
+        return this.getToneSets().controls.filter(c => c.get('downstreamEnabled')?.value === true).length;
     }
 
     analyzeToneHistory(): void {
