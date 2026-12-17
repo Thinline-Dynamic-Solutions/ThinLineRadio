@@ -7,7 +7,7 @@
         <button type="button"
           class="weather-widget__zip-btn"
           (click)="startZipEdit()"
-          [matTooltip]="zipInput ? 'Change location (US ZIP or city)' : 'Set location (US ZIP or city)'">
+          [matTooltip]="zipInput ? 'Change weather location' : 'Set weather location'">
           {{ zipInput || 'Set location' }}
         </button>
       }
@@ -16,7 +16,7 @@
           class="weather-widget__zip-input"
           type="text"
           maxlength="80"
-          placeholder="ZIP or city"
+          placeholder="City, region, country or US ZIP"
           [(ngModel)]="zipInput"
           (blur)="saveZip()"
           (keydown)="onZipKeydown($event)"
@@ -30,7 +30,7 @@
 
   @if (!zipInput && !loading) {
     <div class="weather-widget__empty">
-      <span>Set a US ZIP code or a city, such as "London, UK", for your local forecast.</span>
+      <span>Set a city and country, such as "Mudgee, NSW, Australia", or a US ZIP code for your local forecast.</span>
     </div>
   }
 
