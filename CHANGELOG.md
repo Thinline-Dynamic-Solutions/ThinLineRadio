@@ -2,6 +2,13 @@
 
 ## Version 26.12.17 - Released December 16, 2026
 
+### Improved
+
+- **ThinLine 911 tone set locations**
+  - Systems start collapsed. Open a system to see its tone sets.
+  - Click a tone set, or its place, to set the location right under that row.
+  - **Location for all** opens under that talkgroup. A bulk location still opens above the list.
+
 ### Fixed
 
 - **Restart during call cleanup**

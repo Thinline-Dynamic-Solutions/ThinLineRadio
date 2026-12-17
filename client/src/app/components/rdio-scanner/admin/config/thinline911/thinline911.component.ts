@@ -107,9 +107,16 @@ export class RdioScannerAdminThinline911Component implements OnInit, OnDestroy {
 
   /** Rows the location panel will change, or null when it is closed. */
   locationFor: string[] | null = null;
+  /** Where the open location form is shown: a tone set, a talkgroup, or the bulk bar. */
+  locationAnchor = '';
   locState = '';
   locCounty = '';
   locCity = '';
+
+  /** Systems the admin opened. Systems start collapsed. */
+  private expandedSystems = new Set<number>();
+  /** Systems closed again while a search or filter is showing their tone sets. */
+  private collapsedWhileFiltered = new Set<number>();
 
   constructor(
     private http: HttpClient,
@@ -343,6 +350,44 @@ export class RdioScannerAdminThinline911Component implements OnInit, OnDestroy {
     this.cdr.markForCheck();
   }
 
+  private get filtering(): boolean {
+    return !!this.search.trim() || this.filter !== 'all';
+  }
+
+  systemOpen(sys: SystemGroup): boolean {
+    if (this.filtering) {
+      return !this.collapsedWhileFiltered.has(sys.id);
+    }
+    return this.expandedSystems.has(sys.id);
+  }
+
+  toggleSystem(id: number): void {
+    if (this.filtering) {
+      this.collapsedWhileFiltered.has(id) ? this.collapsedWhileFiltered.delete(id) : this.collapsedWhileFiltered.add(id);
+    } else {
+      this.expandedSystems.has(id) ? this.expandedSystems.delete(id) : this.expandedSystems.add(id);
+    }
+    this.cdr.markForCheck();
+  }
+
+  onSearch(): void {
+    this.collapsedWhileFiltered.clear();
+    this.refresh();
+  }
+
+  private openSystem(id: number): void {
+    this.expandedSystems.add(id);
+    this.collapsedWhileFiltered.delete(id);
+  }
+
+  needsLocationCount(sys: SystemGroup): number {
+    return this.talkgroupRows(sys).filter(r => r.forward && !this.hasLocation(r)).length;
+  }
+
+  locationOpenFor(anchor: string): boolean {
+    return !!this.locationFor && this.locationAnchor === anchor;
+  }
+
   private matches(r: T911ToneSetRow, f: Filter): boolean {
     switch (f) {
       case 'forwarded': return r.forward;
@@ -354,6 +399,7 @@ export class RdioScannerAdminThinline911Component implements OnInit, OnDestroy {
 
   setFilter(f: Filter): void {
     this.filter = f;
+    this.collapsedWhileFiltered.clear();
     this.refresh();
   }
 
@@ -440,7 +486,7 @@ export class RdioScannerAdminThinline911Component implements OnInit, OnDestroy {
     }
   }
 
-  openLocation(rows: T911ToneSetRow[]): void {
+  openLocation(rows: T911ToneSetRow[], anchor = 'bulk'): void {
     if (!rows.length) {
       return;
     }
@@ -450,12 +496,15 @@ export class RdioScannerAdminThinline911Component implements OnInit, OnDestroy {
     this.locCounty = sameAll ? first?.county || '' : '';
     this.locCity = sameAll ? first?.city || '' : '';
     this.locationFor = rows.map(r => this.key(r));
+    this.locationAnchor = anchor;
+    rows.forEach(r => this.openSystem(r.systemId));
     void this.loadPlaces();
     this.cdr.markForCheck();
+    setTimeout(() => document.getElementById('t911-location-form')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }));
   }
 
   openLocationForSelected(): void {
-    this.openLocation(this.selectedRows());
+    this.openLocation(this.selectedRows(), 'bulk');
   }
 
   get locCounties(): string[] {
@@ -486,11 +535,13 @@ export class RdioScannerAdminThinline911Component implements OnInit, OnDestroy {
     const location = clear ? null : { state: this.locState, county: this.locCounty, city: this.locCity.trim() };
     this.rows.filter(r => keys.has(this.key(r))).forEach(r => this.change(r, { location }));
     this.locationFor = null;
+    this.locationAnchor = '';
     this.refresh();
   }
 
   closeLocation(): void {
     this.locationFor = null;
+    this.locationAnchor = '';
     this.cdr.markForCheck();
   }
 

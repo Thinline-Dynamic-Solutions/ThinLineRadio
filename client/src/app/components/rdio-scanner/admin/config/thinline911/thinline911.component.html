@@ -100,13 +100,13 @@
     <div class="toolbar">
       <mat-form-field appearance="outline" class="search" subscriptSizing="dynamic">
         <mat-icon matPrefix>search</mat-icon>
-        <input matInput placeholder="Search tone sets, talkgroups, places" [(ngModel)]="search" (ngModelChange)="refresh()" autocomplete="off">
+        <input matInput placeholder="Search tone sets, talkgroups, places" [(ngModel)]="search" (ngModelChange)="onSearch()" autocomplete="off">
         @if (search) {
-          <button mat-icon-button matSuffix type="button" (click)="search = ''; refresh()"><mat-icon>close</mat-icon></button>
+          <button mat-icon-button matSuffix type="button" (click)="search = ''; onSearch()"><mat-icon>close</mat-icon></button>
         }
       </mat-form-field>
       <mat-form-field appearance="outline" class="system" subscriptSizing="dynamic">
-        <mat-select [(ngModel)]="systemId" (selectionChange)="refresh()">
+        <mat-select [(ngModel)]="systemId" (selectionChange)="onSearch()">
           <mat-option value="all">All systems</mat-option>
           @for (s of systems; track s.id) {
             <mat-option [value]="s.id">{{ s.label }}</mat-option>
@@ -133,13 +133,12 @@
       </div>
     }
 
-    <!-- Location panel -->
-    @if (locationFor) {
-      <section class="card location-panel">
+    <ng-template #locationForm>
+      <section class="card location-panel" id="t911-location-form">
         <div class="card-head">
           <div class="card-title">
             <mat-icon>place</mat-icon>
-            <span>Location for {{ locationFor.length }} tone set{{ locationFor.length === 1 ? '' : 's' }}</span>
+            <span>Location for {{ locationFor?.length }} tone set{{ locationFor?.length === 1 ? '' : 's' }}</span>
           </div>
           <button mat-icon-button type="button" (click)="closeLocation()" matTooltip="Close"><mat-icon>close</mat-icon></button>
         </div>
@@ -187,6 +186,10 @@
           <button mat-raised-button color="primary" type="button" [disabled]="!locState || !locCounty" (click)="applyLocation()">Apply</button>
         </div>
       </section>
+    </ng-template>
+
+    @if (locationOpenFor('bulk')) {
+      <ng-container [ngTemplateOutlet]="locationForm"></ng-container>
     }
 
     <!-- List -->
@@ -202,44 +205,59 @@
     }
 
     @for (sys of groups; track sys.id) {
-      <section class="system-group">
+      <section class="system-group" [class.is-collapsed]="!systemOpen(sys)">
         <div class="system-head">
           <mat-checkbox [checked]="allSelected(talkgroupRows(sys))" [indeterminate]="someSelected(talkgroupRows(sys))"
-            (change)="toggleRows(talkgroupRows(sys))"></mat-checkbox>
-          <span class="system-label">{{ sys.label }}</span>
-          <span class="muted">{{ sys.count }} tone set{{ sys.count === 1 ? '' : 's' }}</span>
+            (click)="$event.stopPropagation()" (change)="toggleRows(talkgroupRows(sys))"></mat-checkbox>
+          <button type="button" class="system-toggle" (click)="toggleSystem(sys.id)" [attr.aria-expanded]="systemOpen(sys)">
+            <mat-icon>{{ systemOpen(sys) ? 'expand_more' : 'chevron_right' }}</mat-icon>
+            <span class="system-label">{{ sys.label }}</span>
+            <span class="muted">{{ sys.count }} tone set{{ sys.count === 1 ? '' : 's' }}</span>
+            @if (needsLocationCount(sys)) {
+              <span class="needs">{{ needsLocationCount(sys) }} need{{ needsLocationCount(sys) === 1 ? 's' : '' }} a location</span>
+            }
+          </button>
         </div>
 
-        @for (tg of sys.talkgroups; track tg.key) {
-          <div class="talkgroup">
-            <div class="talkgroup-head">
-              <mat-checkbox [checked]="allSelected(tg.rows)" [indeterminate]="someSelected(tg.rows)"
-                (change)="toggleRows(tg.rows)"></mat-checkbox>
-              <span class="tg-label">{{ tg.label }}</span>
-              <span class="tg-ref">TG {{ tg.ref }}</span>
-              <span class="spacer"></span>
-              <button mat-button type="button" class="small" (click)="openLocation(tg.rows)">
-                <mat-icon>place</mat-icon>Location for all
-              </button>
-            </div>
-
-            @for (row of tg.rows; track key(row)) {
-              <div class="tone-row" [class.is-selected]="isSelected(row)" [class.is-off]="!row.forward">
-                <mat-checkbox [checked]="isSelected(row)" (change)="toggleRow(row)"></mat-checkbox>
-                <div class="tone-name">
-                  {{ row.label }}
-                  @if (isEdited(row)) { <span class="edited" matTooltip="Not saved yet">•</span> }
-                </div>
-                <button type="button" class="place" (click)="openLocation([row])"
-                  [class.missing]="!hasLocation(row)" [class.needed]="row.forward && !hasLocation(row)">
-                  <mat-icon>{{ hasLocation(row) ? 'place' : 'location_off' }}</mat-icon>
-                  <span>{{ hasLocation(row) ? placeText(row) : (row.forward ? 'Needs a location' : 'No location') }}</span>
+        @if (systemOpen(sys)) {
+          @for (tg of sys.talkgroups; track tg.key) {
+            <div class="talkgroup">
+              <div class="talkgroup-head">
+                <mat-checkbox [checked]="allSelected(tg.rows)" [indeterminate]="someSelected(tg.rows)"
+                  (change)="toggleRows(tg.rows)"></mat-checkbox>
+                <span class="tg-label">{{ tg.label }}</span>
+                <span class="tg-ref">TG {{ tg.ref }}</span>
+                <span class="spacer"></span>
+                <button mat-button type="button" class="small" (click)="openLocation(tg.rows, 'tg:' + tg.key)">
+                  <mat-icon>place</mat-icon>Location for all
                 </button>
-                <mat-slide-toggle [checked]="row.forward" (change)="toggleForward(row)"
-                  [matTooltip]="row.forward ? 'Sent to ThinLine 911' : 'Not sent to ThinLine 911'"></mat-slide-toggle>
               </div>
-            }
-          </div>
+
+              @if (locationOpenFor('tg:' + tg.key)) {
+                <ng-container [ngTemplateOutlet]="locationForm"></ng-container>
+              }
+
+              @for (row of tg.rows; track key(row)) {
+                <div class="tone-row" [class.is-selected]="isSelected(row)" [class.is-off]="!row.forward">
+                  <mat-checkbox [checked]="isSelected(row)" (change)="toggleRow(row)"></mat-checkbox>
+                  <button type="button" class="tone-name" (click)="openLocation([row], 'row:' + key(row))">
+                    {{ row.label }}
+                    @if (isEdited(row)) { <span class="edited" matTooltip="Not saved yet">•</span> }
+                  </button>
+                  <button type="button" class="place" (click)="openLocation([row], 'row:' + key(row))"
+                    [class.missing]="!hasLocation(row)" [class.needed]="row.forward && !hasLocation(row)">
+                    <mat-icon>{{ hasLocation(row) ? 'place' : 'location_off' }}</mat-icon>
+                    <span>{{ hasLocation(row) ? placeText(row) : (row.forward ? 'Needs a location' : 'No location') }}</span>
+                  </button>
+                  <mat-slide-toggle [checked]="row.forward" (change)="toggleForward(row)"
+                    [matTooltip]="row.forward ? 'Sent to ThinLine 911' : 'Not sent to ThinLine 911'"></mat-slide-toggle>
+                </div>
+                @if (locationOpenFor('row:' + key(row))) {
+                  <ng-container [ngTemplateOutlet]="locationForm"></ng-container>
+                }
+              }
+            </div>
+          }
         }
       </section>
     }
