@@ -375,12 +375,29 @@ func TestNextKeyupSplitsOffBeforeTheEarlierCallDecides(t *testing.T) {
 	if !core.readyLocked(group) {
 		t.Fatal("the earlier call can decide right away")
 	}
+	// A site still holding the earlier TG must not block splitting the next
+	// key-up, or a 1–2s site skew keeps the next unit glued until expire.
 	stillRecording := siteMember(2, 0, 48_740, 0)
 	stillRecording.ready = false
-	group.members = append(group.members, stillRecording, open)
-	if core.splitLaterKeyupLocked(group) != nil {
-		t.Fatal("wait while a copy of the earlier call is still recording")
+	openAgain := siteMember(1, 7890442, 52_405, 0)
+	openAgain.ready = false
+	group.members = append(group.members, stillRecording, openAgain)
+	split := core.splitLaterKeyupLocked(group)
+	if split == nil || len(split.members) != 1 || split.members[0] != openAgain {
+		t.Fatal("the next key-up still splits while a same-TX holder is open")
 	}
+	if stillRecording.cancelled || !containsMember(group.members, stillRecording) {
+		t.Fatal("the still-recording same-TX copy stays with the earlier call")
+	}
+}
+
+func containsMember(members []*coreMember, want *coreMember) bool {
+	for _, m := range members {
+		if m == want {
+			return true
+		}
+	}
+	return false
 }
 
 func TestNextUnitStartingEarlyPlays(t *testing.T) {
@@ -528,78 +545,84 @@ func TestCleanerCopyWinsWhenEquallyLong(t *testing.T) {
 
 // 78 FD DISP 15:57 Dec 15: Weathersfield 41/42 tones, then the dispatch from
 // 57:20.2 was ready at two sites by 57:28. A third recording on 770.0562 never
-// reported ready, held the call until 59:15, and the tones alerted without voice.
+// reported ready. Same-TX open copies are no longer killed on a short timer
+// (that chopped live traffic); a truly stuck copy clears at coreOpenLimit.
 func stuckDispatchGroup(readyAgo time.Duration) (*coreGroup, *coreMember, *coreMember) {
 	readyAt := time.Now().Add(-readyAgo)
 	first := siteMember(1, 7890442, 20_203, 8460)
 	first.recordingId, first.readyAt = "852.5875", readyAt
+	first.quality, first.frames = 98, 423
 	second := siteMember(2, 7890442, 20_250, 8400)
 	second.recordingId, second.readyAt = "772.0312", readyAt
+	second.quality, second.frames = 97, 420
 	stuck := siteMember(1, 7890442, 20_300, 0)
 	stuck.recordingId, stuck.frequency = "15c83ae7", 770_056_200
+	stuck.opened = time.Now().Add(-readyAgo)
 	return &coreGroup{members: []*coreMember{first, second, stuck}}, first, stuck
 }
 
-func TestStuckCopyDoesNotHoldAReadyCall(t *testing.T) {
+func TestOpenSiblingIsNotKilledAfterAnotherCopyReady(t *testing.T) {
 	core := &coreCoordinator{}
-	group, _, stuck := stuckDispatchGroup(coreOpenAfterReady + time.Second)
+	group, _, stuck := stuckDispatchGroup(30 * time.Second)
 	core.groups = []*coreGroup{group}
 	if core.readyLocked(group) {
-		t.Fatal("the open copy holds the call until released")
+		t.Fatal("the open copy holds the call until it finishes or expires")
 	}
 	released, wait := core.releaseOpenLocked(group, time.Now())
-	if len(released) != 1 || released[0].recordingId != "15c83ae7" || wait != 0 || !stuck.cancelled {
-		t.Fatal("a copy still open well after the others were ready is released")
+	if len(released) != 0 || wait != 0 || stuck.cancelled {
+		t.Fatal("an open same-TG copy must not be cancelled because another freq finished")
+	}
+}
+
+func TestStuckCopyExpiresAtOpenLimit(t *testing.T) {
+	core := &coreCoordinator{}
+	group, _, stuck := stuckDispatchGroup(time.Second)
+	stuck.opened = time.Now().Add(-coreOpenLimit - time.Second)
+	core.groups = []*coreGroup{group}
+	pending := core.expireOpenLocked(time.Now())
+	if len(pending) != 1 || !stuck.cancelled {
+		t.Fatal("a recording open past coreOpenLimit is released")
 	}
 	if !core.readyLocked(group) {
-		t.Fatal("the ready copies upload once the stuck one is released")
+		t.Fatal("the ready copies upload once the stuck one expires")
 	}
 }
 
-func TestOpenCopyGetsABriefChanceToFinish(t *testing.T) {
+func TestNextKeyupSplitsWhileSiblingStillOpen(t *testing.T) {
 	core := &coreCoordinator{}
-	group, _, stuck := stuckDispatchGroup(2 * time.Second)
-	core.groups = []*coreGroup{group}
-	released, wait := core.releaseOpenLocked(group, time.Now())
-	if len(released) != 0 || stuck.cancelled {
-		t.Fatal("a copy that may still report ready is waited on briefly")
-	}
-	if wait <= 0 || wait > coreOpenAfterReady {
-		t.Fatalf("the call is checked again when the wait runs out, got %v", wait)
-	}
-}
-
-func TestNextKeyupIsNotReleasedWithAStuckCopy(t *testing.T) {
-	core := &coreCoordinator{}
-	group, _, stuck := stuckDispatchGroup(coreOpenAfterReady + time.Second)
+	group, _, stuck := stuckDispatchGroup(30 * time.Second)
 	next := siteMember(2, 7890442, 30_000, 0)
 	next.recordingId = "next-keyup"
 	group.members = append(group.members, next)
 	core.groups = []*coreGroup{group}
 	released, _ := core.releaseOpenLocked(group, time.Now())
-	if len(released) != 1 || !stuck.cancelled || next.cancelled {
-		t.Fatal("only the copy inside the ready transmission is released")
+	if len(released) != 0 || stuck.cancelled || next.cancelled {
+		t.Fatal("open copies stay until ready, cancel, supersede, or expire")
 	}
 	if split := core.splitLaterKeyupLocked(group); split == nil || split.members[0] != next {
 		t.Fatal("the next key-up becomes its own call")
 	}
 }
 
-func TestStuckCopyDoesNotHoldAnOrdinaryUpload(t *testing.T) {
+func TestStuckOrdinaryUploadExpiresAtOpenLimit(t *testing.T) {
 	core := &coreCoordinator{}
 	stuck := siteMember(1, 7890442, 20_300, 0)
+	stuck.opened = time.Now().Add(-coreOpenLimit - time.Second)
 	group := &coreGroup{
 		members:    []*coreMember{stuck},
 		ordinary:   &Call{Timestamp: time.UnixMilli(20_200)},
 		ordinaryMs: 8000,
-		ordinaryAt: time.Now().Add(-coreOpenAfterReady - time.Second),
+		ordinaryAt: time.Now().Add(-time.Minute),
 	}
 	core.groups = []*coreGroup{group}
-	if released, _ := core.releaseOpenLocked(group, time.Now()); len(released) != 1 || !stuck.cancelled {
-		t.Fatal("an ordinary upload is not held by a copy that never finishes")
+	if released, _ := core.releaseOpenLocked(group, time.Now()); len(released) != 0 || stuck.cancelled {
+		t.Fatal("releaseOpen must not cancel an open copy for an ordinary upload")
+	}
+	if pending := core.expireOpenLocked(time.Now()); len(pending) != 1 || !stuck.cancelled {
+		t.Fatal("a hung copy still clears at coreOpenLimit")
 	}
 	if !core.readyLocked(group) {
-		t.Fatal("the ordinary upload is stored once the stuck copy is released")
+		t.Fatal("the ordinary upload is stored once the stuck copy expires")
 	}
 }
 
@@ -610,6 +633,64 @@ func TestNoReadyCopyMeansNothingToRelease(t *testing.T) {
 	group := &coreGroup{members: []*coreMember{open}}
 	if released, wait := core.releaseOpenLocked(group, time.Now()); len(released) != 0 || wait != 0 || open.cancelled {
 		t.Fatal("a long transmission nobody has finished is still waited on")
+	}
+}
+
+// 78 FD DISP 15:44 Dec 17: weak 852.0500 finished first; better freqs were still
+// open and would have reported ready ~12s later. Cancelling them shipped garbage.
+func TestWeakEarlyReadyDoesNotKillOpenBetterFreqs(t *testing.T) {
+	core := &coreCoordinator{}
+	weak := siteMember(1, 7890442, 11_470, 2340)
+	weak.recordingId, weak.frequency = "852.0500", 852_050_000
+	weak.quality, weak.frames, weak.readyAt = 32, 117, time.Now().Add(-11*time.Second)
+	openA := siteMember(1, 7890442, 11_497, 0)
+	openA.recordingId, openA.frequency = "853.0875", 853_087_500
+	openB := siteMember(1, 7890442, 11_588, 0)
+	openB.recordingId, openB.frequency = "852.1750", 852_175_000
+	openC := siteMember(1, 7890442, 11_611, 0)
+	openC.recordingId, openC.frequency = "855.5375", 855_537_500
+	group := &coreGroup{members: []*coreMember{weak, openA, openB, openC}}
+	core.groups = []*coreGroup{group}
+
+	released, _ := core.releaseOpenLocked(group, time.Now())
+	if len(released) != 0 || openA.cancelled || openB.cancelled || openC.cancelled {
+		t.Fatal("better freqs still open must not be cancelled after a weak early ready")
+	}
+
+	for _, m := range []*coreMember{openA, openB, openC} {
+		m.ready = true
+		m.durationMs = 5400
+		m.quality, m.frames = 93, 270
+		m.readyAt = time.Now()
+	}
+	winner := core.winnerLocked(group)
+	if winner == nil || winner.recordingId == "852.0500" || winner.quality < 90 {
+		t.Fatal("once the open freqs finish, a high-quality copy must win")
+	}
+}
+
+// One site ends early while others still hold the TG through a late "copy".
+func TestEarlyEndDoesNotKillHoldersStillRecording(t *testing.T) {
+	core := &coreCoordinator{}
+	early := siteMember(1, 7890442, 10_000, 5000)
+	early.recordingId, early.frequency = "early", 852_175_000
+	early.quality, early.frames, early.readyAt = 95, 250, time.Now().Add(-45*time.Second)
+	holder := siteMember(1, 7890442, 10_050, 0)
+	holder.recordingId, holder.frequency = "holder", 853_087_500
+	holder.opened = time.Now().Add(-45 * time.Second)
+	group := &coreGroup{members: []*coreMember{early, holder}}
+	core.groups = []*coreGroup{group}
+
+	if released, _ := core.releaseOpenLocked(group, time.Now()); len(released) != 0 || holder.cancelled {
+		t.Fatal("a holder still open 45s after another freq ended must keep recording")
+	}
+
+	holder.ready = true
+	holder.durationMs = 50_000
+	holder.quality, holder.frames = 96, 2500
+	holder.readyAt = time.Now()
+	if winner := core.winnerLocked(group); winner == nil || winner.recordingId != "holder" {
+		t.Fatal("the longer holder copy that caught the rest of the air wins")
 	}
 }
 

@@ -7,8 +7,9 @@ const STORAGE_KEY = 'tlr-priority-play-channels';
 export type PriorityPlayLevel = 0 | 1 | 2 | 3 | 4;
 
 /**
- * User-side priority queue ordering (#335, expanded #380).
- * Higher levels play ahead of lower ones without interrupting the current call.
+ * User-side priority queue ordering (#335, expanded #380 / #391).
+ * Higher levels sort ahead of lower ones in the queue. P1+ also cuts a
+ * lower-priority call that is already playing; the interrupted call resumes after.
  */
 @Injectable({ providedIn: 'root' })
 export class PriorityPlayService {

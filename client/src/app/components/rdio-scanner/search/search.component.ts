@@ -253,6 +253,10 @@ export class RdioScannerSearchComponent implements AfterViewInit, OnDestroy {
     private formChangeTimeout: any = null; // Debounce timer for form changes
     private isExecutingFormChange = false; // Guard to prevent multiple simultaneous form change executions
     private lastRequestId: string | null = null; // Track last request to prevent duplicates
+    /** Interval that soft-refreshes the first archive page while the panel is open (#395). */
+    private autoRefreshTimer: ReturnType<typeof setInterval> | null = null;
+    /** True while an auto-refresh LCL is in flight — merge new rows instead of clearing. */
+    private pendingAutoRefresh = false;
     /**
      * Watchdog timer that force-clears `resultsPending` if the WS response
      * never arrives (e.g. server dropped the message due to a full Send
@@ -373,6 +377,9 @@ export class RdioScannerSearchComponent implements AfterViewInit, OnDestroy {
 
     ngAfterViewInit(): void {
         this.refreshLoadMoreObserver();
+        // Keep the archive list current while open (#395): soft-refresh the first
+        // page every 20s when not pinned to a calendar day.
+        this.autoRefreshTimer = setInterval(() => this.autoRefreshArchive(), 20_000);
     }
 
     /** Reset the archive results scroll viewport. */
@@ -388,7 +395,13 @@ export class RdioScannerSearchComponent implements AfterViewInit, OnDestroy {
         this.loadMoreObserver?.disconnect();
         this.loadMoreObserver = undefined;
         this.eventSubscription.unsubscribe();
-        
+        this.savePrefs();
+
+        if (this.autoRefreshTimer) {
+            clearInterval(this.autoRefreshTimer);
+            this.autoRefreshTimer = null;
+        }
+
         // Clean up debounce timeout
         if (this.formChangeTimeout) {
             clearTimeout(this.formChangeTimeout);
@@ -953,6 +966,7 @@ export class RdioScannerSearchComponent implements AfterViewInit, OnDestroy {
 
     searchCalls(): void {
         if (this.livefeedPlayback) {
+            this.pendingAutoRefresh = false;
             return;
         }
 
@@ -1078,7 +1092,10 @@ export class RdioScannerSearchComponent implements AfterViewInit, OnDestroy {
         this.lastRequestId = requestId;
         this.resultsPending = true;
         this.armResultsWatchdog();
-        this.form.disable();
+        // Soft auto-refresh keeps filters usable while the first page reloads (#395).
+        if (!this.pendingAutoRefresh) {
+            this.form.disable();
+        }
 
         this.rdioScannerService.searchCalls(options);
     }
@@ -1100,6 +1117,7 @@ export class RdioScannerSearchComponent implements AfterViewInit, OnDestroy {
             this.resultsPending = false;
             this.loadingMore = false;
             this.isExecutingFormChange = false;
+            this.pendingAutoRefresh = false;
             this.lastRequestId = null;
             try { this.form.enable(); } catch { /* form may already be enabled */ }
             this.ngChangeDetectorRef.detectChanges();
@@ -1173,24 +1191,42 @@ export class RdioScannerSearchComponent implements AfterViewInit, OnDestroy {
             if (this.playbackList && this.playbackList.results) {
                 // Get the offset from the options (handles pre-fetched batches)
                 const batchOffset = this.playbackList.options?.offset ?? 0;
+                const mergingAutoRefresh = this.pendingAutoRefresh && batchOffset === 0;
+                this.pendingAutoRefresh = false;
 
-                if (batchOffset === 0) {
+                if (batchOffset === 0 && !mergingAutoRefresh) {
                     this.accumulatedResults = [];
                     this.loadedOffsets.clear();
                 }
 
                 this.loadedOffsets.add(batchOffset);
                 this.hasMoreResults = !!this.playbackList.hasMore;
-                for (let i = 0; i < this.playbackList.results.length; i++) {
-                    const insertIndex = batchOffset + i;
-                    if (insertIndex >= this.accumulatedResults.length) {
-                        this.accumulatedResults.push(this.playbackList.results[i]);
-                    } else {
-                        this.accumulatedResults[insertIndex] = this.playbackList.results[i];
+
+                if (mergingAutoRefresh) {
+                    // Prepend only rows the open list does not already have (#395).
+                    const have = new Set(
+                        this.accumulatedResults.map((c) => c?.id).filter((id): id is number => id != null),
+                    );
+                    const fresh = this.playbackList.results.filter(
+                        (c) => c?.id != null && !have.has(c.id),
+                    );
+                    if (fresh.length > 0) {
+                        this.accumulatedResults = [...fresh, ...this.accumulatedResults];
+                    }
+                } else {
+                    for (let i = 0; i < this.playbackList.results.length; i++) {
+                        const insertIndex = batchOffset + i;
+                        if (insertIndex >= this.accumulatedResults.length) {
+                            this.accumulatedResults.push(this.playbackList.results[i]);
+                        } else {
+                            this.accumulatedResults[insertIndex] = this.playbackList.results[i];
+                        }
                     }
                 }
 
                 this.syncPlaybackListToService();
+            } else {
+                this.pendingAutoRefresh = false;
             }
 
             this.resultsPending = false;
@@ -1364,19 +1400,26 @@ export class RdioScannerSearchComponent implements AfterViewInit, OnDestroy {
             if (idx >= 0) this.form.get('favorite')?.setValue(idx, { emitEvent: false });
         }
 
-        // After config-dependent restoration is in place, kick a search so the
-        // table populates without requiring the user to click anything.
-        const restoredTalkgroups: number[] = Array.isArray(this.form.value.talkgroups)
-            ? this.form.value.talkgroups
-            : [];
-        if (
-            patch['system'] !== undefined ||
-            restoredTalkgroups.length > 0 ||
-            this.form.value.favorite >= 0 ||
-            this.selectedDate
-        ) {
-            this.searchCalls();
+        // Always re-run search after restoring prefs so a tab remount shows the
+        // same filtered list without another click (#395 / #185).
+        this.searchCalls();
+    }
+
+    /**
+     * Soft-refresh the first archive page while filters stay put. Skipped when
+     * the user pinned a calendar day (historical browse) or a search is busy.
+     */
+    private autoRefreshArchive(): void {
+        if (this.resultsPending || this.loadingMore || this.isExecutingFormChange) {
+            return;
         }
+        if (this.selectedDate || !this.config) {
+            return;
+        }
+        this.pendingAutoRefresh = true;
+        this.offset = 0;
+        this.lastRequestId = null;
+        this.searchCalls();
     }
 
     /** Same tag-tinted row background as Current call history. */

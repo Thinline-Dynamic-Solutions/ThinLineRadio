@@ -1,5 +1,21 @@
 # Change log
 
+## Version 26.12.19 - Released December 17, 2026
+
+### Fixed
+
+- **Core multi-site copy selection**
+  - A site that finished early no longer cancels other freqs still holding the same talkgroup after 10 seconds. Sites that are a second or two apart, or one path that drops while others keep recording (including a late “copy”), stay open until they finish, cancel, restart on the same frequency, or hit the two-minute hang limit.
+  - The next key-up can still split off while a same-transmission holder is open, so a stuck mid-call copy does not glue the following unit for two minutes.
+
+- **Priority play resume (#391, #392)**
+  - P1 / P2 / P3 cut a lower-priority call that is already playing. The interrupted call goes back on the queue and plays after the higher-priority one.
+  - Interrupted calls show in Recent when they are cut off, so they are not missing from the activity list.
+
+- **Archive search (#395)**
+  - While Search archive is open without a calendar day filter, the first page soft-refreshes about every 20 seconds and prepends new calls so the list stays current.
+  - Filters are saved when leaving the panel and restored when it opens again, then the search runs so you do not need to click again after switching tabs.
+
 ## Version 26.12.18 - Released December 16, 2026
 
 ### Improved

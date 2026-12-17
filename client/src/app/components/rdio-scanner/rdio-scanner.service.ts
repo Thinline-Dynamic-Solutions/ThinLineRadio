@@ -783,13 +783,18 @@ export class RdioScannerService implements OnDestroy {
             return;
         }
 
+        // Archive / "play now" jumps the queue. Live priority levels: 0 off,
+        // 1 Std, 2 P1, 3 P2, 4 P3. Higher numbers sort ahead of lower ones.
+        const incomingLevel = options?.priority
+            ? 99
+            : this.priorityPlayService.getLevel(call.system, call.talkgroup);
+
         if (options?.priority) {
             this.callQueue.unshift(call);
 
-        } else if (this.priorityPlayService.getLevel(call.system, call.talkgroup) > 0) {
-            const callLevel = this.priorityPlayService.getLevel(call.system, call.talkgroup);
+        } else if (incomingLevel > 0) {
             const insertAt = this.callQueue.findIndex(
-                (queued) => this.priorityPlayService.getLevel(queued.system, queued.talkgroup) < callLevel,
+                (queued) => this.priorityPlayService.getLevel(queued.system, queued.talkgroup) < incomingLevel,
             );
             if (insertAt === -1) {
                 this.callQueue.push(call);
@@ -800,6 +805,26 @@ export class RdioScannerService implements OnDestroy {
             this.callQueue.push(call);
         }
 
+        // P1+ cuts a lower-priority call already playing; the interrupted call
+        // goes back on the queue to finish after (#391). The console moves it
+        // into Recent when play() emits the higher-priority call (#392).
+        const playing = this.call;
+        if (
+            playing &&
+            !this.livefeedPaused &&
+            this.livefeedMode === RdioScannerLivefeedMode.Online &&
+            incomingLevel >= 2
+        ) {
+            const playingLevel = this.priorityPlayService.getLevel(playing.system, playing.talkgroup);
+            if (incomingLevel > playingLevel) {
+                this.callQueue = this.callQueue.filter((c) => c !== call && c !== playing);
+                this.callQueue.unshift(playing);
+                this.callQueue.unshift(call);
+                this.preemptPlayingCall();
+                return;
+            }
+        }
+
         if (this.audioSource || this.call || this.livefeedPaused || this.skipDelay) {
             this.emitEvent({
                 queue: this.livefeedMode === RdioScannerLivefeedMode.Online ? this.callQueue.length : this.getPlaybackQueueCount(),
@@ -808,6 +833,34 @@ export class RdioScannerService implements OnDestroy {
         } else {
             this.play();
         }
+    }
+
+    /**
+     * Stop the current call's audio without emitting, then play the front of
+     * the queue. Leaving the console's `call` set until play() emits the next
+     * one puts the interrupted transmission in Recent history.
+     */
+    private preemptPlayingCall(): void {
+        if (this.skipDelay) {
+            this.skipDelay.unsubscribe();
+            this.skipDelay = undefined;
+        }
+        if (this.audioSource) {
+            this.audioSource.onended = null;
+            try {
+                this.audioSource.stop();
+            } catch {
+                // already stopped
+            }
+            this.audioSource.disconnect();
+            this.audioSource = undefined;
+            this.audioSourceStartTime = NaN;
+        }
+        if (this.call) {
+            this.callPrevious = this.call;
+            this.call = undefined;
+        }
+        this.play();
     }
 
     replay(): void {

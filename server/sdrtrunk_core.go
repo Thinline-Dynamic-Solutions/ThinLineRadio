@@ -15,11 +15,6 @@ const coreLongerByMs int64 = 500
 // treated as cancelled, so a lost message cannot hold its talkgroup open.
 const coreOpenLimit = 2 * time.Minute
 
-// Every site hears the same air, so a copy of a transmission still open this
-// long after another site's copy finished lost its ready or cancel. Waiting on
-// it for coreOpenLimit made tones alert without their voice.
-const coreOpenAfterReady = 10 * time.Second
-
 // A site's receiver records one call at a time on a frequency. A new recording
 // starting this long after one still open on the same frequency means the open
 // one ended without a ready or cancel.
@@ -844,6 +839,8 @@ func (core *coreCoordinator) splitBackToBackLocked(group *coreGroup) *coreGroup 
 // splitLaterKeyupLocked moves recordings still in progress that started after
 // every finished copy ended into their own call. Without a radio id, a late
 // receiver's copy can end a few milliseconds into the next key-up.
+// Open copies that started inside the finished span stay with this call (sites
+// still holding the TG); they no longer block splitting the next key-up.
 func (core *coreCoordinator) splitLaterKeyupLocked(group *coreGroup) *coreGroup {
 	if group == nil || len(group.members) < 2 {
 		return nil
@@ -867,7 +864,8 @@ func (core *coreCoordinator) splitLaterKeyupLocked(group *coreGroup) *coreGroup 
 			continue
 		}
 		if member.startMs <= 0 || member.startMs < end-coreHandoffSlop {
-			return nil
+			kept = append(kept, member)
+			continue
 		}
 		moved = append(moved, member)
 	}
@@ -880,63 +878,14 @@ func (core *coreCoordinator) splitLaterKeyupLocked(group *coreGroup) *coreGroup 
 	return next
 }
 
-// releaseOpenLocked cancels copies still open coreOpenAfterReady after another
-// copy of the same transmission was ready (a site's or an ordinary upload), and
-// returns them to discard.
-// Copies that started after the ready ones ended are the next key-up and stay.
-// While the limit has not passed, wait is how long is left.
+// releaseOpenLocked used to cancel same-transmission copies still open a few
+// seconds after another site went ready. That killed live traffic when sites
+// were a second or two apart, or one freq dropped early while others still held
+// the TG (long TX, dispatcher "copy"). Dead recordings clear via supersedeLocked,
+// call.cancelled, and expireOpenLocked (coreOpenLimit). Kept as a hook so
+// schedule's call site stays stable.
 func (core *coreCoordinator) releaseOpenLocked(group *coreGroup, now time.Time) (released []coreMember, wait time.Duration) {
-	if group == nil {
-		return nil, 0
-	}
-	var firstReady time.Time
-	var end int64
-	if group.ordinary != nil {
-		firstReady = group.ordinaryAt
-		if start := group.ordinary.Timestamp.UnixMilli(); start > 0 && group.ordinaryMs > 0 {
-			end = start + group.ordinaryMs
-		}
-	}
-	for _, member := range group.members {
-		if !member.ready || member.cancelled || member.failed {
-			continue
-		}
-		if !member.readyAt.IsZero() && (firstReady.IsZero() || member.readyAt.Before(firstReady)) {
-			firstReady = member.readyAt
-		}
-		if member.startMs > 0 && member.durationMs > 0 {
-			if e := member.startMs + member.durationMs; e > end {
-				end = e
-			}
-		}
-	}
-	if firstReady.IsZero() {
-		return nil, 0
-	}
-	var stuck []*coreMember
-	for _, member := range group.members {
-		if member.ready || member.cancelled || member.failed {
-			continue
-		}
-		if end > 0 && member.startMs > 0 && member.startMs >= end-coreHandoffSlop {
-			continue
-		}
-		stuck = append(stuck, member)
-	}
-	if len(stuck) == 0 {
-		return nil, 0
-	}
-	if left := coreOpenAfterReady - now.Sub(firstReady); left > 0 {
-		return nil, left
-	}
-	for _, member := range stuck {
-		log.Printf("core: recording %s from %s on %.4fMHz still open %ds after another copy was ready, not waiting for it",
-			member.recordingId, core.siteName(member.keyId), float64(member.frequency)/1e6, int(now.Sub(firstReady).Seconds()))
-		member.cancelled = true
-		released = append(released, *member)
-	}
-	group.updated = now
-	return released, 0
+	return nil, 0
 }
 
 // pendingAfter reports whether a call on the talkgroup that started after the
