@@ -246,7 +246,7 @@ func (links *ListenLinks) Add(link *ListenLink, db *Database) error {
 }
 
 func (links *ListenLinks) Update(link *ListenLink, db *Database) error {
-	if _, err := db.Sql.Exec(
+	if _, err := db.Exec(
 		`UPDATE "listenLinks" SET "name" = $1, "systemAccess" = $2, "delay" = $3, "features" = $4, "enabled" = $5, "expiresAt" = $6, "appOnly" = $7, "appKey" = $8 WHERE "listenLinkId" = $9`,
 		link.Name, link.SystemAccess, link.Delay, link.Features, link.Enabled, link.ExpiresAt, link.AppOnly, link.AppKey, link.Id,
 	); err != nil {
@@ -264,7 +264,7 @@ func (links *ListenLinks) Update(link *ListenLink, db *Database) error {
 }
 
 func (links *ListenLinks) Delete(id uint64, db *Database) error {
-	if _, err := db.Sql.Exec(`DELETE FROM "listenLinks" WHERE "listenLinkId" = $1`, id); err != nil {
+	if _, err := db.Exec(`DELETE FROM "listenLinks" WHERE "listenLinkId" = $1`, id); err != nil {
 		return err
 	}
 	links.mutex.Lock()
@@ -277,7 +277,7 @@ func (links *ListenLinks) Delete(id uint64, db *Database) error {
 }
 
 func migrateListenLinks(db *Database) error {
-	_, err := db.Sql.Exec(`CREATE TABLE IF NOT EXISTS "listenLinks" (
+	_, err := db.Exec(`CREATE TABLE IF NOT EXISTS "listenLinks" (
 		"listenLinkId" bigserial NOT NULL PRIMARY KEY,
 		"token" text NOT NULL UNIQUE,
 		"name" text NOT NULL DEFAULT '',
@@ -295,7 +295,7 @@ func migrateListenLinks(db *Database) error {
 		`ALTER TABLE "listenLinks" ADD COLUMN IF NOT EXISTS "appOnly" boolean NOT NULL DEFAULT false`,
 		`ALTER TABLE "listenLinks" ADD COLUMN IF NOT EXISTS "appKey" text NOT NULL DEFAULT ''`,
 	} {
-		if _, err := db.Sql.Exec(q); err != nil {
+		if _, err := db.Exec(q); err != nil {
 			return fmt.Errorf("migrateListenLinks: %w", err)
 		}
 	}

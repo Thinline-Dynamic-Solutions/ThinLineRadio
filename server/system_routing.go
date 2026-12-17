@@ -35,7 +35,7 @@ type RadioReferenceLink struct {
 }
 
 func migrateSystemRouting(db *Database) error {
-	_, err := db.Sql.Exec(`CREATE TABLE IF NOT EXISTS "systemRouting" (
+	_, err := db.Exec(`CREATE TABLE IF NOT EXISTS "systemRouting" (
 		"systemId" bigint NOT NULL PRIMARY KEY,
 		"isMain" boolean NOT NULL DEFAULT false,
 		"parentIds" text NOT NULL DEFAULT '[]',
@@ -230,7 +230,7 @@ func (systems *Systems) saveSystemRouting(db *Database) error {
 		}
 		networksJSON, _ := json.Marshal(networks)
 		rrLink, _ := json.Marshal(sys.RadioReference)
-		if _, err := db.Sql.Exec(`INSERT INTO "systemRouting" ("systemId", "isMain", "parentIds", "talkgroupNetworks", "radioReference")
+		if _, err := db.Exec(`INSERT INTO "systemRouting" ("systemId", "isMain", "parentIds", "talkgroupNetworks", "radioReference")
 			VALUES ($1, $2, $3, $4, $5)
 			ON CONFLICT ("systemId") DO UPDATE SET "isMain" = EXCLUDED."isMain", "parentIds" = EXCLUDED."parentIds",
 				"talkgroupNetworks" = EXCLUDED."talkgroupNetworks", "radioReference" = EXCLUDED."radioReference"`,
@@ -239,7 +239,7 @@ func (systems *Systems) saveSystemRouting(db *Database) error {
 		}
 	}
 	for _, table := range []string{"systemRouting", "radioReferenceReviews"} {
-		if _, err := db.Sql.Exec(fmt.Sprintf(`DELETE FROM "%s" WHERE "systemId" NOT IN (SELECT "systemId" FROM "systems")`, table)); err != nil {
+		if _, err := db.Exec(fmt.Sprintf(`DELETE FROM "%s" WHERE "systemId" NOT IN (SELECT "systemId" FROM "systems")`, table)); err != nil {
 			return err
 		}
 	}

@@ -84,7 +84,7 @@ func migrateCallNaturePhraseLearn(db *Database) error {
 			ON "callNaturePhraseCandidates" ("dismissedAt", "acceptedAt", "lastSeenAt" DESC)`,
 	}
 	for _, q := range queries {
-		if _, err := db.Sql.Exec(q); err != nil {
+		if _, err := db.Exec(q); err != nil {
 			return fmt.Errorf("migrateCallNaturePhraseLearn: %w", err)
 		}
 	}

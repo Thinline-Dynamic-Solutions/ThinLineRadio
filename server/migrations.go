@@ -51,7 +51,7 @@ func migrateApikeys(db *Database) error {
 
 	formatError := errorFormatter("migration", "migrateApikeys")
 
-	if _, err = db.Sql.Exec(`SELECT COUNT(*) FROM "rdioScannerApiKeys"`); err != nil {
+	if _, err = db.Exec(`SELECT COUNT(*) FROM "rdioScannerApiKeys"`); err != nil {
 		return nil
 	}
 
@@ -151,7 +151,7 @@ func migrateCalls(db *Database) error {
 
 	formatError := errorFormatter("migration", "migrateCalls")
 
-	if _, err = db.Sql.Exec(`SELECT COUNT(*) FROM "rdioScannerCalls"`); err != nil {
+	if _, err = db.Exec(`SELECT COUNT(*) FROM "rdioScannerCalls"`); err != nil {
 		return nil
 	}
 
@@ -420,7 +420,7 @@ func migrateDirwatches(db *Database) error {
 
 	formatError := errorFormatter("migration", "migrateDirwatches")
 
-	if _, err = db.Sql.Exec(`SELECT COUNT(*) FROM "rdioScannerDirwatches"`); err != nil {
+	if _, err = db.Exec(`SELECT COUNT(*) FROM "rdioScannerDirwatches"`); err != nil {
 		return nil
 	}
 
@@ -559,7 +559,7 @@ func migrateDownstreams(db *Database) error {
 
 	formatError := errorFormatter("migration", "migrateDownstreams")
 
-	if _, err = db.Sql.Exec(`SELECT COUNT(*) FROM "rdioScannerDownstreams"`); err != nil {
+	if _, err = db.Exec(`SELECT COUNT(*) FROM "rdioScannerDownstreams"`); err != nil {
 		return nil
 	}
 
@@ -649,7 +649,7 @@ func migrateGroups(db *Database) error {
 
 	formatError := errorFormatter("migration", "migrateGroups")
 
-	if _, err = db.Sql.Exec(`SELECT COUNT(*) FROM "rdioScannerGroups"`); err != nil {
+	if _, err = db.Exec(`SELECT COUNT(*) FROM "rdioScannerGroups"`); err != nil {
 		return nil
 	}
 
@@ -730,7 +730,7 @@ func migrateLogs(db *Database) error {
 
 	formatError := errorFormatter("migration", "migrateLogs")
 
-	if _, err = db.Sql.Exec(`SELECT COUNT(*) FROM "rdioScannerLogs"`); err != nil {
+	if _, err = db.Exec(`SELECT COUNT(*) FROM "rdioScannerLogs"`); err != nil {
 		return nil
 	}
 
@@ -815,18 +815,18 @@ func prepareMigration(db *Database) (bool, error) {
 
 	query = `SELECT COUNT(*) FROM "rdioScannerMeta"`
 
-	if _, err = db.Sql.Exec(query); err != nil {
+	if _, err = db.Exec(query); err != nil {
 		// Table doesn't exist, check for SequelizeMeta (legacy)
 		query = `SELECT COUNT(*) FROM "SequelizeMeta"`
-		if _, err = db.Sql.Exec(query); err == nil {
+		if _, err = db.Exec(query); err == nil {
 			log.Println("Preparing for database migration")
 			query = `ALTER TABLE "SequelizeMeta" RENAME TO "rdioScannerMeta"`
-			_, err = db.Sql.Exec(query)
+			_, err = db.Exec(query)
 		} else {
 			verbose = false
 			// Create the table
 			query = `CREATE TABLE IF NOT EXISTS "rdioScannerMeta" ("name" text NOT NULL UNIQUE PRIMARY KEY)`
-			_, err = db.Sql.Exec(query)
+			_, err = db.Exec(query)
 		}
 	}
 
@@ -859,6 +859,14 @@ func (db *Database) migrateWithSchema(name string, schemas []string, verbose boo
 
 		if tx, err = db.Sql.Begin(); err == nil {
 			for _, query = range schemas {
+				skip, skipErr := db.schemaChangeAlreadyApplied(query)
+				if skipErr != nil {
+					tx.Rollback()
+					return formatError(skipErr, query)
+				}
+				if skip {
+					continue
+				}
 				if _, err = tx.Exec(query); err != nil {
 					tx.Rollback()
 					return formatError(err, query)
@@ -895,7 +903,7 @@ func migrateOptions(db *Database) error {
 
 	formatError := errorFormatter("migration", "migrateOptions")
 
-	if _, err = db.Sql.Exec(`SELECT COUNT(*) FROM "rdioScannerConfigs"`); err != nil {
+	if _, err = db.Exec(`SELECT COUNT(*) FROM "rdioScannerConfigs"`); err != nil {
 		return nil
 	}
 
@@ -1092,7 +1100,7 @@ func migrateSystems(db *Database) error {
 
 	formatError := errorFormatter("migration", "migrateSystems")
 
-	if _, err = db.Sql.Exec(`SELECT COUNT(*) FROM "rdioScannerSystems"`); err != nil {
+	if _, err = db.Exec(`SELECT COUNT(*) FROM "rdioScannerSystems"`); err != nil {
 		return nil
 	}
 
@@ -1176,7 +1184,7 @@ func migrateTags(db *Database) error {
 
 	formatError := errorFormatter("migration", "migrateTags")
 
-	if _, err = db.Sql.Exec(`SELECT COUNT(*) FROM "rdioScannerTags"`); err != nil {
+	if _, err = db.Exec(`SELECT COUNT(*) FROM "rdioScannerTags"`); err != nil {
 		return nil
 	}
 
@@ -1262,7 +1270,7 @@ func migrateTalkgroups(db *Database) error {
 
 	formatError := errorFormatter("migration", "migrateTalkgroups")
 
-	if _, err = db.Sql.Exec(`SELECT COUNT(*) FROM "rdioScannerTalkgroups"`); err != nil {
+	if _, err = db.Exec(`SELECT COUNT(*) FROM "rdioScannerTalkgroups"`); err != nil {
 		return nil
 	}
 
@@ -1385,7 +1393,7 @@ func migrateUnits(db *Database) error {
 
 	formatError := errorFormatter("migration", "migrateUnits")
 
-	if _, err = db.Sql.Exec(`SELECT COUNT(*) FROM "rdioScannerUnits"`); err != nil {
+	if _, err = db.Exec(`SELECT COUNT(*) FROM "rdioScannerUnits"`); err != nil {
 		return nil
 	}
 
@@ -1515,7 +1523,7 @@ func migrateUsers(db *Database) error {
 			}
 			log.Printf("Adding column %s to users table...", col.name)
 			alterQuery := fmt.Sprintf(`ALTER TABLE "users" ADD COLUMN "%s" %s`, col.name, col.definition)
-			_, err := db.Sql.Exec(alterQuery)
+			_, err := db.Exec(alterQuery)
 			if err != nil {
 				// Check if error is "column already exists" - this is OK
 				if strings.Contains(err.Error(), "already exists") || strings.Contains(err.Error(), "duplicate column") {
@@ -1535,7 +1543,7 @@ func migrateUsers(db *Database) error {
 
 func migrateUserPins(db *Database) error {
 	// Ensure users table exists
-	if _, err := db.Sql.Exec(`SELECT 1 FROM "users" LIMIT 1`); err != nil {
+	if _, err := db.Exec(`SELECT 1 FROM "users" LIMIT 1`); err != nil {
 		return nil
 	}
 
@@ -1547,7 +1555,7 @@ func migrateUserPins(db *Database) error {
 	}
 
 	for _, query := range addColumnQueries {
-		if _, err := db.Sql.Exec(query); err != nil {
+		if _, err := db.Exec(query); err != nil {
 			errStr := strings.ToLower(err.Error())
 			if !strings.Contains(errStr, "duplicate") && !strings.Contains(errStr, "exists") {
 				log.Printf("DEBUG: Unable to execute migration query (%s): %v", query, err)
@@ -1556,16 +1564,16 @@ func migrateUserPins(db *Database) error {
 	}
 
 	// Ensure connectionLimit defaults to 0 where NULL
-	if _, err := db.Sql.Exec(`UPDATE "users" SET "connectionLimit" = 0 WHERE "connectionLimit" IS NULL`); err != nil {
+	if _, err := db.Exec(`UPDATE "users" SET "connectionLimit" = 0 WHERE "connectionLimit" IS NULL`); err != nil {
 		log.Printf("DEBUG: Unable to normalise connectionLimit column: %v", err)
 	}
-	if _, err := db.Sql.Exec(`UPDATE "users" SET "pinExpiresAt" = 0 WHERE "pinExpiresAt" IS NULL`); err != nil {
+	if _, err := db.Exec(`UPDATE "users" SET "pinExpiresAt" = 0 WHERE "pinExpiresAt" IS NULL`); err != nil {
 		log.Printf("DEBUG: Unable to normalise pinExpiresAt column: %v", err)
 	}
 
 	// Attempt to create unique index on pin column
 	indexQuery := `CREATE UNIQUE INDEX IF NOT EXISTS "users_pin_idx" ON "users" ("pin")`
-	if _, err := db.Sql.Exec(indexQuery); err != nil {
+	if _, err := db.Exec(indexQuery); err != nil {
 		errStr := strings.ToLower(err.Error())
 		if !strings.Contains(errStr, "exists") && !strings.Contains(errStr, "duplicate") {
 			log.Printf("DEBUG: Unable to create users_pin_idx: %v", err)
@@ -1573,7 +1581,7 @@ func migrateUserPins(db *Database) error {
 	}
 
 	// Drop legacy accesses table if it still exists
-	if _, err := db.Sql.Exec(`DROP TABLE IF EXISTS "accesses"`); err != nil {
+	if _, err := db.Exec(`DROP TABLE IF EXISTS "accesses"`); err != nil {
 		log.Printf("DEBUG: Unable to drop legacy accesses table: %v", err)
 	}
 
@@ -1626,7 +1634,7 @@ func migrateUserPins(db *Database) error {
 
 		existingPins[newPin] = struct{}{}
 		updateQuery := fmt.Sprintf(`UPDATE "users" SET "pin" = '%s' WHERE "userId" = %d`, escapeQuotes(newPin), userId)
-		if _, err := db.Sql.Exec(updateQuery); err != nil {
+		if _, err := db.Exec(updateQuery); err != nil {
 			log.Printf("DEBUG: Unable to update user %d with generated pin: %v", userId, err)
 		}
 	}
@@ -1638,13 +1646,13 @@ func migrateUserPins(db *Database) error {
 func migrateAlerts(db *Database) error {
 	// Add toneSetId column if it doesn't exist
 	query := `ALTER TABLE "alerts" ADD COLUMN IF NOT EXISTS "toneSetId" text NOT NULL DEFAULT ''`
-	if _, err := db.Sql.Exec(query); err != nil {
+	if _, err := db.Exec(query); err != nil {
 		log.Printf("migration note: %v", err)
 	}
 
 	// Create index on createdAt if it doesn't exist
 	query = `CREATE INDEX IF NOT EXISTS "alerts_created_idx" ON "alerts" ("createdAt")`
-	if _, err := db.Sql.Exec(query); err != nil {
+	if _, err := db.Exec(query); err != nil {
 		log.Printf("migration note: %v", err)
 	}
 	return nil
@@ -1654,7 +1662,7 @@ func migrateAlerts(db *Database) error {
 func migrateAlertPreferences(db *Database) error {
 
 	query := `ALTER TABLE "userAlertPreferences" ADD COLUMN IF NOT EXISTS "toneSetIds" text NOT NULL DEFAULT '[]'`
-	if _, err := db.Sql.Exec(query); err != nil {
+	if _, err := db.Exec(query); err != nil {
 		log.Printf("migration note: %v", err)
 	}
 	return nil
@@ -1670,7 +1678,7 @@ func migrateToneDetection(db *Database) error {
 		`ALTER TABLE "talkgroups" ADD COLUMN IF NOT EXISTS "excludeFromPreferredSite" boolean NOT NULL DEFAULT false`,
 	}
 	for _, query := range queries {
-		if _, err := db.Sql.Exec(query); err != nil {
+		if _, err := db.Exec(query); err != nil {
 			// Column might already exist, that's okay
 			log.Printf("migration note: %v", err)
 		}
@@ -1682,7 +1690,7 @@ func migrateToneDetection(db *Database) error {
 		`ALTER TABLE "systems" ADD COLUMN IF NOT EXISTS "noAudioThresholdMinutes" integer NOT NULL DEFAULT 30`,
 	}
 	for _, query := range queries {
-		if _, err := db.Sql.Exec(query); err != nil {
+		if _, err := db.Exec(query); err != nil {
 			// Column might already exist, that's okay
 			log.Printf("migration note: %v", err)
 		}
@@ -1698,7 +1706,7 @@ func migrateToneDetection(db *Database) error {
 		`ALTER TABLE "calls" ADD COLUMN IF NOT EXISTS "transcriptionFailureReason" text NOT NULL DEFAULT ''`,
 	}
 	for _, query := range queries {
-		if _, err := db.Sql.Exec(query); err != nil {
+		if _, err := db.Exec(query); err != nil {
 			// Column might already exist, that's okay
 			log.Printf("migration note: %v", err)
 		}
@@ -1710,7 +1718,7 @@ func migrateToneDetection(db *Database) error {
 // migrateUserGroupsMaxUsers adds maxUsers column to userGroups table
 func migrateUserGroupsMaxUsers(db *Database) error {
 	query := `ALTER TABLE "userGroups" ADD COLUMN IF NOT EXISTS "maxUsers" integer NOT NULL DEFAULT 0`
-	if _, err := db.Sql.Exec(query); err != nil {
+	if _, err := db.Exec(query); err != nil {
 		log.Printf("migration note: %v", err)
 	}
 	return nil
@@ -1725,7 +1733,7 @@ func migrateUserAlertPushPreferences(db *Database) error {
 		`ALTER TABLE "users" ADD COLUMN IF NOT EXISTS "apiKeyNoAudioAlertApiKeys" text NOT NULL DEFAULT ''`,
 	}
 	for _, query := range queries {
-		if _, err := db.Sql.Exec(query); err != nil {
+		if _, err := db.Exec(query); err != nil {
 			log.Printf("migration note (user alert push preferences): %v", err)
 		}
 	}
@@ -1736,7 +1744,7 @@ func migrateUserAlertPushPreferences(db *Database) error {
 func migrateSystemAdmins(db *Database) error {
 	// Add systemAdmin column to users table
 	query := `ALTER TABLE "users" ADD COLUMN IF NOT EXISTS "systemAdmin" boolean NOT NULL DEFAULT false`
-	if _, err := db.Sql.Exec(query); err != nil {
+	if _, err := db.Exec(query); err != nil {
 		log.Printf("migration note (add systemAdmin): %v", err)
 	}
 
@@ -1753,13 +1761,13 @@ func migrateSystemAdmins(db *Database) error {
 		"dismissed" boolean NOT NULL DEFAULT false,
 		CONSTRAINT "systemAlerts_createdBy_fkey" FOREIGN KEY ("createdBy") REFERENCES "users" ("userId") ON DELETE SET NULL
 	)`
-	if _, err := db.Sql.Exec(query); err != nil {
+	if _, err := db.Exec(query); err != nil {
 		log.Printf("migration note (create systemAlerts): %v", err)
 	}
 
 	// Create index for quick lookups
 	query = `CREATE INDEX IF NOT EXISTS "systemAlerts_createdAt_idx" ON "systemAlerts" ("createdAt" DESC)`
-	if _, err := db.Sql.Exec(query); err != nil {
+	if _, err := db.Exec(query); err != nil {
 		log.Printf("migration note (create index): %v", err)
 	}
 
@@ -1770,20 +1778,20 @@ func migrateSystemAdmins(db *Database) error {
 func migrateRegistrationCodesCreatedBy(db *Database) error {
 	// First drop the foreign key constraint
 	query := `ALTER TABLE "registrationCodes" DROP CONSTRAINT IF EXISTS "registrationCodes_createdBy_fkey"`
-	if _, err := db.Sql.Exec(query); err != nil {
+	if _, err := db.Exec(query); err != nil {
 		log.Printf("migration note (dropping constraint): %v", err)
 	}
 
 	// Make column nullable
 	query = `ALTER TABLE "registrationCodes" ALTER COLUMN "createdBy" DROP NOT NULL`
-	if _, err := db.Sql.Exec(query); err != nil {
+	if _, err := db.Exec(query); err != nil {
 		log.Printf("migration note (making nullable): %v", err)
 	}
 
 	// Re-add foreign key constraint with ON DELETE SET NULL
 	query = `ALTER TABLE "registrationCodes" ADD CONSTRAINT "registrationCodes_createdBy_fkey" 
 	         FOREIGN KEY ("createdBy") REFERENCES "users" ("userId") ON DELETE SET NULL ON UPDATE CASCADE`
-	if _, err := db.Sql.Exec(query); err != nil {
+	if _, err := db.Exec(query); err != nil {
 		// Constraint might already exist, that's okay
 		if !strings.Contains(err.Error(), "already exists") {
 			log.Printf("migration note (adding constraint): %v", err)
@@ -1796,20 +1804,20 @@ func migrateRegistrationCodesCreatedBy(db *Database) error {
 func migrateUserInvitationsInvitedBy(db *Database) error {
 	// First drop the foreign key constraint
 	query := `ALTER TABLE "userInvitations" DROP CONSTRAINT IF EXISTS "userInvitations_invitedBy_fkey"`
-	if _, err := db.Sql.Exec(query); err != nil {
+	if _, err := db.Exec(query); err != nil {
 		log.Printf("migration note (dropping constraint): %v", err)
 	}
 
 	// Make column nullable
 	query = `ALTER TABLE "userInvitations" ALTER COLUMN "invitedBy" DROP NOT NULL`
-	if _, err := db.Sql.Exec(query); err != nil {
+	if _, err := db.Exec(query); err != nil {
 		log.Printf("migration note (making nullable): %v", err)
 	}
 
 	// Re-add foreign key constraint with ON DELETE SET NULL
 	query = `ALTER TABLE "userInvitations" ADD CONSTRAINT "userInvitations_invitedBy_fkey" 
 	         FOREIGN KEY ("invitedBy") REFERENCES "users" ("userId") ON DELETE SET NULL ON UPDATE CASCADE`
-	if _, err := db.Sql.Exec(query); err != nil {
+	if _, err := db.Exec(query); err != nil {
 		// Constraint might already exist, that's okay
 		if !strings.Contains(err.Error(), "already exists") {
 			log.Printf("migration note (adding constraint): %v", err)
@@ -1822,7 +1830,7 @@ func migrateUserInvitationsInvitedBy(db *Database) error {
 // migrateUserGroupsAllowAddExistingUsers adds allowAddExistingUsers column to userGroups table
 func migrateUserGroupsAllowAddExistingUsers(db *Database) error {
 	query := `ALTER TABLE "userGroups" ADD COLUMN IF NOT EXISTS "allowAddExistingUsers" boolean NOT NULL DEFAULT false`
-	if _, err := db.Sql.Exec(query); err != nil {
+	if _, err := db.Exec(query); err != nil {
 		log.Printf("migration note: %v", err)
 	}
 	return nil
@@ -1835,7 +1843,7 @@ func migrateUserGroupsBillingFields(db *Database) error {
 		`ALTER TABLE "userGroups" ADD COLUMN IF NOT EXISTS "billingMode" text NOT NULL DEFAULT 'all_users'`,
 	}
 	for _, query := range queries {
-		if _, err := db.Sql.Exec(query); err != nil {
+		if _, err := db.Exec(query); err != nil {
 			log.Printf("migration note: %v", err)
 		}
 	}
@@ -1845,7 +1853,7 @@ func migrateUserGroupsBillingFields(db *Database) error {
 // migrateUserAccountExpiresAt adds accountExpiresAt column to users table
 func migrateUserAccountExpiresAt(db *Database) error {
 	query := `ALTER TABLE "users" ADD COLUMN IF NOT EXISTS "accountExpiresAt" bigint NOT NULL DEFAULT 0`
-	if _, err := db.Sql.Exec(query); err != nil {
+	if _, err := db.Exec(query); err != nil {
 		log.Printf("migration note: %v", err)
 	}
 	return nil
@@ -1858,7 +1866,7 @@ func migrateUserMobileSetupToken(db *Database) error {
 		`ALTER TABLE "users" ADD COLUMN IF NOT EXISTS "mobileSetupTokenExpires" BIGINT NOT NULL DEFAULT 0`,
 	}
 	for _, q := range queries {
-		if _, err := db.Sql.Exec(q); err != nil {
+		if _, err := db.Exec(q); err != nil {
 			errStr := strings.ToLower(err.Error())
 			if !strings.Contains(errStr, "duplicate") && !strings.Contains(errStr, "exists") {
 				return fmt.Errorf("migrateUserMobileSetupToken: %w", err)
@@ -1871,7 +1879,7 @@ func migrateUserMobileSetupToken(db *Database) error {
 // migrateUserMobileWelcomeEmailSent records whether the one-time mobile welcome email was already sent.
 func migrateUserMobileWelcomeEmailSent(db *Database) error {
 	query := `ALTER TABLE "users" ADD COLUMN IF NOT EXISTS "mobileWelcomeEmailSent" boolean NOT NULL DEFAULT false`
-	if _, err := db.Sql.Exec(query); err != nil {
+	if _, err := db.Exec(query); err != nil {
 		errStr := strings.ToLower(err.Error())
 		if !strings.Contains(errStr, "duplicate") && !strings.Contains(errStr, "exists") {
 			return fmt.Errorf("migrateUserMobileWelcomeEmailSent: %w", err)
@@ -1883,7 +1891,7 @@ func migrateUserMobileWelcomeEmailSent(db *Database) error {
 // migrateUserForcePasswordReset adds forcePasswordReset column to users table
 func migrateUserForcePasswordReset(db *Database) error {
 	query := `ALTER TABLE "users" ADD COLUMN IF NOT EXISTS "forcePasswordReset" boolean NOT NULL DEFAULT false`
-	if _, err := db.Sql.Exec(query); err != nil {
+	if _, err := db.Exec(query); err != nil {
 		log.Printf("migration note: %v", err)
 	}
 	return nil
@@ -1892,7 +1900,7 @@ func migrateUserForcePasswordReset(db *Database) error {
 // migrateUserSuspended adds suspended column to users table
 func migrateUserSuspended(db *Database) error {
 	query := `ALTER TABLE "users" ADD COLUMN IF NOT EXISTS "suspended" boolean NOT NULL DEFAULT false`
-	if _, err := db.Sql.Exec(query); err != nil {
+	if _, err := db.Exec(query); err != nil {
 		log.Printf("migration note: %v", err)
 	}
 	return nil
@@ -1908,7 +1916,7 @@ func migrateUserGroupIds(db *Database) error {
 			WHERE ("userGroupIds" IS NULL OR "userGroupIds" = '') AND "userGroupId" > 0`,
 	}
 	for _, query := range queries {
-		if _, err := db.Sql.Exec(query); err != nil {
+		if _, err := db.Exec(query); err != nil {
 			log.Printf("migration note: %v", err)
 		}
 	}
@@ -1918,7 +1926,7 @@ func migrateUserGroupIds(db *Database) error {
 // migrateUserGroupsPricingOptions adds pricingOptions column to userGroups table
 func migrateUserGroupsPricingOptions(db *Database) error {
 	query := `ALTER TABLE "userGroups" ADD COLUMN IF NOT EXISTS "pricingOptions" text NOT NULL DEFAULT ''`
-	if _, err := db.Sql.Exec(query); err != nil {
+	if _, err := db.Exec(query); err != nil {
 		log.Printf("migration note: %v", err)
 	}
 	return nil
@@ -1927,7 +1935,7 @@ func migrateUserGroupsPricingOptions(db *Database) error {
 // migrateUserGroupsCollectSalesTax adds collectSalesTax column to userGroups table
 func migrateUserGroupsCollectSalesTax(db *Database) error {
 	query := `ALTER TABLE "userGroups" ADD COLUMN IF NOT EXISTS "collectSalesTax" boolean NOT NULL DEFAULT false`
-	if _, err := db.Sql.Exec(query); err != nil {
+	if _, err := db.Exec(query); err != nil {
 		log.Printf("migration note: %v", err)
 	}
 	return nil
@@ -1943,7 +1951,7 @@ func migrateUserGroupsTaxMode(db *Database) error {
 		`UPDATE "userGroups" SET "taxMode" = 'automatic' WHERE "collectSalesTax" = true AND "taxMode" = 'none'`,
 	}
 	for _, query := range queries {
-		if _, err := db.Sql.Exec(query); err != nil {
+		if _, err := db.Exec(query); err != nil {
 			log.Printf("migration note: %v", err)
 		}
 	}
@@ -1953,7 +1961,7 @@ func migrateUserGroupsTaxMode(db *Database) error {
 // migrateTransferRequestsApprovalTokens adds approval token columns to transferRequests table
 func migrateTransferRequestsApprovalTokens(db *Database) error {
 	// Check if transferRequests table exists
-	if _, err := db.Sql.Exec(`SELECT 1 FROM "transferRequests" LIMIT 1`); err != nil {
+	if _, err := db.Exec(`SELECT 1 FROM "transferRequests" LIMIT 1`); err != nil {
 		return nil // Table doesn't exist yet, schema will create it with columns
 	}
 
@@ -1963,7 +1971,7 @@ func migrateTransferRequestsApprovalTokens(db *Database) error {
 		`ALTER TABLE "transferRequests" ADD COLUMN IF NOT EXISTS "approvalTokenUsed" boolean NOT NULL DEFAULT false`,
 	}
 	for _, query := range queries {
-		if _, err := db.Sql.Exec(query); err != nil {
+		if _, err := db.Exec(query); err != nil {
 			log.Printf("migration note: %v", err)
 		}
 	}
@@ -2042,7 +2050,7 @@ func migrateTagsGroupsUniqueLabels(db *Database, verbose bool) error {
 	query = `DELETE FROM "tags" WHERE "tagId" NOT IN (
 		SELECT MIN("tagId") FROM "tags" GROUP BY "label"
 	)`
-	if _, err = db.Sql.Exec(query); err != nil {
+	if _, err = db.Exec(query); err != nil {
 		return formatError(err, "removing duplicate tags")
 	}
 
@@ -2050,7 +2058,7 @@ func migrateTagsGroupsUniqueLabels(db *Database, verbose bool) error {
 	query = `DELETE FROM "groups" WHERE "groupId" NOT IN (
 		SELECT MIN("groupId") FROM "groups" GROUP BY "label"
 	)`
-	if _, err = db.Sql.Exec(query); err != nil {
+	if _, err = db.Exec(query); err != nil {
 		return formatError(err, "removing duplicate groups")
 	}
 
@@ -2088,7 +2096,7 @@ func migrateRemoveAlertTones(db *Database) error {
 
 	if len(queries) == 0 {
 		// All columns already removed, just record migration
-		if _, err := db.Sql.Exec(`INSERT INTO "migrations" ("id") VALUES ('20251219000000-remove-alert-tones')`); err != nil {
+		if _, err := db.Exec(`INSERT INTO "migrations" ("id") VALUES ('20251219000000-remove-alert-tones')`); err != nil {
 			return formatError(err, "recording migration")
 		}
 		return nil
@@ -2121,7 +2129,7 @@ func migrateRemoveLedColors(db *Database) error {
 	}
 
 	if len(queries) == 0 {
-		if _, err := db.Sql.Exec(`INSERT INTO "migrations" ("id") VALUES ('20251219000001-remove-led-colors')`); err != nil {
+		if _, err := db.Exec(`INSERT INTO "migrations" ("id") VALUES ('20251219000001-remove-led-colors')`); err != nil {
 			return formatError(err, "recording migration")
 		}
 		return nil
@@ -2152,19 +2160,19 @@ func migrateFixUserTimestamps(db *Database) error {
 
 	// Fix createdAt: Set to current time if empty or invalid
 	query := fmt.Sprintf(`UPDATE "users" SET "createdAt" = '%d' WHERE "createdAt" = '' OR "createdAt" = '0'`, currentTime)
-	if _, err := db.Sql.Exec(query); err != nil {
+	if _, err := db.Exec(query); err != nil {
 		return formatError(err, "fixing createdAt timestamps")
 	}
 
 	// Fix lastLogin: Set to '0' if empty (0 means never logged in)
 	query = `UPDATE "users" SET "lastLogin" = '0' WHERE "lastLogin" = ''`
-	if _, err := db.Sql.Exec(query); err != nil {
+	if _, err := db.Exec(query); err != nil {
 		return formatError(err, "fixing lastLogin timestamps")
 	}
 
 	// Record migration as completed
 	query = `INSERT INTO "rdioScannerMeta" ("name") VALUES ('20251228000000-fix-user-timestamps')`
-	if _, err := db.Sql.Exec(query); err != nil {
+	if _, err := db.Exec(query); err != nil {
 		return formatError(err, "recording migration")
 	}
 
@@ -2189,7 +2197,7 @@ func migrateRelayListenerEmailsResync(db *Database) error {
 
 	log.Printf("running database migration %s", migrationName)
 
-	res, err := db.Sql.Exec(`UPDATE "options" SET "value" = 'false' WHERE "key" = 'relayListenerEmailsInitialSyncDone'`)
+	res, err := db.Exec(`UPDATE "options" SET "value" = 'false' WHERE "key" = 'relayListenerEmailsInitialSyncDone'`)
 	if err != nil {
 		return formatError(err, "clear relayListenerEmailsInitialSyncDone")
 	}
@@ -2197,7 +2205,7 @@ func migrateRelayListenerEmailsResync(db *Database) error {
 		log.Printf("relay listener emails: reset initial-sync flag for one-time full resync to relay (%d row(s))", n)
 	}
 
-	if _, err := db.Sql.Exec(`INSERT INTO "rdioScannerMeta" ("name") VALUES ('` + migrationName + `')`); err != nil {
+	if _, err := db.Exec(`INSERT INTO "rdioScannerMeta" ("name") VALUES ('` + migrationName + `')`); err != nil {
 		return formatError(err, "recording migration")
 	}
 	return nil
@@ -2264,7 +2272,7 @@ func fixAutoIncrementSequences(db *Database) error {
 
 		// Use the actual sequence name returned by pg_get_serial_sequence
 		query = fmt.Sprintf(`SELECT setval('%s', %d, false)`, seqName.String, nextVal)
-		if _, err := db.Sql.Exec(query); err != nil {
+		if _, err := db.Exec(query); err != nil {
 			// Silently skip if error resetting sequence
 			continue
 		}
@@ -2276,7 +2284,7 @@ func fixAutoIncrementSequences(db *Database) error {
 // migrateDownstreamsName adds name column to downstreams table
 func migrateDownstreamsName(db *Database) error {
 	query := `ALTER TABLE "downstreams" ADD COLUMN IF NOT EXISTS "name" text NOT NULL DEFAULT ''`
-	if _, err := db.Sql.Exec(query); err != nil {
+	if _, err := db.Exec(query); err != nil {
 		log.Printf("migration note: %v", err)
 	}
 	return nil
@@ -2284,7 +2292,7 @@ func migrateDownstreamsName(db *Database) error {
 
 func migrateTagsColor(db *Database) error {
 	query := `ALTER TABLE "tags" ADD COLUMN IF NOT EXISTS "color" text NOT NULL DEFAULT ''`
-	if _, err := db.Sql.Exec(query); err != nil {
+	if _, err := db.Exec(query); err != nil {
 		log.Printf("migration note: %v", err)
 	}
 	return nil
@@ -2299,19 +2307,19 @@ func migrateEnhancedDuplicateDetection(db *Database) error {
 
 	// Add frequencies column to sites table (JSON array of floats)
 	query := `ALTER TABLE "sites" ADD COLUMN IF NOT EXISTS "frequencies" TEXT NOT NULL DEFAULT '[]'`
-	if _, err := db.Sql.Exec(query); err != nil {
+	if _, err := db.Exec(query); err != nil {
 		return formatError(err, query)
 	}
 
 	// Add preferred flag to sites table
 	query = `ALTER TABLE "sites" ADD COLUMN IF NOT EXISTS "preferred" BOOLEAN NOT NULL DEFAULT false`
-	if _, err := db.Sql.Exec(query); err != nil {
+	if _, err := db.Exec(query); err != nil {
 		return formatError(err, query)
 	}
 
 	// Add RFSS column to sites table
 	query = `ALTER TABLE "sites" ADD COLUMN IF NOT EXISTS "rfss" INTEGER NOT NULL DEFAULT 0`
-	if _, err := db.Sql.Exec(query); err != nil {
+	if _, err := db.Exec(query); err != nil {
 		return formatError(err, query)
 	}
 
@@ -2322,13 +2330,13 @@ func migrateEnhancedDuplicateDetection(db *Database) error {
 	// 3. Drop old column
 	// 4. Rename new column
 	query = `ALTER TABLE "sites" ADD COLUMN IF NOT EXISTS "siteRef_new" TEXT NOT NULL DEFAULT ''`
-	if _, err := db.Sql.Exec(query); err != nil {
+	if _, err := db.Exec(query); err != nil {
 		log.Printf("migration note: %v", err)
 	}
 
 	// Copy existing siteRef values to new column (convert numbers to strings)
 	query = `UPDATE "sites" SET "siteRef_new" = CAST("siteRef" AS TEXT) WHERE "siteRef_new" = ''`
-	if _, tmpErr := db.Sql.Exec(query); tmpErr != nil {
+	if _, tmpErr := db.Exec(query); tmpErr != nil {
 		log.Printf("migration note: %v", tmpErr)
 	}
 
@@ -2339,13 +2347,13 @@ func migrateEnhancedDuplicateDetection(db *Database) error {
 		// Drop old siteRef column (only if it's not TEXT yet)
 		// Note: This requires SQLite 3.35.0+ for DROP COLUMN support
 		query = `ALTER TABLE "sites" DROP COLUMN "siteRef"`
-		if _, err := db.Sql.Exec(query); err != nil {
+		if _, err := db.Exec(query); err != nil {
 			log.Printf("migration note: could not drop old siteRef column (SQLite version may be too old): %v", err)
 			log.Printf("migration note: keeping both columns - please manually update your database")
 		} else {
 			// Rename new column to siteRef
 			query = `ALTER TABLE "sites" RENAME COLUMN "siteRef_new" TO "siteRef"`
-			if _, err := db.Sql.Exec(query); err != nil {
+			if _, err := db.Exec(query); err != nil {
 				log.Printf("migration note: %v", err)
 			}
 		}
@@ -2353,38 +2361,38 @@ func migrateEnhancedDuplicateDetection(db *Database) error {
 
 	// Add preferredApiKeyId to systems table
 	query = `ALTER TABLE "systems" ADD COLUMN IF NOT EXISTS "preferredApiKeyId" INTEGER`
-	if _, err := db.Sql.Exec(query); err != nil {
+	if _, err := db.Exec(query); err != nil {
 		return formatError(err, query)
 	}
 
 	// Add preferredApiKeyId to talkgroups table
 	query = `ALTER TABLE "talkgroups" ADD COLUMN IF NOT EXISTS "preferredApiKeyId" INTEGER`
-	if _, err := db.Sql.Exec(query); err != nil {
+	if _, err := db.Exec(query); err != nil {
 		return formatError(err, query)
 	}
 
 	// Add per-channel ThinLine 911 downstream columns to talkgroups table
 	query = `ALTER TABLE "talkgroups" ADD COLUMN IF NOT EXISTS "toneDownstreamEnabled" boolean NOT NULL DEFAULT false`
-	if _, err := db.Sql.Exec(query); err != nil {
+	if _, err := db.Exec(query); err != nil {
 		return formatError(err, query)
 	}
 	query = `ALTER TABLE "talkgroups" ADD COLUMN IF NOT EXISTS "toneDownstreamURL" text NOT NULL DEFAULT ''`
-	if _, err := db.Sql.Exec(query); err != nil {
+	if _, err := db.Exec(query); err != nil {
 		return formatError(err, query)
 	}
 	query = `ALTER TABLE "talkgroups" ADD COLUMN IF NOT EXISTS "toneDownstreamAPIKey" text NOT NULL DEFAULT ''`
-	if _, err := db.Sql.Exec(query); err != nil {
+	if _, err := db.Exec(query); err != nil {
 		return formatError(err, query)
 	}
 
 	// Create indexes for performance
 	query = `CREATE INDEX IF NOT EXISTS "idx_systems_preferred_apikey" ON "systems" ("preferredApiKeyId")`
-	if _, err := db.Sql.Exec(query); err != nil {
+	if _, err := db.Exec(query); err != nil {
 		return formatError(err, query)
 	}
 
 	query = `CREATE INDEX IF NOT EXISTS "idx_talkgroups_preferred_apikey" ON "talkgroups" ("preferredApiKeyId")`
-	if _, err := db.Sql.Exec(query); err != nil {
+	if _, err := db.Exec(query); err != nil {
 		return formatError(err, query)
 	}
 
@@ -2405,7 +2413,7 @@ func migrateRemoveUserAlertPreferencesCascadeDelete(db *Database) error {
 	}
 
 	for _, query := range queries {
-		if _, err := db.Sql.Exec(query); err != nil {
+		if _, err := db.Exec(query); err != nil {
 			log.Printf("migration note (userAlertPreferences userId): %v", err)
 		}
 	}
@@ -2417,7 +2425,7 @@ func migrateRemoveUserAlertPreferencesCascadeDelete(db *Database) error {
 	}
 
 	for _, query := range queries {
-		if _, err := db.Sql.Exec(query); err != nil {
+		if _, err := db.Exec(query); err != nil {
 			log.Printf("migration note (deviceTokens userId): %v", err)
 		}
 	}
@@ -2459,7 +2467,7 @@ func migrateSystemHealthAlertOptions(db *Database) error {
 		         WHERE NOT EXISTS (SELECT 1 FROM "options" WHERE "key" = '%s')`,
 			escapeQuotes(key), value, escapeQuotes(key))
 
-		if _, err := db.Sql.Exec(query); err != nil {
+		if _, err := db.Exec(query); err != nil {
 			// Log but don't fail migration if individual option fails
 			log.Printf("migration note for option %s: %v", key, err)
 		}
@@ -2490,18 +2498,18 @@ func migrateCallUnitsLabel(db *Database) error {
 	log.Println("migrating callUnits: adding label column for P25 talker aliases...")
 	// Avoid ADD COLUMN ... NOT NULL DEFAULT in one step — on some Postgres builds that
 	// rewrites large callUnits tables and can drop the client connection (unexpected EOF).
-	if _, err := db.Sql.Exec(`ALTER TABLE "callUnits" ADD COLUMN IF NOT EXISTS "label" text`); err != nil {
+	if _, err := db.Exec(`ALTER TABLE "callUnits" ADD COLUMN IF NOT EXISTS "label" text`); err != nil {
 		return fmt.Errorf("add label column: %w", err)
 	}
-	if _, err := db.Sql.Exec(`ALTER TABLE "callUnits" ALTER COLUMN "label" SET DEFAULT ''`); err != nil {
+	if _, err := db.Exec(`ALTER TABLE "callUnits" ALTER COLUMN "label" SET DEFAULT ''`); err != nil {
 		log.Printf("migration note (callUnits label default): %v", err)
 	}
-	if _, err := db.Sql.Exec(`UPDATE "callUnits" SET "label" = '' WHERE "label" IS NULL`); err != nil {
+	if _, err := db.Exec(`UPDATE "callUnits" SET "label" = '' WHERE "label" IS NULL`); err != nil {
 		log.Printf("migration note (callUnits label null fill): %v", err)
-	} else if _, err := db.Sql.Exec(`ALTER TABLE "callUnits" ALTER COLUMN "label" SET NOT NULL`); err != nil {
+	} else if _, err := db.Exec(`ALTER TABLE "callUnits" ALTER COLUMN "label" SET NOT NULL`); err != nil {
 		log.Printf("migration note (callUnits label not null): %v", err)
 	}
-	_, _ = db.Sql.Exec(`INSERT INTO "rdioScannerMeta" ("name") VALUES ('20260303000000-callunits-label') ON CONFLICT ("name") DO NOTHING`)
+	_, _ = db.Exec(`INSERT INTO "rdioScannerMeta" ("name") VALUES ('20260303000000-callunits-label') ON CONFLICT ("name") DO NOTHING`)
 	log.Println("callUnits label column migration completed")
 	return nil
 }
@@ -2511,7 +2519,7 @@ func migrateCallUnitsLabel(db *Database) error {
 // (loud normalization), which is the closest equivalent.
 func migrateAudioConversionModes(db *Database) error {
 	query := `UPDATE "options" SET "value" = '3' WHERE "key" = 'audioConversion' AND "value" IN ('4', '5')`
-	if _, err := db.Sql.Exec(query); err != nil {
+	if _, err := db.Exec(query); err != nil {
 		log.Printf("migration note (audioConversionModes): %v", err)
 	}
 	return nil
@@ -2523,7 +2531,7 @@ func migrateAudioConversionModes(db *Database) error {
 func migrateRemoveAudioCodecBitrate(db *Database) error {
 	for _, key := range []string{"audioCodec", "audioBitrate"} {
 		query := fmt.Sprintf(`DELETE FROM "options" WHERE "key" = '%s'`, key)
-		if _, err := db.Sql.Exec(query); err != nil {
+		if _, err := db.Exec(query); err != nil {
 			log.Printf("migration note (removeAudioCodecBitrate %s): %v", key, err)
 		}
 	}
@@ -2540,7 +2548,7 @@ func migrateLinkedVoiceTalkgroup(db *Database) error {
 		`ALTER TABLE "talkgroups" ADD COLUMN IF NOT EXISTS "linkedVoiceMinDurationSeconds" integer NOT NULL DEFAULT 0`,
 	}
 	for _, q := range queries {
-		if _, err := db.Sql.Exec(q); err != nil {
+		if _, err := db.Exec(q); err != nil {
 			log.Printf("migration note (linkedVoiceTalkgroup): %v", err)
 		}
 	}
@@ -2553,7 +2561,7 @@ func migrateLinkedVoiceTalkgroup(db *Database) error {
 // behaviour is completely unchanged for all talkgroups that are not explicitly configured.
 func migrateAlertCooldown(db *Database) error {
 	query := `ALTER TABLE "talkgroups" ADD COLUMN IF NOT EXISTS "alertCooldownSeconds" integer NOT NULL DEFAULT 0`
-	if _, err := db.Sql.Exec(query); err != nil {
+	if _, err := db.Exec(query); err != nil {
 		log.Printf("migration note (alertCooldownSeconds): %v", err)
 	}
 	return nil
@@ -2575,7 +2583,7 @@ func migrateLogsIndex(db *Database) error {
 	if err := db.Sql.QueryRow(checkQuery).Scan(&exists); err != nil {
 		// Non-fatal: fall back to a regular CREATE INDEX IF NOT EXISTS
 		log.Printf("migration note (logs index check): %v", err)
-		if _, err2 := db.Sql.Exec(`CREATE INDEX IF NOT EXISTS "logs_timestamp_idx" ON "logs" ("timestamp" DESC)`); err2 != nil {
+		if _, err2 := db.Exec(`CREATE INDEX IF NOT EXISTS "logs_timestamp_idx" ON "logs" ("timestamp" DESC)`); err2 != nil {
 			return fmt.Errorf("migrateLogsIndex: %w", err2)
 		}
 		log.Println("logs timestamp index migration completed successfully")
@@ -2606,7 +2614,7 @@ func ensureLogsTimestampIndexBackground(db *Database) {
 	}
 
 	writeLogStdout("building logs_timestamp_idx concurrently in background...")
-	if _, err := db.Sql.Exec(`CREATE INDEX CONCURRENTLY "logs_timestamp_idx" ON "logs" ("timestamp" DESC)`); err != nil {
+	if _, err := db.Exec(`CREATE INDEX CONCURRENTLY "logs_timestamp_idx" ON "logs" ("timestamp" DESC)`); err != nil {
 		writeLogStdout(fmt.Sprintf("migration note (logs timestamp index): %v", err))
 		return
 	}
@@ -2628,7 +2636,7 @@ func migrateAudioFingerprinting(db *Database) error {
 	log.Println("migrating audio fingerprint column...")
 
 	query := `ALTER TABLE "calls" ADD COLUMN IF NOT EXISTS "audioFingerprint" text NOT NULL DEFAULT ''`
-	if _, err := db.Sql.Exec(query); err != nil {
+	if _, err := db.Exec(query); err != nil {
 		return fmt.Errorf("migrateAudioFingerprinting: %w", err)
 	}
 
@@ -2640,7 +2648,7 @@ func migrateAudioFingerprinting(db *Database) error {
 // so admins can give each code a human-readable name for easy tracking.
 func migrateRegistrationCodesLabel(db *Database) error {
 	query := `ALTER TABLE "registrationCodes" ADD COLUMN IF NOT EXISTS "label" text NOT NULL DEFAULT ''`
-	if _, err := db.Sql.Exec(query); err != nil {
+	if _, err := db.Exec(query); err != nil {
 		return fmt.Errorf("migrateRegistrationCodesLabel: %w", err)
 	}
 	return nil
@@ -2654,7 +2662,7 @@ func migrateChannelNotificationSounds(db *Database) error {
 		`ALTER TABLE "userAlertPreferences" ADD COLUMN IF NOT EXISTS "toneSetSounds"     text NOT NULL DEFAULT '{}'`,
 	}
 	for _, q := range queries {
-		if _, err := db.Sql.Exec(q); err != nil {
+		if _, err := db.Exec(q); err != nil {
 			return fmt.Errorf("migrateChannelNotificationSounds: %w", err)
 		}
 	}
@@ -2670,7 +2678,7 @@ func migrateAlertsEnabled(db *Database) error {
 		`ALTER TABLE "talkgroups" ADD COLUMN IF NOT EXISTS "alertsEnabled" boolean NOT NULL DEFAULT true`,
 	}
 	for _, q := range queries {
-		if _, err := db.Sql.Exec(q); err != nil {
+		if _, err := db.Exec(q); err != nil {
 			return fmt.Errorf("migrateAlertsEnabled: %w", err)
 		}
 	}
@@ -2686,7 +2694,7 @@ func migrateTranscriptionPrompt(db *Database) error {
 		`ALTER TABLE "talkgroups" ADD COLUMN IF NOT EXISTS "transcriptionPrompt" text NOT NULL DEFAULT ''`,
 	}
 	for _, q := range queries {
-		if _, err := db.Sql.Exec(q); err != nil {
+		if _, err := db.Exec(q); err != nil {
 			return fmt.Errorf("migrateTranscriptionPrompt: %w", err)
 		}
 	}
@@ -2697,7 +2705,7 @@ func migrateTranscriptionPrompt(db *Database) error {
 // Default true matches prior expectation that new autopop TGs participate in alerts when the system allows it.
 func migrateAutoPopulateAlertsEnabled(db *Database) error {
 	q := `ALTER TABLE "systems" ADD COLUMN IF NOT EXISTS "autoPopulateAlertsEnabled" boolean NOT NULL DEFAULT true`
-	if _, err := db.Sql.Exec(q); err != nil {
+	if _, err := db.Exec(q); err != nil {
 		return fmt.Errorf("migrateAutoPopulateAlertsEnabled: %w", err)
 	}
 	return nil
@@ -2707,7 +2715,7 @@ func migrateAutoPopulateAlertsEnabled(db *Database) error {
 // Default false: unit list is not modified unless the admin enables it.
 func migrateAutoPopulateUnits(db *Database) error {
 	q := `ALTER TABLE "systems" ADD COLUMN IF NOT EXISTS "autoPopulateUnits" boolean NOT NULL DEFAULT false`
-	if _, err := db.Sql.Exec(q); err != nil {
+	if _, err := db.Exec(q); err != nil {
 		return fmt.Errorf("migrateAutoPopulateUnits: %w", err)
 	}
 	return nil
@@ -2717,7 +2725,7 @@ func migrateAutoPopulateUnits(db *Database) error {
 // pager-style alert playback toggle is persisted server-side.
 func migratePagerAlert(db *Database) error {
 	q := `ALTER TABLE "userAlertPreferences" ADD COLUMN IF NOT EXISTS "pagerAlert" boolean NOT NULL DEFAULT false`
-	if _, err := db.Sql.Exec(q); err != nil {
+	if _, err := db.Exec(q); err != nil {
 		return fmt.Errorf("migratePagerAlert: %w", err)
 	}
 	return nil
@@ -2727,7 +2735,7 @@ func migratePagerAlert(db *Database) error {
 // userAlertPreferences so per-tone-set pager-alert toggles are persisted.
 func migrateToneSetPagerAlerts(db *Database) error {
 	q := `ALTER TABLE "userAlertPreferences" ADD COLUMN IF NOT EXISTS "toneSetPagerAlerts" text NOT NULL DEFAULT '{}'`
-	if _, err := db.Sql.Exec(q); err != nil {
+	if _, err := db.Exec(q); err != nil {
 		return fmt.Errorf("migrateToneSetPagerAlerts: %w", err)
 	}
 	return nil
@@ -2745,7 +2753,7 @@ func migrateCallsDuplicateAudioOf(db *Database) error {
 		`ALTER TABLE "calls" ADD COLUMN IF NOT EXISTS "duplicateAudioOfTgRef" integer NOT NULL DEFAULT 0`,
 	}
 	for _, q := range queries {
-		if _, err := db.Sql.Exec(q); err != nil {
+		if _, err := db.Exec(q); err != nil {
 			return fmt.Errorf("migrateCallsDuplicateAudioOf: %w", err)
 		}
 	}
@@ -2758,7 +2766,7 @@ func migrateCallsDuplicateAudioOf(db *Database) error {
 // re-running ffprobe on every candidate audio blob.
 func migrateCallsAudioDuration(db *Database) error {
 	q := `ALTER TABLE "calls" ADD COLUMN IF NOT EXISTS "audioDuration" real NOT NULL DEFAULT 0`
-	if _, err := db.Sql.Exec(q); err != nil {
+	if _, err := db.Exec(q); err != nil {
 		return fmt.Errorf("migrateCallsAudioDuration: %w", err)
 	}
 	return nil
@@ -2766,7 +2774,7 @@ func migrateCallsAudioDuration(db *Database) error {
 
 func migrateCallsIsDuplicate(db *Database) error {
 	q := `ALTER TABLE "calls" ADD COLUMN IF NOT EXISTS "isDuplicate" boolean NOT NULL DEFAULT false`
-	if _, err := db.Sql.Exec(q); err != nil {
+	if _, err := db.Exec(q); err != nil {
 		return fmt.Errorf("migrateCallsIsDuplicate: %w", err)
 	}
 	return nil
@@ -2776,7 +2784,7 @@ func migrateCallsIsDuplicate(db *Database) error {
 // NULL = unreviewed, TRUE = confirmed duplicate, FALSE = confirmed not a duplicate.
 func migrateCallsVerifiedDuplicate(db *Database) error {
 	q := `ALTER TABLE "calls" ADD COLUMN IF NOT EXISTS "verifiedDuplicate" boolean`
-	if _, err := db.Sql.Exec(q); err != nil {
+	if _, err := db.Exec(q); err != nil {
 		return fmt.Errorf("migrateCallsVerifiedDuplicate: %w", err)
 	}
 	return nil
@@ -2802,7 +2810,7 @@ func migratePostgresSiteRefToText(db *Database) error {
 	if dataType != "text" && dataType != "character varying" {
 		log.Println("migrating sites.siteRef column type from integer to text...")
 		alterQuery := `ALTER TABLE "sites" ALTER COLUMN "siteRef" TYPE TEXT USING "siteRef"::TEXT`
-		if _, err := db.Sql.Exec(alterQuery); err != nil {
+		if _, err := db.Exec(alterQuery); err != nil {
 			return fmt.Errorf("migratePostgresSiteRefToText: %w", err)
 		}
 	}
@@ -2812,7 +2820,7 @@ func migratePostgresSiteRefToText(db *Database) error {
 	var orphanCount int
 	orphanCheck := `SELECT COUNT(*) FROM information_schema.columns WHERE table_name = 'sites' AND column_name = 'siteRef_new'`
 	if err := db.Sql.QueryRow(orphanCheck).Scan(&orphanCount); err == nil && orphanCount > 0 {
-		if _, err := db.Sql.Exec(`ALTER TABLE "sites" DROP COLUMN IF EXISTS "siteRef_new"`); err != nil {
+		if _, err := db.Exec(`ALTER TABLE "sites" DROP COLUMN IF EXISTS "siteRef_new"`); err != nil {
 			log.Printf("migratePostgresSiteRefToText: could not drop orphaned siteRef_new column: %v", err)
 		}
 	}
@@ -2825,10 +2833,10 @@ func migratePostgresSiteRefToText(db *Database) error {
 // audio to raw PCM and hashing the samples, making it codec/container-agnostic.
 // Empty string for rows ingested before this migration was added.
 func migrateCallsAudioHash(db *Database) error {
-	if _, err := db.Sql.Exec(`ALTER TABLE "calls" ADD COLUMN IF NOT EXISTS "audioHash" text NOT NULL DEFAULT ''`); err != nil {
+	if _, err := db.Exec(`ALTER TABLE "calls" ADD COLUMN IF NOT EXISTS "audioHash" text NOT NULL DEFAULT ''`); err != nil {
 		return fmt.Errorf("migrateCallsAudioHash: %w", err)
 	}
-	if _, err := db.Sql.Exec(`CREATE INDEX IF NOT EXISTS "idx_calls_audioHash" ON "calls" ("systemId", "talkgroupId", "audioHash") WHERE "audioHash" != ''`); err != nil {
+	if _, err := db.Exec(`CREATE INDEX IF NOT EXISTS "idx_calls_audioHash" ON "calls" ("systemId", "talkgroupId", "audioHash") WHERE "audioHash" != ''`); err != nil {
 		log.Printf("migration note (calls audioHash index): %v", err)
 	}
 	return nil
@@ -2839,16 +2847,16 @@ func migrateCallsTrainingReview(db *Database) error {
 		`ALTER TABLE "calls" ADD COLUMN IF NOT EXISTS "reviewedTranscript" text NOT NULL DEFAULT ''`,
 		`ALTER TABLE "calls" ADD COLUMN IF NOT EXISTS "trainingReviewStatus" text NOT NULL DEFAULT ''`,
 	} {
-		if _, err := db.Sql.Exec(q); err != nil {
+		if _, err := db.Exec(q); err != nil {
 			return fmt.Errorf("migrateCallsTrainingReview: %w", err)
 		}
 	}
-	if _, err := db.Sql.Exec(`CREATE INDEX IF NOT EXISTS "calls_training_review_idx" ON "calls" ("trainingReviewStatus", "transcriptionStatus", "timestamp" DESC)`); err != nil {
+	if _, err := db.Exec(`CREATE INDEX IF NOT EXISTS "calls_training_review_idx" ON "calls" ("trainingReviewStatus", "transcriptionStatus", "timestamp" DESC)`); err != nil {
 		log.Printf("migration note (calls training review index): %v", err)
 	}
 	// Partial index for the pending-review queue (callId DESC matches list query).
 	partial := `CREATE INDEX IF NOT EXISTS "calls_transcript_review_pending_idx" ON "calls" ("callId" DESC) WHERE "transcript" <> '' AND "transcriptionStatus" = 'completed' AND COALESCE("trainingReviewStatus", '') <> 'submitted'`
-	if _, err := db.Sql.Exec(partial); err != nil {
+	if _, err := db.Exec(partial); err != nil {
 		// SQLite < 3.8 or older PG without partial indexes — non-fatal.
 		log.Printf("migrateCallsTrainingReview: partial index skipped: %v", err)
 	}
@@ -2876,7 +2884,7 @@ func migrateToneSetAutoLearn(db *Database) error {
 		`ALTER TABLE "talkgroups" ADD COLUMN IF NOT EXISTS "alertingTalkgroup" boolean NOT NULL DEFAULT false`,
 	}
 	for _, q := range queries {
-		if _, err := db.Sql.Exec(q); err != nil {
+		if _, err := db.Exec(q); err != nil {
 			log.Printf("migrateToneSetAutoLearn note: %v", err)
 		}
 	}
@@ -2891,7 +2899,7 @@ func migrateBulkToneDetection(db *Database) error {
 		`ALTER TABLE "systems" ADD COLUMN IF NOT EXISTS "bulkToneDetectionExpiresAt" bigint NOT NULL DEFAULT 0`,
 	}
 	for _, q := range queries {
-		if _, err := db.Sql.Exec(q); err != nil {
+		if _, err := db.Exec(q); err != nil {
 			log.Printf("migrateBulkToneDetection note: %v", err)
 		}
 	}
@@ -2918,7 +2926,7 @@ func migrateUnitAliasAutoLearn(db *Database) error {
 		`ALTER TABLE "talkgroups" ADD COLUMN IF NOT EXISTS "autoLearnUnitAliases" boolean NOT NULL DEFAULT false`,
 	}
 	for _, q := range queries {
-		if _, err := db.Sql.Exec(q); err != nil {
+		if _, err := db.Exec(q); err != nil {
 			log.Printf("migrateUnitAliasAutoLearn note: %v", err)
 		}
 	}
@@ -2936,7 +2944,7 @@ func migrateUnitAliasSuggestionsReview(db *Database) error {
 		`CREATE INDEX IF NOT EXISTS "unitAliasLearnCandidates_review_idx" ON "unitAliasLearnCandidates" ("systemId", "dismissedAt", "acceptedAt", "finalizedAt", "lastSeenAt" DESC)`,
 	}
 	for _, q := range queries {
-		if _, err := db.Sql.Exec(q); err != nil {
+		if _, err := db.Exec(q); err != nil {
 			log.Printf("migrateUnitAliasSuggestionsReview note: %v", err)
 		}
 	}
@@ -2952,7 +2960,7 @@ func migrateAutoLearnTagRollout(db *Database) error {
 		`ALTER TABLE "systems" ADD COLUMN IF NOT EXISTS "autoLearnUnitAliasesTagIds" text NOT NULL DEFAULT '[]'`,
 	}
 	for _, q := range queries {
-		if _, err := db.Sql.Exec(q); err != nil {
+		if _, err := db.Exec(q); err != nil {
 			log.Printf("migrateAutoLearnTagRollout note: %v", err)
 		}
 	}
@@ -2973,7 +2981,7 @@ func logsMigrationDone(db *Database, name string) bool {
 }
 
 func markLogsMigrationDone(db *Database, name string) {
-	if _, err := db.Sql.Exec(`INSERT INTO "rdioScannerMeta" ("name") VALUES ($1) ON CONFLICT ("name") DO NOTHING`, name); err != nil {
+	if _, err := db.Exec(`INSERT INTO "rdioScannerMeta" ("name") VALUES ($1) ON CONFLICT ("name") DO NOTHING`, name); err != nil {
 		log.Printf("migration note (%s): %v", name, err)
 	}
 }
@@ -2982,7 +2990,7 @@ func batchUpdateLogCategories(db *Database, logIDs []int64, categories []string)
 	if len(logIDs) == 0 {
 		return nil
 	}
-	_, err := db.Sql.Exec(`
+	_, err := db.Exec(`
 		UPDATE "logs" AS l
 		SET "category" = v.category
 		FROM (
@@ -3026,11 +3034,11 @@ func migrateLogsCategory(db *Database) error {
 	}
 
 	// Nullable, no DEFAULT — metadata-only on all supported PG versions (no rewrite).
-	if _, err := db.Sql.Exec(`ALTER TABLE "logs" ADD COLUMN "category" text`); err != nil {
+	if _, err := db.Exec(`ALTER TABLE "logs" ADD COLUMN "category" text`); err != nil {
 		log.Printf("migration note (logs category add column): %v", err)
 		return nil
 	}
-	if _, err := db.Sql.Exec(`ALTER TABLE "logs" ALTER COLUMN "category" SET DEFAULT 'system'`); err != nil {
+	if _, err := db.Exec(`ALTER TABLE "logs" ALTER COLUMN "category" SET DEFAULT 'system'`); err != nil {
 		log.Printf("migration note (logs category default): %v", err)
 	}
 
@@ -3072,7 +3080,7 @@ func createLogsCategoryIndexBackground(db *Database) {
 	)`
 	if err := db.Sql.QueryRow(checkQuery).Scan(&exists); err != nil {
 		log.Printf("migration note (logs category index check): %v", err)
-		if _, err2 := db.Sql.Exec(`CREATE INDEX IF NOT EXISTS "logs_category_timestamp_idx" ON "logs" ("category", "timestamp" DESC)`); err2 != nil {
+		if _, err2 := db.Exec(`CREATE INDEX IF NOT EXISTS "logs_category_timestamp_idx" ON "logs" ("category", "timestamp" DESC)`); err2 != nil {
 			log.Printf("migration note (logs category index): %v", err2)
 		}
 		return
@@ -3083,7 +3091,7 @@ func createLogsCategoryIndexBackground(db *Database) {
 	}
 
 	writeLogStdout("building logs_category_timestamp_idx concurrently in background...")
-	if _, err := db.Sql.Exec(`CREATE INDEX CONCURRENTLY "logs_category_timestamp_idx" ON "logs" ("category", "timestamp" DESC)`); err != nil {
+	if _, err := db.Exec(`CREATE INDEX CONCURRENTLY "logs_category_timestamp_idx" ON "logs" ("category", "timestamp" DESC)`); err != nil {
 		writeLogStdout(fmt.Sprintf("migration note (logs category index): %v", err))
 	}
 }
@@ -3116,7 +3124,7 @@ func dropInvalidLogsIndexes(db *Database) {
 	for _, name := range names {
 		writeLogStdout(fmt.Sprintf("dropping invalid logs index %s...", name))
 		q := fmt.Sprintf(`DROP INDEX CONCURRENTLY IF EXISTS %s`, pq.QuoteIdentifier(name))
-		if _, err := db.Sql.Exec(q); err != nil {
+		if _, err := db.Exec(q); err != nil {
 			writeLogStdout(fmt.Sprintf("migration note (drop invalid logs index %s): %v", name, err))
 		}
 	}
@@ -3246,9 +3254,9 @@ func backfillLogsCategory(db *Database) {
 	}
 
 	// Fill any remaining NULLs, then tighten the column once data is safe.
-	if _, err := db.Sql.Exec(`UPDATE "logs" SET "category" = 'system' WHERE "category" IS NULL`); err != nil {
+	if _, err := db.Exec(`UPDATE "logs" SET "category" = 'system' WHERE "category" IS NULL`); err != nil {
 		writeLogStdout(fmt.Sprintf("logs category null fill failed: %v", err))
-	} else if _, err := db.Sql.Exec(`ALTER TABLE "logs" ALTER COLUMN "category" SET NOT NULL`); err != nil {
+	} else if _, err := db.Exec(`ALTER TABLE "logs" ALTER COLUMN "category" SET NOT NULL`); err != nil {
 		writeLogStdout(fmt.Sprintf("migration note (logs category set not null): %v", err))
 	}
 
@@ -3270,7 +3278,7 @@ func migrateSdrtrunkHealth(db *Database) error {
 		"uploaderError" boolean NOT NULL DEFAULT false,
 		"report" text NOT NULL DEFAULT ''
 	)`
-	if _, err := db.Sql.Exec(query); err != nil {
+	if _, err := db.Exec(query); err != nil {
 		log.Printf("migration note (sdrtrunk health): %v", err)
 	}
 	return nil
@@ -3278,7 +3286,7 @@ func migrateSdrtrunkHealth(db *Database) error {
 
 // migrateSystemHealthAlertMute lets a system admin opt out of server health pushes.
 func migrateSystemHealthAlertMute(db *Database) error {
-	if _, err := db.Sql.Exec(`ALTER TABLE "users" ADD COLUMN IF NOT EXISTS "muteSystemHealthAlerts" boolean NOT NULL DEFAULT false`); err != nil {
+	if _, err := db.Exec(`ALTER TABLE "users" ADD COLUMN IF NOT EXISTS "muteSystemHealthAlerts" boolean NOT NULL DEFAULT false`); err != nil {
 		return fmt.Errorf("system health alert mute: %v", err)
 	}
 	return nil
@@ -3287,7 +3295,7 @@ func migrateSystemHealthAlertMute(db *Database) error {
 // migrateSdrtrunkNotControlChannels stores the channels an admin marked as
 // conventional so their reported control channel loss is ignored.
 func migrateSdrtrunkNotControlChannels(db *Database) error {
-	if _, err := db.Sql.Exec(`ALTER TABLE "sdrtrunkHealth" ADD COLUMN IF NOT EXISTS "notControlChannels" text NOT NULL DEFAULT '[]'`); err != nil {
+	if _, err := db.Exec(`ALTER TABLE "sdrtrunkHealth" ADD COLUMN IF NOT EXISTS "notControlChannels" text NOT NULL DEFAULT '[]'`); err != nil {
 		return fmt.Errorf("sdrtrunk not-control channels: %v", err)
 	}
 	return nil
@@ -3297,7 +3305,7 @@ func migrateSdrtrunkNotControlChannels(db *Database) error {
 // now raises an offline alert too, so sites already quiet for over a day start
 // with alerts off instead of all alerting on upgrade.
 func migrateSdrtrunkAlertMute(db *Database) error {
-	if _, err := db.Sql.Exec(`ALTER TABLE "sdrtrunkHealth" ADD COLUMN IF NOT EXISTS "alertsMutedUntil" bigint NOT NULL DEFAULT 0`); err != nil {
+	if _, err := db.Exec(`ALTER TABLE "sdrtrunkHealth" ADD COLUMN IF NOT EXISTS "alertsMutedUntil" bigint NOT NULL DEFAULT 0`); err != nil {
 		return fmt.Errorf("sdrtrunk alert mute: %v", err)
 	}
 	const quietSitesOff = "sdrtrunkQuietSitesAlertsOff"
@@ -3305,7 +3313,7 @@ func migrateSdrtrunkAlertMute(db *Database) error {
 		return nil
 	}
 	dayAgo := time.Now().Add(-24 * time.Hour).UnixMilli()
-	if _, err := db.Sql.Exec(`UPDATE "sdrtrunkHealth" SET "alertsMutedUntil" = $1 WHERE "receivedAt" < $2 AND "report" NOT LIKE '%"role":"upload"%'`,
+	if _, err := db.Exec(`UPDATE "sdrtrunkHealth" SET "alertsMutedUntil" = $1 WHERE "receivedAt" < $2 AND "report" NOT LIKE '%"role":"upload"%'`,
 		sdrtrunkAlertsOff, dayAgo); err != nil {
 		log.Printf("migration note (sdrtrunk alert mute for quiet sites): %v", err)
 		return nil
@@ -3317,7 +3325,7 @@ func migrateSdrtrunkAlertMute(db *Database) error {
 // migrateApikeyPurpose separates call-upload keys from SDRTrunk site control keys.
 func migrateApikeyPurpose(db *Database) error {
 	query := `ALTER TABLE "apikeys" ADD COLUMN IF NOT EXISTS "purpose" text NOT NULL DEFAULT 'upload'`
-	if _, err := db.Sql.Exec(query); err != nil {
+	if _, err := db.Exec(query); err != nil {
 		log.Printf("migration note (apikey purpose): %v", err)
 	}
 	return nil
@@ -3331,7 +3339,7 @@ func migrateApikeyNoAudioMonitoring(db *Database) error {
 		`ALTER TABLE "apikeys" ADD COLUMN IF NOT EXISTS "noAudioThresholdMinutes" integer NOT NULL DEFAULT 10`,
 	}
 	for _, query := range queries {
-		if _, err := db.Sql.Exec(query); err != nil {
+		if _, err := db.Exec(query); err != nil {
 			log.Printf("migration note (apikey no-audio): %v", err)
 		}
 	}
@@ -3345,7 +3353,7 @@ func migrateRetentionDays(db *Database) error {
 		`ALTER TABLE "talkgroups" ADD COLUMN IF NOT EXISTS "retentionDays" integer NOT NULL DEFAULT 0`,
 	}
 	for _, query := range queries {
-		if _, err := db.Sql.Exec(query); err != nil {
+		if _, err := db.Exec(query); err != nil {
 			log.Printf("migration note (retention days): %v", err)
 		}
 	}
@@ -3355,7 +3363,7 @@ func migrateRetentionDays(db *Database) error {
 // migrateSystemDuplicateDetection adds per-system duplicate detection toggle.
 func migrateSystemDuplicateDetection(db *Database) error {
 	query := `ALTER TABLE "systems" ADD COLUMN IF NOT EXISTS "duplicateDetectionEnabled" boolean NOT NULL DEFAULT true`
-	if _, err := db.Sql.Exec(query); err != nil {
+	if _, err := db.Exec(query); err != nil {
 		log.Printf("migration note (system duplicate detection): %v", err)
 	}
 	return nil
@@ -3377,14 +3385,14 @@ func migrateKeywordAlertUnique(db *Database) error {
 		  AND a."systemId" = b."systemId"
 		  AND a."talkgroupId" = b."talkgroupId"
 		  AND a."alertId" > b."alertId"`
-	if res, err := db.Sql.Exec(deleteDupes); err != nil {
+	if res, err := db.Exec(deleteDupes); err != nil {
 		return fmt.Errorf("migrateKeywordAlertUnique dedupe: %w", err)
 	} else if n, err := res.RowsAffected(); err == nil && n > 0 {
 		log.Printf("migrateKeywordAlertUnique: removed %d duplicate keyword alert rows", n)
 	}
 
 	idx := `CREATE UNIQUE INDEX IF NOT EXISTS "alerts_keyword_call_uidx" ON "alerts" ("callId", "systemId", "talkgroupId") WHERE "alertType" = 'keyword'`
-	if _, err := db.Sql.Exec(idx); err != nil {
+	if _, err := db.Exec(idx); err != nil {
 		return fmt.Errorf("migrateKeywordAlertUnique index: %w", err)
 	}
 	return nil
@@ -3395,7 +3403,7 @@ func migrateKeywordAlertUnique(db *Database) error {
 // and whether clients default those channels on in the livefeed map. Default false.
 func migrateAutoEnableNewTalkgroups(db *Database) error {
 	q := `ALTER TABLE "userGroups" ADD COLUMN IF NOT EXISTS "autoEnableNewTalkgroups" boolean NOT NULL DEFAULT false`
-	if _, err := db.Sql.Exec(q); err != nil {
+	if _, err := db.Exec(q); err != nil {
 		return fmt.Errorf("migrateAutoEnableNewTalkgroups: %w", err)
 	}
 	return nil
@@ -3406,7 +3414,7 @@ func migrateAutoEnableNewTalkgroups(db *Database) error {
 // the talkgroup row (and therefore all calls, transcripts and alerts that reference it)
 // is kept.
 func migrateTalkgroupHidden(db *Database) error {
-	if _, err := db.Sql.Exec(`ALTER TABLE "talkgroups" ADD COLUMN IF NOT EXISTS "hidden" boolean NOT NULL DEFAULT false`); err != nil {
+	if _, err := db.Exec(`ALTER TABLE "talkgroups" ADD COLUMN IF NOT EXISTS "hidden" boolean NOT NULL DEFAULT false`); err != nil {
 		return fmt.Errorf("migrateTalkgroupHidden: %w", err)
 	}
 	return nil
@@ -3415,7 +3423,7 @@ func migrateTalkgroupHidden(db *Database) error {
 // migrateTalkgroupTranscriptionExclude opts a talkgroup out of STT when
 // TranscribeAllCalls (or alert-driven transcription) would otherwise queue it.
 func migrateTalkgroupTranscriptionExclude(db *Database) error {
-	if _, err := db.Sql.Exec(`ALTER TABLE "talkgroups" ADD COLUMN IF NOT EXISTS "transcriptionExclude" boolean NOT NULL DEFAULT false`); err != nil {
+	if _, err := db.Exec(`ALTER TABLE "talkgroups" ADD COLUMN IF NOT EXISTS "transcriptionExclude" boolean NOT NULL DEFAULT false`); err != nil {
 		return fmt.Errorf("migrateTalkgroupTranscriptionExclude: %w", err)
 	}
 	return nil
@@ -3424,7 +3432,7 @@ func migrateTalkgroupTranscriptionExclude(db *Database) error {
 // migrateTalkgroupTranscribeOnToneOnly queues STT only when tone detection
 // matched a tone set on that call (issue #387).
 func migrateTalkgroupTranscribeOnToneOnly(db *Database) error {
-	if _, err := db.Sql.Exec(`ALTER TABLE "talkgroups" ADD COLUMN IF NOT EXISTS "transcribeOnToneOnly" boolean NOT NULL DEFAULT false`); err != nil {
+	if _, err := db.Exec(`ALTER TABLE "talkgroups" ADD COLUMN IF NOT EXISTS "transcribeOnToneOnly" boolean NOT NULL DEFAULT false`); err != nil {
 		return fmt.Errorf("migrateTalkgroupTranscribeOnToneOnly: %w", err)
 	}
 	return nil
@@ -3433,7 +3441,7 @@ func migrateTalkgroupTranscribeOnToneOnly(db *Database) error {
 // migrateTalkgroupDuplicateDetectionExclude lets a talkgroup skip duplicate-call
 // suppression (single-site channels that never have true duplicates).
 func migrateTalkgroupDuplicateDetectionExclude(db *Database) error {
-	if _, err := db.Sql.Exec(`ALTER TABLE "talkgroups" ADD COLUMN IF NOT EXISTS "duplicateDetectionExclude" boolean NOT NULL DEFAULT false`); err != nil {
+	if _, err := db.Exec(`ALTER TABLE "talkgroups" ADD COLUMN IF NOT EXISTS "duplicateDetectionExclude" boolean NOT NULL DEFAULT false`); err != nil {
 		return fmt.Errorf("migrateTalkgroupDuplicateDetectionExclude: %w", err)
 	}
 	return nil
@@ -3442,10 +3450,10 @@ func migrateTalkgroupDuplicateDetectionExclude(db *Database) error {
 // migrateCallsAudioPath records where each call's audio lives when it is kept
 // outside the database ("fs:<key>" or "s3:<key>"; empty = calls."audio").
 func migrateCallsAudioPath(db *Database) error {
-	if _, err := db.Sql.Exec(`ALTER TABLE "calls" ADD COLUMN IF NOT EXISTS "audioPath" text NOT NULL DEFAULT ''`); err != nil {
+	if _, err := db.Exec(`ALTER TABLE "calls" ADD COLUMN IF NOT EXISTS "audioPath" text NOT NULL DEFAULT ''`); err != nil {
 		return fmt.Errorf("migrateCallsAudioPath: %w", err)
 	}
-	if _, err := db.Sql.Exec(`CREATE INDEX IF NOT EXISTS "idx_calls_audioPath" ON "calls" ("audioPath") WHERE "audioPath" <> ''`); err != nil {
+	if _, err := db.Exec(`CREATE INDEX IF NOT EXISTS "idx_calls_audioPath" ON "calls" ("audioPath") WHERE "audioPath" <> ''`); err != nil {
 		return fmt.Errorf("migrateCallsAudioPath index: %w", err)
 	}
 	return nil
@@ -3455,7 +3463,7 @@ func migrateCallsAudioPath(db *Database) error {
 // instead of every voiced call. Defaults true so existing alerting talkgroups keep
 // alerting on every call.
 func migrateTalkgroupAlertEveryCall(db *Database) error {
-	if _, err := db.Sql.Exec(`ALTER TABLE "talkgroups" ADD COLUMN IF NOT EXISTS "alertEveryCall" boolean NOT NULL DEFAULT true`); err != nil {
+	if _, err := db.Exec(`ALTER TABLE "talkgroups" ADD COLUMN IF NOT EXISTS "alertEveryCall" boolean NOT NULL DEFAULT true`); err != nil {
 		return fmt.Errorf("migrateTalkgroupAlertEveryCall: %w", err)
 	}
 	return nil
@@ -3497,7 +3505,7 @@ func migrateRequireListenerSignIn(db *Database) error {
 	}
 
 	raw, _ := json.Marshal(require)
-	if _, err := db.Sql.Exec(`INSERT INTO "options" ("key", "value") VALUES ($1, $2)`, "requireListenerSignIn", string(raw)); err != nil {
+	if _, err := db.Exec(`INSERT INTO "options" ("key", "value") VALUES ($1, $2)`, "requireListenerSignIn", string(raw)); err != nil {
 		return fmt.Errorf("migrateRequireListenerSignIn: insert: %w", err)
 	}
 	return nil
@@ -3511,7 +3519,7 @@ func migrateUserGroupFeatures(db *Database) error {
 		`ALTER TABLE "userGroups" ADD COLUMN IF NOT EXISTS "features" text NOT NULL DEFAULT ''`,
 	}
 	for _, q := range queries {
-		if _, err := db.Sql.Exec(q); err != nil {
+		if _, err := db.Exec(q); err != nil {
 			return fmt.Errorf("migrateUserGroupFeatures: %w", err)
 		}
 	}
@@ -3520,7 +3528,7 @@ func migrateUserGroupFeatures(db *Database) error {
 
 // migrateUserGroupAdFreeExcluded adds the per-group opt-out from server-wide ad-free.
 func migrateUserGroupAdFreeExcluded(db *Database) error {
-	if _, err := db.Sql.Exec(`ALTER TABLE "userGroups" ADD COLUMN IF NOT EXISTS "adFreeExcluded" boolean NOT NULL DEFAULT false`); err != nil {
+	if _, err := db.Exec(`ALTER TABLE "userGroups" ADD COLUMN IF NOT EXISTS "adFreeExcluded" boolean NOT NULL DEFAULT false`); err != nil {
 		return fmt.Errorf("migrateUserGroupAdFreeExcluded: %w", err)
 	}
 	return nil
@@ -3530,7 +3538,7 @@ func migrateUserGroupAdFreeExcluded(db *Database) error {
 // members leave the group while they hold a paid membership and return to it
 // when their last paid membership ends.
 func migrateUserGroupReplacedByPaid(db *Database) error {
-	if _, err := db.Sql.Exec(`ALTER TABLE "userGroups" ADD COLUMN IF NOT EXISTS "replacedByPaid" boolean NOT NULL DEFAULT false`); err != nil {
+	if _, err := db.Exec(`ALTER TABLE "userGroups" ADD COLUMN IF NOT EXISTS "replacedByPaid" boolean NOT NULL DEFAULT false`); err != nil {
 		return fmt.Errorf("migrateUserGroupReplacedByPaid: %w", err)
 	}
 	return nil
@@ -3578,7 +3586,7 @@ func migratePublicApi(db *Database) error {
 		`CREATE INDEX IF NOT EXISTS "publicApiWebhooks_userId_idx" ON "publicApiWebhooks" ("userId")`,
 	}
 	for _, q := range queries {
-		if _, err := db.Sql.Exec(q); err != nil {
+		if _, err := db.Exec(q); err != nil {
 			return fmt.Errorf("migratePublicApi: %w", err)
 		}
 	}
@@ -3613,7 +3621,7 @@ func migrateListenerVisits(db *Database) error {
 		`CREATE INDEX IF NOT EXISTS "listenerVisits_ip_idx" ON "listenerVisits" ("ip")`,
 	}
 	for _, q := range queries {
-		if _, err := db.Sql.Exec(q); err != nil {
+		if _, err := db.Exec(q); err != nil {
 			return fmt.Errorf("migrateListenerVisits: %w", err)
 		}
 	}
@@ -3623,7 +3631,7 @@ func migrateListenerVisits(db *Database) error {
 // migratePublicApiUsageAtIndex adds a standalone "at" index for hourly usage pruning.
 // Idempotent for hosts that already got the index from a later migratePublicApi revision.
 func migratePublicApiUsageAtIndex(db *Database) error {
-	if _, err := db.Sql.Exec(`CREATE INDEX IF NOT EXISTS "publicApiKeyUsage_at_idx" ON "publicApiKeyUsage" ("at")`); err != nil {
+	if _, err := db.Exec(`CREATE INDEX IF NOT EXISTS "publicApiKeyUsage_at_idx" ON "publicApiKeyUsage" ("at")`); err != nil {
 		return fmt.Errorf("migratePublicApiUsageAtIndex: %w", err)
 	}
 	return nil

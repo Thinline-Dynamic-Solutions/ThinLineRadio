@@ -155,7 +155,7 @@ func migrateCallNatures(db *Database) error {
 		`ALTER TABLE "callNatures" ADD COLUMN IF NOT EXISTS "severity" text NOT NULL DEFAULT ''`,
 	}
 	for _, q := range queries {
-		if _, err := db.Sql.Exec(q); err != nil {
+		if _, err := db.Exec(q); err != nil {
 			return fmt.Errorf("migrateCallNatures: %w", err)
 		}
 	}
@@ -182,7 +182,7 @@ func seedDefaultCallNatures(db *Database) error {
 			continue
 		}
 		phrases, _ := json.Marshal([]string{label})
-		_, err := db.Sql.Exec(`INSERT INTO "callNatures" ("label", "phrases", "enabled", "order", "createdAt")
+		_, err := db.Exec(`INSERT INTO "callNatures" ("label", "phrases", "enabled", "order", "createdAt")
 			VALUES ($1, $2, true, $3, $4)`,
 			label, string(phrases), i, now)
 		if err != nil {

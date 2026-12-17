@@ -170,7 +170,7 @@ func migrateSocialPosting(db *Database) error {
 		)`,
 	}
 	for _, q := range queries {
-		if _, err := db.Sql.Exec(q); err != nil {
+		if _, err := db.Exec(q); err != nil {
 			return fmt.Errorf("migrateSocialPosting: %w", err)
 		}
 	}

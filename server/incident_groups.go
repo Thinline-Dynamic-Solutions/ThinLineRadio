@@ -670,7 +670,7 @@ func migrateIncidentGroups(db *Database) error {
 		`CREATE INDEX IF NOT EXISTS "incidentGroups_address_idx" ON "incidentGroups" ("systemId", "addressKey", "startedAt")`,
 	}
 	for _, q := range queries {
-		if _, err := db.Sql.Exec(q); err != nil {
+		if _, err := db.Exec(q); err != nil {
 			return fmt.Errorf("migrateIncidentGroups: %w", err)
 		}
 	}

@@ -102,7 +102,7 @@ func migrateServerAlerts(db *Database) error {
 			"lastUsedAt" bigint NOT NULL DEFAULT 0
 		)`,
 	} {
-		if _, err := db.Sql.Exec(stmt); err != nil {
+		if _, err := db.Exec(stmt); err != nil {
 			return fmt.Errorf("migrateServerAlerts: %w", err)
 		}
 	}

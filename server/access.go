@@ -297,7 +297,7 @@ func (accesses *Accesses) Read(db *Database) error {
     "systems" text NOT NULL DEFAULT ''
   )`
 			}
-			if _, createErr := db.Sql.Exec(createQuery); createErr != nil {
+			if _, createErr := db.Exec(createQuery); createErr != nil {
 				log.Printf("ERROR: Failed to create accesses table in Read(): %v", createErr)
 				return formatError(err) // Return original error
 			}
@@ -443,7 +443,7 @@ func (accesses *Accesses) Write(db *Database) error {
 			} else {
 				query = fmt.Sprintf("DELETE FROM `accesses` WHERE `accessId` IN %s", s)
 			}
-			if _, err = db.Sql.Exec(query); err != nil {
+			if _, err = db.Exec(query); err != nil {
 				return formatError(err)
 			}
 		}
@@ -498,7 +498,7 @@ func (accesses *Accesses) Write(db *Database) error {
 				access.Id = newId
 			} else {
 				query = "INSERT INTO `accesses` (`code`, `expiration`, `ident`, `limit`, `order`, `systems`) VALUES (?, ?, ?, ?, ?, ?)"
-				result, execErr := db.Sql.Exec(query, access.Code, access.Expiration, access.Ident, access.Limit, access.Order, systems)
+				result, execErr := db.Exec(query, access.Code, access.Expiration, access.Ident, access.Limit, access.Order, systems)
 				if execErr != nil {
 					err = execErr
 					break
@@ -518,7 +518,7 @@ func (accesses *Accesses) Write(db *Database) error {
 			} else {
 				query = "UPDATE `accesses` SET `code` = ?, `expiration` = ?, `ident` = ?, `limit` = ?, `order` = ?, `systems` = ? WHERE `accessId` = ?"
 			}
-			if _, err = db.Sql.Exec(query, access.Code, access.Expiration, access.Ident, access.Limit, access.Order, systems, id); err != nil {
+			if _, err = db.Exec(query, access.Code, access.Expiration, access.Ident, access.Limit, access.Order, systems, id); err != nil {
 				break
 			}
 		}

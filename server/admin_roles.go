@@ -117,7 +117,7 @@ func migrateAdminRoles(db *Database) error {
   )`,
 	}
 	for _, query := range queries {
-		if _, err := db.Sql.Exec(query); err != nil {
+		if _, err := db.Exec(query); err != nil {
 			return fmt.Errorf("migrateAdminRoles: %w", err)
 		}
 	}
@@ -231,7 +231,7 @@ func (ar *AdminRoles) Save(db *Database, role AdminRole) (*AdminRole, error) {
 		if !known {
 			return nil, errors.New("role not found")
 		}
-		if _, err := db.Sql.Exec(`UPDATE "adminRoles" SET "name" = $1, "permissions" = $2 WHERE "adminRoleId" = $3`, role.Name, string(raw), role.Id); err != nil {
+		if _, err := db.Exec(`UPDATE "adminRoles" SET "name" = $1, "permissions" = $2 WHERE "adminRoleId" = $3`, role.Name, string(raw), role.Id); err != nil {
 			return nil, err
 		}
 	}
@@ -244,7 +244,7 @@ func (ar *AdminRoles) Save(db *Database, role AdminRole) (*AdminRole, error) {
 }
 
 func (ar *AdminRoles) Delete(db *Database, roleId uint64) error {
-	if _, err := db.Sql.Exec(`DELETE FROM "adminRoles" WHERE "adminRoleId" = $1`, roleId); err != nil {
+	if _, err := db.Exec(`DELETE FROM "adminRoles" WHERE "adminRoleId" = $1`, roleId); err != nil {
 		return err
 	}
 	ar.mutex.Lock()
@@ -261,7 +261,7 @@ func (ar *AdminRoles) Delete(db *Database, roleId uint64) error {
 // SetUserRole assigns a role to a user; roleId 0 removes it.
 func (ar *AdminRoles) SetUserRole(db *Database, userId uint64, roleId uint64) error {
 	if roleId == 0 {
-		if _, err := db.Sql.Exec(`DELETE FROM "userAdminRoles" WHERE "userId" = $1`, userId); err != nil {
+		if _, err := db.Exec(`DELETE FROM "userAdminRoles" WHERE "userId" = $1`, userId); err != nil {
 			return err
 		}
 		ar.mutex.Lock()
@@ -276,7 +276,7 @@ func (ar *AdminRoles) SetUserRole(db *Database, userId uint64, roleId uint64) er
 	if !known {
 		return errors.New("role not found")
 	}
-	if _, err := db.Sql.Exec(`INSERT INTO "userAdminRoles" ("userId", "adminRoleId") VALUES ($1, $2) ON CONFLICT ("userId") DO UPDATE SET "adminRoleId" = EXCLUDED."adminRoleId"`, userId, roleId); err != nil {
+	if _, err := db.Exec(`INSERT INTO "userAdminRoles" ("userId", "adminRoleId") VALUES ($1, $2) ON CONFLICT ("userId") DO UPDATE SET "adminRoleId" = EXCLUDED."adminRoleId"`, userId, roleId); err != nil {
 		return err
 	}
 	ar.mutex.Lock()

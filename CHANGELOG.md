@@ -1,5 +1,12 @@
 # Change log
 
+## Version 26.12.17 - Released December 16, 2026
+
+### Fixed
+
+- **Restart during call cleanup**
+  - A restart no longer waits for old-call cleanup to finish. Startup checks whether each column, table, and index is already there and skips the change when it is, so cleanup can keep running and new calls keep being saved.
+
 ## Version 26.12.16 - Released December 16, 2026
 
 ### Added

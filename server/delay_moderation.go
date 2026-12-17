@@ -75,7 +75,7 @@ func migrateDelayModerators(db *Database) error {
     "scope" text NOT NULL DEFAULT '[]',
     CONSTRAINT "delayModerators_userId" FOREIGN KEY ("userId") REFERENCES "users" ("userId") ON DELETE CASCADE ON UPDATE CASCADE
   )`
-	if _, err := db.Sql.Exec(query); err != nil {
+	if _, err := db.Exec(query); err != nil {
 		return fmt.Errorf("migrateDelayModerators: %w", err)
 	}
 	return nil
@@ -160,12 +160,12 @@ func (dm *DelayModeration) Scope(userId uint64) []string {
 func (dm *DelayModeration) SetScope(db *Database, userId uint64, scope []string) ([]string, error) {
 	scope = normalizeModerationScope(scope)
 	if len(scope) == 0 {
-		if _, err := db.Sql.Exec(`DELETE FROM "delayModerators" WHERE "userId" = $1`, userId); err != nil {
+		if _, err := db.Exec(`DELETE FROM "delayModerators" WHERE "userId" = $1`, userId); err != nil {
 			return nil, err
 		}
 	} else {
 		raw, _ := json.Marshal(scope)
-		if _, err := db.Sql.Exec(`INSERT INTO "delayModerators" ("userId", "scope") VALUES ($1, $2) ON CONFLICT ("userId") DO UPDATE SET "scope" = EXCLUDED."scope"`, userId, string(raw)); err != nil {
+		if _, err := db.Exec(`INSERT INTO "delayModerators" ("userId", "scope") VALUES ($1, $2) ON CONFLICT ("userId") DO UPDATE SET "scope" = EXCLUDED."scope"`, userId, string(raw)); err != nil {
 			return nil, err
 		}
 	}

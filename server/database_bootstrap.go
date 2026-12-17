@@ -59,7 +59,7 @@ func postgresqlBootstrapComplete(db *Database) bool {
 }
 
 func markPostgresqlBootstrapComplete(db *Database) {
-	if _, err := db.Sql.Exec(`INSERT INTO "rdioScannerMeta" ("name") VALUES ($1) ON CONFLICT ("name") DO NOTHING`, postgresqlBootstrapMarker); err != nil {
+	if _, err := db.Exec(`INSERT INTO "rdioScannerMeta" ("name") VALUES ($1) ON CONFLICT ("name") DO NOTHING`, postgresqlBootstrapMarker); err != nil {
 		log.Printf("migration note (postgresql bootstrap marker): %v", err)
 	}
 }
@@ -75,6 +75,14 @@ func runPostgresqlBootstrap(db *Database) error {
 	}
 
 	for i, query := range ddl {
+		skip, skipErr := db.schemaChangeAlreadyApplied(query)
+		if skipErr != nil {
+			tx.Rollback()
+			return skipErr
+		}
+		if skip {
+			continue
+		}
 		if _, err = tx.Exec(query); err != nil {
 			log.Printf("ERROR: Failed to execute schema statement %d: %v", i+1, err)
 			tx.Rollback()
@@ -99,7 +107,7 @@ func runPostgresqlBootstrap(db *Database) error {
 
 func applyPostgresqlIndexes(db *Database, indexes []string) error {
 	for i, query := range indexes {
-		if _, err := db.Sql.Exec(query); err != nil {
+		if _, err := db.Exec(query); err != nil {
 			log.Printf("ERROR: Failed to execute schema index %d: %v", i+1, err)
 			return fmt.Errorf("%w in %s", err, query)
 		}
@@ -144,7 +152,7 @@ func ensureBootstrapIndexesBackground(db *Database) {
 		}
 		if exists {
 			writeLogStdout(fmt.Sprintf("bootstrap index %q is invalid (interrupted build) — dropping and rebuilding...", indexName))
-			if _, err := db.Sql.Exec(fmt.Sprintf(`DROP INDEX CONCURRENTLY IF EXISTS %s`, pq.QuoteIdentifier(indexName))); err != nil {
+			if _, err := db.Exec(fmt.Sprintf(`DROP INDEX CONCURRENTLY IF EXISTS %s`, pq.QuoteIdentifier(indexName))); err != nil {
 				writeLogStdout(fmt.Sprintf("bootstrap index %q drop failed: %v", indexName, err))
 				continue
 			}
@@ -152,9 +160,9 @@ func ensureBootstrapIndexesBackground(db *Database) {
 
 		concurrent := strings.Replace(query, "CREATE INDEX IF NOT EXISTS", "CREATE INDEX CONCURRENTLY", 1)
 		writeLogStdout(fmt.Sprintf("bootstrap index %q missing — building concurrently in background...", indexName))
-		if _, err := db.Sql.Exec(concurrent); err != nil {
+		if _, err := db.Exec(concurrent); err != nil {
 			writeLogStdout(fmt.Sprintf("bootstrap index %q concurrent build failed (%v), trying blocking create", indexName, err))
-			if _, err2 := db.Sql.Exec(query); err2 != nil {
+			if _, err2 := db.Exec(query); err2 != nil {
 				writeLogStdout(fmt.Sprintf("bootstrap index %q build failed: %v", indexName, err2))
 				continue
 			}

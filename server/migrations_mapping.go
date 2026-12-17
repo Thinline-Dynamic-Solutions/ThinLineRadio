@@ -145,7 +145,7 @@ func migrateIncidentMapping(db *Database) error {
 		`CREATE INDEX IF NOT EXISTS "mappingBoundaries_bbox_idx" ON "mappingBoundaries" ("layerType", "minLat", "maxLat", "minLon", "maxLon")`,
 	}
 	for _, q := range queries {
-		if _, err := db.Sql.Exec(q); err != nil {
+		if _, err := db.Exec(q); err != nil {
 			return err
 		}
 	}
@@ -163,7 +163,7 @@ func migrateIncidentMapping(db *Database) error {
 // migrateIncidentMappingReason adds a durable skip/fail reason on calls so
 // admins can see why a pin was not plotted without grepping event logs.
 func migrateIncidentMappingReason(db *Database) error {
-	_, err := db.Sql.Exec(`ALTER TABLE "calls" ADD COLUMN IF NOT EXISTS "incidentMappingReason" text NOT NULL DEFAULT ''`)
+	_, err := db.Exec(`ALTER TABLE "calls" ADD COLUMN IF NOT EXISTS "incidentMappingReason" text NOT NULL DEFAULT ''`)
 	if err != nil {
 		return fmt.Errorf("migrateIncidentMappingReason: %w", err)
 	}

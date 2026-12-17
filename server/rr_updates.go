@@ -109,7 +109,7 @@ func (s *rrUpdateState) isRunning(id uint64) bool {
 }
 
 func migrateRadioReferenceUpdates(db *Database) error {
-	_, err := db.Sql.Exec(`CREATE TABLE IF NOT EXISTS "radioReferenceReviews" (
+	_, err := db.Exec(`CREATE TABLE IF NOT EXISTS "radioReferenceReviews" (
 		"systemId" bigint NOT NULL PRIMARY KEY,
 		"rrSystemId" integer NOT NULL DEFAULT 0,
 		"checkedAt" bigint NOT NULL DEFAULT 0,
