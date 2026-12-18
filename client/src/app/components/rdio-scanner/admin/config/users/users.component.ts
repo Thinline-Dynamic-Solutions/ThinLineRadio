@@ -78,6 +78,7 @@ export interface User {
         health?: boolean;
         transcripts?: boolean;
         alertWebhooks?: boolean;
+        audio?: boolean;
     };
     pushSystemNoAudioAlerts?: boolean;
     pushApiKeyNoAudioAlerts?: boolean;
@@ -255,6 +256,7 @@ export class RdioScannerAdminUsersComponent implements OnInit, OnDestroy, OnChan
             publicApiHealth: [false],
             publicApiTranscripts: [false],
             publicApiAlertWebhooks: [false],
+            publicApiAudio: [false],
             systemNoAudioAlertSystemIds: [[] as number[]],
             apiKeyNoAudioAlertApiKeyIds: [[] as number[]],
             pushSystemNoAudioAlerts: [false],
@@ -1018,6 +1020,7 @@ export class RdioScannerAdminUsersComponent implements OnInit, OnDestroy, OnChan
             publicApiHealth: !!user.publicApiCapabilities?.health,
             publicApiTranscripts: !!user.publicApiCapabilities?.transcripts,
             publicApiAlertWebhooks: !!user.publicApiCapabilities?.alertWebhooks,
+            publicApiAudio: !!user.publicApiCapabilities?.audio,
             systemNoAudioAlertSystemIds: RdioScannerAdminUsersComponent.parseNoAudioAlertIds(user.systemNoAudioAlertSystems),
             apiKeyNoAudioAlertApiKeyIds: RdioScannerAdminUsersComponent.parseNoAudioAlertIds(user.apiKeyNoAudioAlertApiKeys),
             pushSystemNoAudioAlerts: user.pushSystemNoAudioAlerts || false,
@@ -1147,6 +1150,7 @@ export class RdioScannerAdminUsersComponent implements OnInit, OnDestroy, OnChan
                 health: !!formValue.publicApiHealth,
                 transcripts: !!formValue.publicApiTranscripts,
                 alertWebhooks: !!formValue.publicApiAlertWebhooks,
+                audio: !!formValue.publicApiAudio,
             },
             systemNoAudioAlertSystems: RdioScannerAdminUsersComponent.serializeNoAudioAlertIds(formValue.systemNoAudioAlertSystemIds),
             apiKeyNoAudioAlertApiKeys: RdioScannerAdminUsersComponent.serializeNoAudioAlertIds(formValue.apiKeyNoAudioAlertApiKeyIds),

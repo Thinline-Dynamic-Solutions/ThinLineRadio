@@ -44,7 +44,7 @@ export class RdioScannerPublicApiDialogComponent implements OnInit {
   loading = true;
   keys: PublicApiKeyRow[] = [];
   webhooks: PublicApiWebhookRow[] = [];
-  capabilities: { health?: boolean; transcripts?: boolean; alertWebhooks?: boolean } = {};
+  capabilities: { health?: boolean; transcripts?: boolean; alertWebhooks?: boolean; audio?: boolean } = {};
   newKeyName = '';
   createdKeyPlain: string | null = null;
   webhookType = 'slack';
