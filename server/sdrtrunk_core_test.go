@@ -716,3 +716,62 @@ func TestPendingAfterSeesTheVoiceStillCollecting(t *testing.T) {
 		t.Fatal("a stored call no longer holds the alert")
 	}
 }
+
+func TestAllowSiteUploadPastWhenRecentOrDisconnected(t *testing.T) {
+	// No controller → treated as disconnected, so unknown ids are fallback too.
+	core := &coreCoordinator{reserved: map[string]uint64{}}
+	ok, fallback := core.allowSiteUpload(1, "late-1")
+	if !ok || !fallback {
+		t.Fatalf("disconnected unknown recording should allow past intake, got allowed=%v fallback=%v", ok, fallback)
+	}
+
+	controller := &Controller{}
+	hub := controller.sdrtrunkHub()
+	hub.sessions[1] = &sdrtrunkSession{}
+	core = &coreCoordinator{
+		controller: controller,
+		reserved:   map[string]uint64{},
+		recent: []coreSpan{{
+			at:      time.Now(),
+			members: []coreMember{{keyId: 1, recordingId: "late-2", ready: true}},
+		}},
+	}
+	ok, fallback = core.allowSiteUpload(1, "late-2")
+	if !ok || !fallback {
+		t.Fatalf("finished Core recording should allow past intake, got allowed=%v fallback=%v", ok, fallback)
+	}
+
+	ok, fallback = core.allowSiteUpload(1, "never-reported")
+	if ok || fallback {
+		t.Fatalf("connected unknown recording must use call.ready, got allowed=%v fallback=%v", ok, fallback)
+	}
+}
+
+func TestAllowSiteUploadDeniesOpenGroupWhenConnected(t *testing.T) {
+	controller := &Controller{}
+	hub := controller.sdrtrunkHub()
+	hub.sessions[9] = &sdrtrunkSession{}
+	core := &coreCoordinator{
+		controller: controller,
+		reserved:   map[string]uint64{},
+		groups: []*coreGroup{{
+			members: []*coreMember{{keyId: 9, recordingId: "open-1", ready: true}},
+		}},
+	}
+	ok, fallback := core.allowSiteUpload(9, "open-1")
+	if ok || fallback {
+		t.Fatalf("open group while connected must wait for ask, got allowed=%v fallback=%v", ok, fallback)
+	}
+}
+
+func TestAllowSiteUploadHonorsReservation(t *testing.T) {
+	core := &coreCoordinator{reserved: map[string]uint64{"ask-1": 3}}
+	ok, fallback := core.allowSiteUpload(3, "ask-1")
+	if !ok || fallback {
+		t.Fatalf("asked site should upload normally, got allowed=%v fallback=%v", ok, fallback)
+	}
+	ok, fallback = core.allowSiteUpload(4, "ask-1")
+	if ok || fallback {
+		t.Fatalf("other site must not steal a reserved ask, got allowed=%v fallback=%v", ok, fallback)
+	}
+}

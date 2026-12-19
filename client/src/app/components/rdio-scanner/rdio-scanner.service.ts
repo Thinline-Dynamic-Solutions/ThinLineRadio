@@ -793,16 +793,40 @@ export class RdioScannerService implements OnDestroy {
             this.callQueue.unshift(call);
 
         } else if (incomingLevel > 0) {
-            const insertAt = this.callQueue.findIndex(
-                (queued) => this.priorityPlayService.getLevel(queued.system, queued.talkgroup) < incomingLevel,
-            );
+            // Higher priority first; within the same level keep air time order so
+            // reconnect/past intake does not play out of sequence.
+            const incomingTs = this.callAirTimeMs(call);
+            const insertAt = this.callQueue.findIndex((queued) => {
+                const queuedLevel = this.priorityPlayService.getLevel(queued.system, queued.talkgroup);
+                if (queuedLevel < incomingLevel) {
+                    return true;
+                }
+                if (queuedLevel > incomingLevel || incomingTs == null) {
+                    return false;
+                }
+                const queuedTs = this.callAirTimeMs(queued);
+                return queuedTs != null && queuedTs > incomingTs;
+            });
             if (insertAt === -1) {
                 this.callQueue.push(call);
             } else {
                 this.callQueue.splice(insertAt, 0, call);
             }
         } else {
-            this.callQueue.push(call);
+            const incomingTs = this.callAirTimeMs(call);
+            if (incomingTs == null) {
+                this.callQueue.push(call);
+            } else {
+                const insertAt = this.callQueue.findIndex((queued) => {
+                    const queuedTs = this.callAirTimeMs(queued);
+                    return queuedTs != null && queuedTs > incomingTs;
+                });
+                if (insertAt === -1) {
+                    this.callQueue.push(call);
+                } else {
+                    this.callQueue.splice(insertAt, 0, call);
+                }
+            }
         }
 
         // P1+ cuts a lower-priority call already playing; the interrupted call
@@ -2039,6 +2063,16 @@ export class RdioScannerService implements OnDestroy {
         }
     }
 
+
+    /** Air time in ms for live-queue ordering (past/reconnect intake). */
+    private callAirTimeMs(call: RdioScannerCall): number | null {
+        const raw = call?.dateTime;
+        if (raw == null) {
+            return null;
+        }
+        const ms = raw instanceof Date ? raw.getTime() : new Date(raw).getTime();
+        return Number.isFinite(ms) ? ms : null;
+    }
 
     private transformCall(call: RdioScannerCall): RdioScannerCall {
         if (call && Array.isArray(this.config?.systems)) {

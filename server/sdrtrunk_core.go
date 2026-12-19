@@ -169,20 +169,49 @@ func (core *coreCoordinator) supersedeLocked(keyId uint64, recordingId string, f
 
 // allowSiteUpload reports whether a site key may upload the recording, and
 // whether it is a fallback upload the server never asked for.
+//
+// Past/fallback intake (reconnect backlog): when the recording is not reserved
+// for another ask, a site may upload with the original air time if it is
+// disconnected, or if Core already finished a group that included this
+// recording (still in recent). Duplicate and coverage checks drop audio
+// another site already stored; uncovered audio is emitted so listeners still
+// hear it in timestamp order. A brand-new recording while connected must go
+// through call.ready so Core can still pick a winner.
 func (core *coreCoordinator) allowSiteUpload(keyId uint64, recordingId string) (allowed bool, fallback bool) {
 	if recordingId == "" {
 		return false, false
 	}
 	core.mu.Lock()
 	reserved := core.reserved[recordingId]
+	group := core.groupByRecordingLocked(recordingId)
+	finished := group != nil && group.closed || core.recentHasRecordingLocked(recordingId)
 	core.mu.Unlock()
 	if reserved == keyId {
 		return true, false
 	}
-	if reserved == 0 && !core.controller.sdrtrunkHub().connected(keyId) {
+	if reserved != 0 {
+		return false, false
+	}
+	disconnected := core.controller == nil || core.controller.sdrtrunkHub() == nil ||
+		!core.controller.sdrtrunkHub().connected(keyId)
+	if disconnected || finished {
 		return true, true
 	}
 	return false, false
+}
+
+func (core *coreCoordinator) recentHasRecordingLocked(recordingId string) bool {
+	if recordingId == "" {
+		return false
+	}
+	for _, span := range core.recent {
+		for i := range span.members {
+			if span.members[i].recordingId == recordingId {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (core *coreCoordinator) offerOrdinary(call *Call) bool {
