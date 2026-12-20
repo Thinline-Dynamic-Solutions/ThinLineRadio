@@ -874,14 +874,7 @@ func (core *coreCoordinator) splitLaterKeyupLocked(group *coreGroup) *coreGroup 
 	if group == nil || len(group.members) < 2 {
 		return nil
 	}
-	var end int64
-	for _, member := range group.members {
-		if member.ready && !member.cancelled && !member.failed && member.startMs > 0 && member.durationMs > 0 {
-			if e := member.startMs + member.durationMs; e > end {
-				end = e
-			}
-		}
-	}
+	end := readyEnd(group)
 	if end == 0 {
 		return nil
 	}
@@ -898,13 +891,53 @@ func (core *coreCoordinator) splitLaterKeyupLocked(group *coreGroup) *coreGroup 
 		}
 		moved = append(moved, member)
 	}
-	if len(moved) == 0 {
+	if len(moved) == 0 || stillOnAir(kept, end) {
 		return nil
 	}
 	group.members = kept
 	next := &coreGroup{members: moved, updated: time.Now()}
 	core.groups = append(core.groups, next)
 	return next
+}
+
+// readyEnd is when the last finished copy of a call ended, ignoring copies
+// still recording.
+func readyEnd(group *coreGroup) int64 {
+	var end int64
+	for _, member := range group.members {
+		if member != nil && member.ready && !member.cancelled && !member.failed && member.startMs > 0 && member.durationMs > 0 {
+			if e := member.startMs + member.durationMs; e > end {
+				end = e
+			}
+		}
+	}
+	return end
+}
+
+// stillOnAir reports whether more receivers are still recording the
+// transmission than have finished it. One receiver breaking a long dispatch
+// into pieces (78 FD DISP 11:50:59 Dec 20: 2.3s + 5.6s + 1.4s on one
+// frequency while four others recorded 11.2s) is not a new key-up.
+func stillOnAir(members []*coreMember, end int64) bool {
+	type receiver struct {
+		key  uint64
+		freq uint
+	}
+	finished := map[receiver]bool{}
+	for _, m := range members {
+		if m.ready && !m.cancelled && !m.failed {
+			finished[receiver{m.keyId, m.frequency}] = true
+		}
+	}
+	holding := map[receiver]bool{}
+	for _, m := range members {
+		r := receiver{m.keyId, m.frequency}
+		if m.ready || m.cancelled || m.failed || finished[r] || m.startMs <= 0 || m.startMs >= end-coreHandoffSlop {
+			continue
+		}
+		holding[r] = true
+	}
+	return len(holding) > len(finished)
 }
 
 // releaseOpenLocked used to cancel same-transmission copies still open a few
@@ -956,8 +989,16 @@ func finishedEnd(group *coreGroup) int64 {
 	return end
 }
 
+// followsFinished uses the same end as splitLaterKeyupLocked, so a key-up it
+// splits off is not merged straight back (which looped thousands of times a
+// second until the open copies finished).
 func followsFinished(earlier *coreGroup, later *coreGroup) bool {
 	end := finishedEnd(earlier)
+	if end == 0 {
+		if end = readyEnd(earlier); end == 0 || stillOnAir(earlier.members, end) {
+			return false
+		}
+	}
 	start := groupStart(later)
 	return end > 0 && start > 0 && start >= end-coreHandoffSlop
 }

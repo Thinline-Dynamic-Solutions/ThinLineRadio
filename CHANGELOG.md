@@ -1,5 +1,20 @@
 # Change log
 
+## Version 26.12.21 - Released December 20, 2026
+
+### Fixed
+
+- **Core kept a short piece instead of the full dispatch**
+  - When one receiver breaks a long transmission into pieces while the other receivers are still recording it, the pieces stay with that transmission instead of being split off as new key-ups. Before, a 1.4-second tail could be uploaded first and the full-length copies from the other receivers were discarded, so the dispatch audio and transcript were lost (and tones waiting for that voice attached to the next call).
+  - A key-up that is split off is no longer merged straight back in. The two steps disagreed about when the earlier call ended and looped thousands of times a second until the open copies finished.
+
+## Version 26.12.20 - Released December 17, 2026
+
+### Fixed
+
+- **Listener directory**
+  - Scanners full-sync listener emails (with name and account status) to the relay on startup and periodically, so mobile lookup by email finds the right server.
+
 ## Version 26.12.19 - Released December 17, 2026
 
 ### Fixed

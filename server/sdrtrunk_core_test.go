@@ -775,3 +775,66 @@ func TestAllowSiteUploadHonorsReservation(t *testing.T) {
 		t.Fatalf("other site must not steal a reserved ask, got allowed=%v fallback=%v", ok, fallback)
 	}
 }
+
+// 78 FD DISP 11:50:59 Dec 20: one receiver broke an 11.2s dispatch into three
+// pieces while four others recorded all of it. The pieces were split off as
+// new key-ups, the 1.4s tail was asked first and stored, and the full copies
+// were discarded.
+func TestBrokenUpReceiverIsNotANewKeyup(t *testing.T) {
+	piece := func(start, duration int64, quality int) *coreMember {
+		m := siteMember(1, 7890440, start, duration)
+		m.frequency, m.quality, m.frames = 852_175_000, quality, int(duration/20)
+		return m
+	}
+	full := func(start int64, freq uint) *coreMember {
+		m := siteMember(1, 7890440, start, 0)
+		m.frequency = freq
+		return m
+	}
+	core := &coreCoordinator{}
+	first := piece(59_540, 2340, 83)
+	fulls := []*coreMember{full(59_581, 852_775_000), full(59_586, 771_568_800), full(59_590, 861_912_500), full(59_611, 853_612_500)}
+	second := piece(61_909, 0, 0)
+	second.ready = false
+	group := &coreGroup{members: append([]*coreMember{first, second}, fulls...)}
+	core.groups = []*coreGroup{group}
+	if next := core.splitLaterKeyupLocked(group); next != nil {
+		t.Fatal("a piece from one receiver while four still record is the same transmission")
+	}
+	second.durationMs, second.ready, second.quality, second.frames = 5580, true, 92, 279
+	third := piece(69_491, 0, 0)
+	third.ready = false
+	group.members = append(group.members, third)
+	if next := core.splitLaterKeyupLocked(group); next != nil {
+		t.Fatal("the third piece stays too")
+	}
+	third.durationMs, third.ready, third.quality, third.frames = 1440, true, 86, 72
+	if core.readyLocked(group) {
+		t.Fatal("the full copies are still recording")
+	}
+	for i, m := range fulls {
+		m.durationMs, m.ready, m.frames = 11160, true, 558
+		m.quality = []int{88, 94, 99, 88}[i]
+	}
+	if w := core.winnerLocked(group); w != fulls[2] {
+		t.Fatalf("the best full copy wins, got %+v", w)
+	}
+}
+
+func TestSplitKeyupIsNotAbsorbedBack(t *testing.T) {
+	core := &coreCoordinator{}
+	group := dispatchHandoffGroup()
+	holder := siteMember(2, 0, 48_740, 0)
+	holder.ready = false
+	next := siteMember(1, 7890442, 52_405, 0)
+	next.ready = false
+	group.members = append(group.members, holder, next)
+	core.groups = []*coreGroup{group}
+	split := core.splitLaterKeyupLocked(group)
+	if split == nil {
+		t.Fatal("the next key-up splits off")
+	}
+	if core.absorbLocked(split); len(core.groups) != 2 {
+		t.Fatal("the split key-up must stay its own call, or schedule loops")
+	}
+}
