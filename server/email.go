@@ -1538,11 +1538,15 @@ func (es *EmailService) SendMobileSetupEmail(user *User, plaintextToken string) 
 <html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
 <body style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;line-height:1.6;color:#333;max-width:600px;margin:0 auto;padding:24px">
 <h1 style="font-size:20px">Open ThinLine Radio on your device</h1>
-<p>You asked to use <strong>%s</strong> on the mobile app.</p>
+<p>You asked to use <strong>%s</strong> on the mobile app. Open this email on your phone.</p>
+<p>1. Install the app: <a href="%s">iPhone or iPad</a> or <a href="%s">Android</a>.<br>2. Tap the button below, then enter your account password.</p>
 <p><a href="%s" style="display:inline-block;background:#424242;color:#fff;padding:12px 20px;text-decoration:none;border-radius:6px">Add this scanner in the app</a></p>
 <p style="font-size:14px;color:#666">If the button does not work, copy this link into your browser on the device where the app is installed:<br><span style="word-break:break-all">%s</span></p>
 <p style="font-size:14px;color:#666">This link can only be used once after you enter your account password in the app.</p>
-</body></html>`, html.EscapeString(branding), setupURL, html.EscapeString(setupURL))
+</body></html>`, html.EscapeString(branding),
+		html.EscapeString(es.Controller.Options.EffectiveIOSAppStoreURL()),
+		html.EscapeString(es.Controller.Options.EffectiveAndroidPlayStoreURL()),
+		setupURL, html.EscapeString(setupURL))
 	htmlBody = removeEmojisFromHTML(htmlBody)
 
 	if err := es.sendEmail(fromName, fromEmail, user.Email, subject, htmlBody); err != nil {

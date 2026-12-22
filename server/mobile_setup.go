@@ -10,7 +10,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"html"
 	"log"
 	"net/http"
 	"net/url"
@@ -154,9 +153,9 @@ func normalizePublicBaseURL(raw string) string {
 	return strings.TrimRight(base, "/")
 }
 
-// MobileSetupLandingHandler serves a tiny HTML page that opens the mobile app via custom URL scheme.
+// MobileSetupLandingHandler serves the page behind the emailed link: install the app, then open it.
 func (api *Api) MobileSetupLandingHandler(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		api.exitWithError(w, http.StatusMethodNotAllowed, "Method not allowed")
 		return
 	}
@@ -165,27 +164,19 @@ func (api *Api) MobileSetupLandingHandler(w http.ResponseWriter, r *http.Request
 		http.Error(w, "Missing token", http.StatusBadRequest)
 		return
 	}
-	base := normalizePublicBaseURL(api.Controller.Options.BaseUrl)
-	encBase := url.QueryEscape(base)
-	deep := fmt.Sprintf("thinlineradio://scanner-setup?token=%s&baseUrl=%s", url.QueryEscape(token), encBase)
-	branding := api.Controller.Options.Branding
+	options := api.Controller.Options
+	branding := options.Branding
 	if branding == "" {
 		branding = "ThinLine Radio"
 	}
+	data := newMobileSetupPageData(branding, token, normalizePublicBaseURL(options.BaseUrl),
+		options.EffectiveIOSAppStoreURL(), options.EffectiveAndroidPlayStoreURL(),
+		api.findUserByMobileSetupToken(token) != nil)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
-	// Auto-redirect; if the app is not installed, user can use the manual link.
-	fmt.Fprintf(w, `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>%s</title></head><body style="font-family:system-ui,sans-serif;padding:24px;text-align:center">
-<p><strong>%s</strong></p>
-<p>Opening the app…</p>
-<p><a href="%s">Tap here if nothing happens</a></p>
-<script>setTimeout(function(){ location.href = %q; }, 400);</script>
-</body></html>`,
-		html.EscapeString(branding),
-		html.EscapeString(branding),
-		html.EscapeString(deep),
-		deep,
-	)
+	if err := mobileSetupPage.Execute(w, data); err != nil {
+		log.Printf("mobile setup landing: %v", err)
+	}
 }
 
 // UserMobileSetupConsumeHandler exchanges a valid one-time token + password for the listener PIN (mobile app only).
