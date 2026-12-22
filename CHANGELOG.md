@@ -1,5 +1,19 @@
 # Change log
 
+## Version 26.12.22 - Released December 22, 2026
+
+### Fixed
+
+- **Emailed mobile setup link**
+  - The link opens a page with steps instead of trying to launch the app by itself, which could leave people on a page that did nothing. On a phone it has an install button, **Open the app**, and **Copy link**. On a computer it says to open the link on a phone.
+  - A link that was already used or replaced says so, and explains how to add the scanner with an email and password.
+  - Links that were already emailed and not used yet open the new page too. Viewing the page does not use up the link.
+
+### Improved
+
+- **Mobile setup email**
+  - The email says to open it on a phone and includes the App Store and Google Play links.
+
 ## Version 26.12.21 - Released December 20, 2026
 
 ### Fixed
