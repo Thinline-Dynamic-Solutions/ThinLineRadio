@@ -1,5 +1,18 @@
 # Change log
 
+## Version 26.12.23 - Released December 22, 2026
+
+### Fixed
+
+- **Old calls not being deleted**
+  - On a busy server, cleanup of calls past the retention setting could run for days without finishing, so old audio stayed in the database. Each deleted call searched the whole patch and keyword match tables. Both now have an index, built in the background after the update without stopping new calls.
+  - Expired calls are deleted 500 at a time, and each batch is saved as it goes. A restart no longer throws away the progress. Before, the whole cleanup was one delete that started over.
+  - The log shows how many expired calls were deleted.
+  - The first cleanup after updating may have a large backlog. The database files do not shrink, but new calls reuse the space.
+
+- **Log cleanup**
+  - Old logs are deleted in batches, and the server can keep writing logs while it runs.
+
 ## Version 26.12.22 - Released December 22, 2026
 
 ### Fixed
