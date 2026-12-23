@@ -53,7 +53,11 @@ func (scheduler *Scheduler) pruneDatabase() error {
 	scheduler.Controller.Logs.LogEvent(LogLevelInfo, "database pruning (audio and logs)")
 
 	// Prune calls using hierarchical retention: talkgroup > system > global pruneDays.
-	if err := scheduler.Controller.Calls.Prune(scheduler.Controller.Database, scheduler.Controller.Options.PruneDays); err != nil {
+	deleted, err := scheduler.Controller.Calls.Prune(scheduler.Controller.Database, scheduler.Controller.Options.PruneDays)
+	if deleted > 0 {
+		scheduler.Controller.Logs.LogEvent(LogLevelInfo, fmt.Sprintf("database pruning: deleted %d expired call(s)", deleted))
+	}
+	if err != nil {
 		return fmt.Errorf("prune calls failed: %v", err)
 	}
 

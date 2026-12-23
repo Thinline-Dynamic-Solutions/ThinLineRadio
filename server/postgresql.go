@@ -154,6 +154,9 @@ var PostgresqlSchema = []string{
     CONSTRAINT "callPatches_talkgroupId" FOREIGN KEY ("talkgroupId") REFERENCES "talkgroups" ("talkgroupId") ON DELETE CASCADE ON UPDATE CASCADE
   );`,
 
+	// Deleting a call cascades here; without this index every deleted call scans the whole table.
+	`CREATE INDEX IF NOT EXISTS "callPatches_callId_idx" ON "callPatches" ("callId");`,
+
 	`CREATE TABLE IF NOT EXISTS "callUnits" (
     "callUnitId" bigserial NOT NULL PRIMARY KEY,
     "callId" bigint NOT NULL,
@@ -345,6 +348,8 @@ var PostgresqlSchema = []string{
   );`,
 
 	`CREATE INDEX IF NOT EXISTS "keywordMatches_user_idx" ON "keywordMatches" ("userId","callId");`,
+	// Deleting a call cascades here; the index above leads with userId and cannot look up a call.
+	`CREATE INDEX IF NOT EXISTS "keywordMatches_callId_idx" ON "keywordMatches" ("callId");`,
 
 	`CREATE TABLE IF NOT EXISTS "userGroups" (
     "userGroupId" bigserial NOT NULL PRIMARY KEY,

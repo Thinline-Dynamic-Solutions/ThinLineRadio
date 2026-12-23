@@ -26,6 +26,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/lib/pq"
 )
 
 type CallFrequency struct {
@@ -1008,7 +1010,15 @@ func (calls *Calls) GetCallsBulk(ids []uint64) []*Call {
 	return ordered
 }
 
-func (calls *Calls) Prune(db *Database, defaultPruneDays uint) error {
+const (
+	callPruneBatch = 500
+	callPrunePause = 50 * time.Millisecond
+)
+
+// Prune deletes calls past their retention (talkgroup > system > defaultPruneDays)
+// and returns how many were deleted. On PostgreSQL each batch commits on its own,
+// so a restart keeps the progress already made and locks are held only briefly.
+func (calls *Calls) Prune(db *Database, defaultPruneDays uint) (int64, error) {
 	nowMs := time.Now().UnixMilli()
 	dayMs := int64(24 * 60 * 60 * 1000)
 
@@ -1018,30 +1028,85 @@ func (calls *Calls) Prune(db *Database, defaultPruneDays uint) error {
 		ELSE %d
 	END`, defaultPruneDays)
 
-	var query string
-	if db.Config.DbType == DbTypePostgresql {
-		// Cast retention days and dayMs to bigint before multiply — integer *
-		// integer overflows for any retention >= 25 days (25 * 86400000 > 2^31-1).
-		query = fmt.Sprintf(`DELETE FROM "calls" c
-USING "talkgroups" t, "systems" s
-WHERE c."talkgroupId" = t."talkgroupId"
-	AND c."systemId" = s."systemId"
-	AND (%s) > 0
-	AND c."timestamp" < ($1::bigint - ((%s)::bigint * %d::bigint))`, effectiveDaysExpr, effectiveDaysExpr, dayMs)
-	} else {
-		query = fmt.Sprintf(`DELETE FROM "calls" WHERE "callId" IN (
+	if db.Config.DbType != DbTypePostgresql {
+		query := fmt.Sprintf(`DELETE FROM "calls" WHERE "callId" IN (
 SELECT c."callId" FROM "calls" c
 INNER JOIN "talkgroups" t ON c."talkgroupId" = t."talkgroupId"
 INNER JOIN "systems" s ON c."systemId" = s."systemId"
 WHERE (%s) > 0
 	AND c."timestamp" < (? - CAST((%s) AS INTEGER) * %d))`, effectiveDaysExpr, effectiveDaysExpr, dayMs)
+		n, err := calls.deleteCalls(db, query, nowMs)
+		if err != nil {
+			return n, fmt.Errorf("%s in %s", err, query)
+		}
+		return n, nil
 	}
 
-	if _, err := calls.deleteCalls(db, query, nowMs); err != nil {
-		return fmt.Errorf("%s in %s", err, query)
+	// The shortest retention in use bounds the search, so the timestamp index is
+	// used instead of reading every call.
+	var minDays sql.NullInt64
+	query := fmt.Sprintf(`SELECT MIN(d.days) FROM (SELECT (%s)::bigint AS days FROM "talkgroups" t INNER JOIN "systems" s ON s."systemId" = t."systemId") d WHERE d.days > 0`, effectiveDaysExpr)
+	if err := db.Sql.QueryRow(query).Scan(&minDays); err != nil {
+		return 0, fmt.Errorf("%s in %s", err, query)
 	}
+	if !minDays.Valid {
+		return 0, nil
+	}
+	newest := nowMs - minDays.Int64*dayMs
 
-	return nil
+	// Cast retention days and dayMs to bigint before multiply — integer *
+	// integer overflows for any retention >= 25 days (25 * 86400000 > 2^31-1).
+	query = fmt.Sprintf(`SELECT c."callId", c."timestamp" FROM "calls" c
+INNER JOIN "talkgroups" t ON c."talkgroupId" = t."talkgroupId"
+INNER JOIN "systems" s ON c."systemId" = s."systemId"
+WHERE c."timestamp" >= $1::bigint AND c."timestamp" < $2::bigint
+	AND (%s) > 0
+	AND c."timestamp" < ($3::bigint - ((%s)::bigint * %d::bigint))
+ORDER BY c."timestamp" LIMIT %d`, effectiveDaysExpr, effectiveDaysExpr, dayMs, callPruneBatch)
+
+	var (
+		total    int64
+		from     = int64(math.MinInt64)
+		lastNote = time.Now()
+	)
+	for {
+		ids, last, err := calls.pruneBatch(db, query, from, newest, nowMs)
+		if err != nil {
+			return total, fmt.Errorf("%s in %s", err, query)
+		}
+		if len(ids) == 0 {
+			return total, nil
+		}
+		n, err := calls.deleteCalls(db, `DELETE FROM "calls" WHERE "callId" = ANY($1)`, ids)
+		total += n
+		if err != nil {
+			return total, fmt.Errorf("delete calls: %w", err)
+		}
+		// Everything older was deleted or is kept by a longer retention, so the
+		// next batch starts here. Calls sharing this timestamp are still included.
+		from = last
+		if time.Since(lastNote) > 5*time.Minute {
+			lastNote = time.Now()
+			calls.controller.Logs.LogEvent(LogLevelInfo, fmt.Sprintf("database pruning: %d calls deleted so far, now at %s", total, time.UnixMilli(last).UTC().Format("2006-01-02 15:04")))
+		}
+		time.Sleep(callPrunePause)
+	}
+}
+
+func (calls *Calls) pruneBatch(db *Database, query string, from, newest, nowMs int64) (ids pq.Int64Array, last int64, err error) {
+	rows, err := db.Sql.Query(query, from, newest, nowMs)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id, &last); err != nil {
+			return nil, 0, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, last, rows.Err()
 }
 
 func (calls *Calls) PurgeAll(db *Database) error {

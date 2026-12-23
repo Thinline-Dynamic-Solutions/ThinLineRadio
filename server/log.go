@@ -92,18 +92,28 @@ func (logs *Logs) LogEvent(level string, message string) error {
 	return nil
 }
 
+const logPruneBatch = 5000
+
+// Prune deletes expired logs in batches. It does not take logs.mutex: LogEvent
+// needs it, so holding it here would stall everything that writes a log line.
 func (logs *Logs) Prune(db *Database, pruneDays uint) error {
-	logs.mutex.Lock()
-	defer logs.mutex.Unlock()
-
 	timestamp := time.Now().Add(-24 * time.Hour * time.Duration(pruneDays)).UnixMilli()
-	query := fmt.Sprintf(`DELETE FROM "logs" WHERE "timestamp" < %d`, timestamp)
+	query := fmt.Sprintf(`DELETE FROM "logs" WHERE "logId" IN (SELECT "logId" FROM "logs" WHERE "timestamp" < %d ORDER BY "timestamp" LIMIT %d)`, timestamp, logPruneBatch)
 
-	if _, err := db.Sql.Exec(query); err != nil {
-		return fmt.Errorf("%s in %s", err, query)
+	for {
+		res, err := db.Sql.Exec(query)
+		if err != nil {
+			return fmt.Errorf("%s in %s", err, query)
+		}
+		n, err := res.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if n < logPruneBatch {
+			return nil
+		}
+		time.Sleep(50 * time.Millisecond)
 	}
-
-	return nil
 }
 
 func (logs *Logs) PurgeAll(db *Database) error {
