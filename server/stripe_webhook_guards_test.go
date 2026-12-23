@@ -56,6 +56,10 @@ func TestIgnoreSubscriptionEvent(t *testing.T) {
 		{"other subscription ends when nothing else bills", "sub_old", "canceled", "sub_other", "canceled", false},
 		{"no subscription linked yet", "", "", "sub_new", "active", false},
 		{"cancellation after moving to the free plan", "", "not_billed", "sub_paid", "canceled", true},
+		{"late past_due after the cancellation", "sub_paid", "canceled", "sub_paid", "past_due", true},
+		{"late unpaid after the cancellation", "sub_paid", "canceled", "sub_paid", "unpaid", true},
+		{"renewed active on a subscription recorded as canceled", "sub_paid", "canceled", "sub_paid", "active", false},
+		{"repeated cancellation", "sub_paid", "canceled", "sub_paid", "canceled", false},
 		{"subscribing again from the free plan", "", "not_billed", "sub_new", "active", false},
 	}
 	for _, c := range cases {
@@ -154,4 +158,58 @@ func TestFailedInvoiceOfAnotherSubscriptionLeavesCurrentAlone(t *testing.T) {
 	expectUserUnchanged(t, e, "a failed renewal of an older subscription", func() {
 		e.api.handleInvoicePaymentFailed(raw)
 	})
+}
+
+const lastRetryInvoice = `{"id":"in_last","object":"invoice","customer":"cus_1","billing_reason":"subscription_cycle","status":"open","attempt_count":5,
+	"parent":{"type":"subscription_details","subscription_details":{"subscription":"sub_1"}}}`
+
+// The last retry failed and Stripe canceled the subscription. Its two events
+// arrive in either order, and neither order may end on "past_due".
+func TestLastFailedRetryAfterCancellationKeepsCanceled(t *testing.T) {
+	e := setupBundleE2E(t)
+	e.fake.subs["sub_1"].status = "canceled"
+	e.user.SubscriptionStatus = "canceled"
+	e.user.PinExpiresAt = 1797000000
+	expectUserUnchanged(t, e, "a failed payment on a canceled subscription", func() {
+		e.api.handleInvoicePaymentFailed([]byte(lastRetryInvoice))
+	})
+}
+
+func TestLastFailedRetryBeforeCancellationWaitsForIt(t *testing.T) {
+	e := setupBundleE2E(t)
+	e.fake.subs["sub_1"].status = "canceled"
+	e.user.SubscriptionStatus = "past_due"
+	e.user.PinExpiresAt = 4102444800
+	expectUserUnchanged(t, e, "a failed payment ahead of the cancellation event", func() {
+		e.api.handleInvoicePaymentFailed([]byte(lastRetryInvoice))
+	})
+}
+
+func TestFailedInvoiceOfEndedSubscription(t *testing.T) {
+	sub := func(s string) *stripe.Subscription {
+		return &stripe.Subscription{Status: stripe.SubscriptionStatus(s)}
+	}
+	cases := []struct {
+		name          string
+		current, curS string
+		sub           *stripe.Subscription
+		want          bool
+	}{
+		{"ordinary failed renewal", "sub_1", "active", sub("past_due"), false},
+		{"later retry", "sub_1", "past_due", sub("past_due"), false},
+		{"unpaid", "sub_1", "past_due", sub("unpaid"), false},
+		{"canceled in Stripe", "sub_1", "past_due", sub("canceled"), true},
+		{"Stripe unreachable, already canceled here", "sub_1", "canceled", nil, true},
+		{"Stripe unreachable, still active here", "sub_1", "active", nil, false},
+		{"other subscription ended here", "sub_0", "canceled", sub("past_due"), false},
+	}
+	for _, c := range cases {
+		u := &User{StripeSubscriptionId: c.current, SubscriptionStatus: c.curS}
+		if got := failedInvoiceOfEndedSubscription(u, "sub_1", c.sub); got != c.want {
+			t.Errorf("%s: got %v, want %v", c.name, got, c.want)
+		}
+	}
+	if failedInvoiceOfEndedSubscription(&User{SubscriptionStatus: "canceled"}, "", nil) {
+		t.Error("an invoice without a subscription is not an ended subscription")
+	}
 }

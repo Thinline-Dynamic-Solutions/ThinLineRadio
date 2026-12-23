@@ -2469,6 +2469,22 @@ func (api *Api) handleInvoicePaymentFailed(rawData []byte) {
 	log.Printf("DEBUG: User Stripe customer ID: %s", user.StripeCustomerId)
 	log.Printf("DEBUG: User Stripe subscription ID: %s", user.StripeSubscriptionId)
 
+	// Read the subscription before touching the user: this may have been the
+	// last retry, in which case Stripe has already canceled the subscription.
+	var failedSub *stripe.Subscription
+	var failedSubErr error
+	if invoiceSubscriptionID != "" && api.Controller.Options.StripeSecretKey != "" {
+		stripe.Key = api.Controller.Options.StripeSecretKey
+		failedSub, failedSubErr = subscription.Get(invoiceSubscriptionID, nil)
+		if failedSubErr != nil {
+			failedSub = nil
+		}
+	}
+	if failedInvoiceOfEndedSubscription(user, invoiceSubscriptionID, failedSub) {
+		log.Printf("Ignoring failed invoice %s: subscription %s of user %s has already ended, and its cancellation event sets the status", invoice.ID, invoiceSubscriptionID, user.Email)
+		return
+	}
+
 	// Update subscription status to past_due
 	user.SubscriptionStatus = "past_due"
 	log.Printf("DEBUG: Updated user subscription status to: past_due")
@@ -2479,7 +2495,7 @@ func (api *Api) handleInvoicePaymentFailed(rawData []byte) {
 		// Set Stripe API key
 		stripe.Key = api.Controller.Options.StripeSecretKey
 		if stripe.Key != "" {
-			sub, err := subscription.Get(invoice.Subscription.ID, nil)
+			sub, err := failedSub, failedSubErr
 			if err == nil {
 				log.Printf("=== DEBUG: Fetched subscription from Stripe ===")
 				log.Printf("DEBUG: Subscription ID: %s", sub.ID)

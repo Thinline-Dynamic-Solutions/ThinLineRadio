@@ -56,6 +56,12 @@ func subscriptionStillBills(status string) bool {
 	return false
 }
 
+// subscriptionStatusEnded reports whether a subscription is over for good. Stripe
+// never bills or reopens it; subscribing again creates a new one.
+func subscriptionStatusEnded(status string) bool {
+	return status == "canceled" || status == "incomplete_expired"
+}
+
 // ignoreSubscriptionEvent decides whether a subscription event should leave
 // the user alone. A customer can have several subscriptions: checkout
 // attempts whose first payment failed stay "incomplete" for a day and then
@@ -75,6 +81,11 @@ func ignoreSubscriptionEvent(user *User, subID, status string) (bool, string) {
 		// subscription itself; Stripe's cancellation event comes after.
 		return true, "the user is on a plan without billing"
 	}
+	if current == subID && subscriptionStatusEnded(user.SubscriptionStatus) && (status == "past_due" || status == "unpaid") {
+		// Stripe doesn't deliver events in order. An ended subscription never
+		// comes back, so this event is older than the cancellation.
+		return true, "it already ended"
+	}
 	if current == "" || current == subID {
 		return false, ""
 	}
@@ -92,6 +103,19 @@ func ignoreSubscriptionEvent(user *User, subID, status string) (bool, string) {
 func ignoreInvoiceEvent(user *User, subID string) bool {
 	return subID != "" && user.StripeSubscriptionId != "" && subID != user.StripeSubscriptionId &&
 		subscriptionStillBills(user.SubscriptionStatus)
+}
+
+// failedInvoiceOfEndedSubscription reports whether a failed payment belongs to
+// a subscription that is already over. When the last retry fails, Stripe
+// cancels the subscription and sends customer.subscription.deleted and
+// invoice.payment_failed in the same second, in either order. Recording
+// "past_due" then leaves the user stuck on a dead subscription with no invoice
+// to pay. sub is the subscription as Stripe has it now, nil if unknown.
+func failedInvoiceOfEndedSubscription(user *User, subID string, sub *stripe.Subscription) bool {
+	if sub != nil && subscriptionStatusEnded(string(sub.Status)) {
+		return true
+	}
+	return subID != "" && subID == user.StripeSubscriptionId && subscriptionStatusEnded(user.SubscriptionStatus)
 }
 
 // statusAfterPaidInvoice is the status to record after an invoice is paid.
