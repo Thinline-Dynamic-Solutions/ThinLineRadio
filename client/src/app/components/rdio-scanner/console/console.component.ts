@@ -182,6 +182,10 @@ export class RdioScannerConsoleComponent implements OnChanges, OnDestroy, OnInit
     /** Free sign-up plan an expired user can switch to, if the server has one. */
     freePlanName = '';
     canChoosePaidPlan = false;
+    /** The paid plan is past due or unpaid: a new card can still save it. */
+    paymentProblem = false;
+    /** Set when the server asks to confirm canceling a paid plan for the free one. */
+    freeConfirmMessage = '';
     /** Public unpaid + available tiers for the subscribe modal picker. */
     checkoutTiers: {
         groupId: number;
@@ -1439,6 +1443,8 @@ export class RdioScannerConsoleComponent implements OnChanges, OnDestroy, OnInit
                     || data.subscriptionStatus === 'group_admin_managed';
                 const billingRequired = data.billingRequired === true;
                 this.freePlanName = data.pinExpired ? (data.freePlanName || '') : '';
+                this.paymentProblem = data.subscriptionStatus === 'past_due' || data.subscriptionStatus === 'unpaid';
+                this.freeConfirmMessage = '';
 
                 // Easiest case — no billing required & not in group_admin mode.
                 if (!billingRequired && !isAdminManagedNonAdmin && !data.pinExpired) {
@@ -1523,7 +1529,12 @@ export class RdioScannerConsoleComponent implements OnChanges, OnDestroy, OnInit
             });
     }
 
-    continueFree(): void {
+    /**
+     * Moves an expired listener to the free plan. Doing so cancels a paid plan
+     * that still bills, so the server first answers 409 with an explanation;
+     * the listener then confirms (or updates their card instead).
+     */
+    continueFree(confirmCancelPaidPlan = false): void {
         if (this.transferring) return;
         const pin = this.rdioScannerService.readPin();
         if (!pin) return;
@@ -1531,10 +1542,56 @@ export class RdioScannerConsoleComponent implements OnChanges, OnDestroy, OnInit
         fetch('/api/user/continue-free', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ pin }),
+            body: JSON.stringify({ pin, confirmCancelPaidPlan }),
         })
-            .then(r => r.ok ? r.json() : r.text().then(text => { throw new Error(text.trim() || 'Could not switch plans'); }))
-            .then(() => window.location.reload())
+            .then(async r => {
+                if (r.ok) return r.json();
+                const text = (await r.text()).trim();
+                let body: any = null;
+                try { body = JSON.parse(text); } catch { /* plain-text error */ }
+                if (r.status === 409 && body?.code === 'paid_plan_still_billing') {
+                    this.paymentProblem = body.paymentProblem === true;
+                    this.freeConfirmMessage = body.error || 'Switching to the free plan cancels your paid plan right away.';
+                    return null;
+                }
+                throw new Error(body?.error || text || 'Could not switch plans');
+            })
+            .then(result => {
+                if (result === null) {
+                    this.transferring = false;
+                    this.cdr.detectChanges();
+                    return;
+                }
+                window.location.reload();
+            })
+            .catch(err => {
+                this.transferring = false;
+                this.matSnackBar.open(err.message, 'Close', { duration: 8000 });
+                this.cdr.detectChanges();
+            });
+    }
+
+    keepPaidPlan(): void {
+        this.freeConfirmMessage = '';
+        this.cdr.detectChanges();
+    }
+
+    /** Opens the Stripe billing portal so a past-due listener can fix their card. */
+    updatePaymentMethod(): void {
+        if (this.transferring) return;
+        const pin = this.rdioScannerService.readPin();
+        if (!pin) return;
+        this.transferring = true;
+        fetch(`/api/billing/portal?pin=${encodeURIComponent(pin)}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${pin}` },
+            body: JSON.stringify({ returnUrl: window.location.href }),
+        })
+            .then(async r => {
+                const body = await r.json().catch(() => ({}));
+                if (!r.ok || !body?.url) throw new Error(body?.error || 'Could not open the billing page');
+                window.location.href = body.url;
+            })
             .catch(err => {
                 this.transferring = false;
                 this.matSnackBar.open(err.message, 'Close', { duration: 8000 });

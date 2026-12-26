@@ -9949,6 +9949,9 @@ func (api *Api) UserContinueFreeHandler(w http.ResponseWriter, r *http.Request) 
 
 	var request struct {
 		Pin string `json:"pin"`
+		// ConfirmCancelPaidPlan is set once the listener has been told their
+		// paid plan will be canceled and chose the free plan anyway.
+		ConfirmCancelPaidPlan bool `json:"confirmCancelPaidPlan"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&request); err != nil || request.Pin == "" {
 		api.exitWithError(w, http.StatusBadRequest, "PIN is required")
@@ -9972,6 +9975,21 @@ func (api *Api) UserContinueFreeHandler(w http.ResponseWriter, r *http.Request) 
 	}
 
 	oldGroup := api.Controller.UserGroups.Get(user.UserGroupId)
+	leavingPaidGroup := oldGroup != nil && oldGroup.Id != freeGroup.Id && oldGroup.BillingEnabled
+
+	// Moving to the free plan cancels the paid subscription on the spot. A
+	// subscription that is only behind on a payment can still be saved by
+	// updating the card, so say so and ask before canceling it.
+	if leavingPaidGroup && !request.ConfirmCancelPaidPlan {
+		if status := api.paidPlanStatusForContinueFree(user, oldGroup); status != "" {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusConflict)
+			json.NewEncoder(w).Encode(continueFreeConflict(status, oldGroup.Name, freeGroup.Name))
+			return
+		}
+	}
+
+	hadSubscription := user.StripeSubscriptionId != ""
 	if oldGroup == nil || oldGroup.Id != freeGroup.Id {
 		if err := api.handleUserGroupBillingTransition(user, oldGroup, freeGroup); err != nil {
 			log.Printf("continue free: billing transition for user %s: %v", user.Email, err)
@@ -9984,6 +10002,18 @@ func (api *Api) UserContinueFreeHandler(w http.ResponseWriter, r *http.Request) 
 	if err := api.Controller.Users.Write(api.Controller.Database); err != nil {
 		api.exitWithError(w, http.StatusInternalServerError, "Could not save your plan")
 		return
+	}
+	log.Printf("continue free: user %s moved from %q to free plan %q", user.Email, groupNameOrNone(oldGroup), freeGroup.Name)
+
+	// Every other group move emails the listener; this one used to happen
+	// without a word, even when it canceled a paid plan.
+	if leavingPaidGroup && api.Controller.Options.EmailServiceEnabled && api.Controller.EmailService != nil {
+		canceled := hadSubscription && user.StripeSubscriptionId == ""
+		go func(u *User, from, to *UserGroup) {
+			if err := api.Controller.EmailService.SendSwitchedToFreePlanEmail(u, from, to, canceled); err != nil {
+				log.Printf("continue free: email to %s: %v", u.Email, err)
+			}
+		}(user, oldGroup, freeGroup)
 	}
 
 	w.Header().Set("Content-Type", "application/json")
