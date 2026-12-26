@@ -164,7 +164,7 @@ export class NwsService implements OnDestroy {
     setZipCode(zip: string): void {
         const normalized = zip.trim().replace(/\s+/g, ' ');
         if (!normalized || normalized.length > MAX_LOCATION_LENGTH) {
-            this.error$.next('Enter a US ZIP code or a city, for example "London, UK".');
+            this.error$.next('Enter a city and country, or a US ZIP code.');
             return;
         }
         this.zipCode$.next(normalized);
@@ -420,7 +420,7 @@ export class NwsService implements OnDestroy {
                 switchMap((coords) => {
                     if (!coords) {
                         this.loading$.next(false);
-                        this.error$.next('Could not find that place. Try "City, Country".');
+                        this.error$.next('Could not find that place. Try "City, State/Region, Country".');
                         return of(null);
                     }
                     return this.fetchOpenMeteo(zip, coords, coords.countryCode === 'US' ? 'F' : 'C');
