@@ -624,28 +624,8 @@ kbd {
   }
 }
 
-.alerts-sidebar {
-  flex: 0 0 292px;
-  width: 292px;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  padding: 4px;
-  border: 1px solid $line;
-  border-radius: $radius;
-  background: $surface;
-  overflow: hidden;
-
-  &.is-hidden { display: none; }
-
-  rdio-scanner-alerts {
-    display: flex;
-    flex-direction: column;
-    flex: 1 1 0;
-    min-height: 0;
-    min-width: 0;
-    overflow: hidden;
-  }
+.alerts-sound {
+  display: none;
 }
 
 /* ──────────────────────────────────────────────────────────────────────────
@@ -1602,6 +1582,12 @@ kbd {
   overflow: hidden;
   transition: border-color 0.15s $ease;
 
+  /* Leaflet panes use z-index up to a few thousand. Keep them inside the map tile
+     so a new-pin popup cannot paint over an open tile. */
+  &[data-tile='map']:not(.tile--open) {
+    z-index: 0;
+  }
+
   &:not(.tile--open):hover {
     border-color: rgba(var(--tlr-accent-rgb), 0.55);
 
@@ -2286,10 +2272,6 @@ kbd {
 /* ──────────────────────────────────────────────────────────────────────────
  * RESPONSIVE
  * ──────────────────────────────────────────────────────────────────────── */
-
-@media (max-width: 1279px) {
-  .alerts-sidebar { display: none !important; }
-}
 
 @media (max-width: 1100px) {
   .scanner-column {

@@ -599,9 +599,9 @@
                             @if (alertsLocked) {
                               <ng-container *ngTemplateOutlet="lockedPanel; context: { $implicit: 'alerts', compact: !open }"></ng-container>
                             } @else if (open) {
-                              <rdio-scanner-alerts panelMode="alertsAndPreferences" [announce]="!alertsRailMounted"></rdio-scanner-alerts>
+                              <rdio-scanner-alerts panelMode="alertsAndPreferences"></rdio-scanner-alerts>
                             } @else {
-                              <rdio-scanner-alerts [boardEmbed]="true" [announce]="false" [passive]="alertsRailMounted"></rdio-scanner-alerts>
+                              <rdio-scanner-alerts [boardEmbed]="true"></rdio-scanner-alerts>
                             }
                           }
                           @case ('transcripts') {
@@ -716,20 +716,8 @@
         </div>
       </main>
 
-      @if (alertsRailMounted) {
-        <aside class="alerts-sidebar"
-          [class.is-hidden]="!alertsSidebarVisible"
-          [attr.aria-hidden]="!alertsSidebarVisible">
-          @if (alertsLocked) {
-            <ng-container *ngTemplateOutlet="lockedPanel; context: { $implicit: 'alerts', compact: true }"></ng-container>
-          } @else {
-            <rdio-scanner-alerts
-              [boardEmbed]="true"
-              [boardEmbedMax]="24"
-              (openFullAlerts)="showAlertsPanel()">
-            </rdio-scanner-alerts>
-          }
-        </aside>
+      @if (alertsSoundOnly) {
+        <rdio-scanner-alerts class="alerts-sound" [boardEmbed]="true"></rdio-scanner-alerts>
       }
     </div>
   </div>

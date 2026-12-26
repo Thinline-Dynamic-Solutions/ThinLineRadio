@@ -1,5 +1,15 @@
 # Change log
 
+## Version 26.12.25 - Released December 26, 2026
+
+### Fixed
+
+- **Map covering an open tile**
+  - Opening a tile, such as Transcripts, now covers the whole board. A new map pin and its follow popup stay behind the open tile.
+
+- **Recent alerts rail**
+  - The Recent alerts rail is removed. Alerts stay on the Alerts tile, and alert sounds still play.
+
 ## Version 26.12.24 - Released December 26, 2026
 
 ### Added

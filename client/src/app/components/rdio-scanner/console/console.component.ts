@@ -452,8 +452,6 @@ export class RdioScannerConsoleComponent implements OnChanges, OnDestroy, OnInit
     get statsLocked(): boolean { return !this.featureOn('stats'); }
     get mapLocked(): boolean { return !this.featureOn('map'); }
     get settingsLocked(): boolean { return !this.featureOn('settings'); }
-    get alertsSideRailEnabled(): boolean { return this.featureOn('alertsSideRail'); }
-
     readonly lockedPreviewRows = [92, 74, 86, 60, 80, 68, 90, 55];
 
     /** Free listeners sign up; signed-in users manage their plan in Settings. */
@@ -583,19 +581,10 @@ export class RdioScannerConsoleComponent implements OnChanges, OnDestroy, OnInit
         return tile === 'archive' || (tile === 'transcripts' && this.transcriptsPanelMode === 'archive');
     }
 
-    /** The rail stays mounted while hidden: it loads alerts and plays their sound for the page. */
-    get alertsRailMounted(): boolean {
-        return this.isTranscriptionEnabled && this.alertsSideRailEnabled;
-    }
-
-    /**
-     * Recent-alerts rail rides along the open Incidents feed (or Transcripts without it).
-     * The board has its own Alerts tile, and the other tiles use the width.
-     */
-    get alertsSidebarVisible(): boolean {
-        if (!this.alertsRailMounted) return false;
-        const tile = this.expandedTile;
-        return tile === 'incidents' || (!this.showIncidentsTab && tile === 'transcripts');
+    /** Alerts tile removed from the board: still load alerts and play their sound. */
+    get alertsSoundOnly(): boolean {
+        return this.isTranscriptionEnabled && !this.alertsLocked
+            && !this.boardTiles.some((tile) => tile.id === 'alerts');
     }
 
     get showScanningAnimation(): boolean {
@@ -1028,19 +1017,6 @@ export class RdioScannerConsoleComponent implements OnChanges, OnDestroy, OnInit
         event.stopPropagation();
         if (this.settingsOpen) this.closeSettings();
         else this.closeChannelPicker();
-    }
-
-    showAlertsPanel(): void {
-        if (!this.config || this.auth) {
-            if (this.auth) this.authFocus();
-            return;
-        }
-        if (!this.isTranscriptionEnabled) {
-            this.matSnackBar.open('Alerts require transcription to be enabled on the server.', 'OK', { duration: 5000 });
-            return;
-        }
-        this.rdioScannerService.beep();
-        this.openTile('alerts');
     }
 
     openArchiveSearch(): void { this.showSearchPanel(); }
