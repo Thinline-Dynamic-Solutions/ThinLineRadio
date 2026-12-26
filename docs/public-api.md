@@ -29,6 +29,7 @@ Data responses are filtered with the same system/talkgroup access as the user’
 | **Health** | `GET /health`, `/health/live`, `/health/systems`, `/health/systems/{systemRef}` |
 | **Transcripts** | `GET /transcripts`, `/transcripts/{callId}` |
 | **Alert webhooks** | Outbound destinations + `CRUD /webhooks` |
+| **Audio** | `GET /calls/{id}/audio`. Off by default, so transcript-only keys can't download recordings. |
 
 Key and webhook management (`/keys`, `/webhooks`) requires public API enabled and the user’s signed-in session PIN (`Authorization: Bearer <pin>`), which the console API dialog sends. `tlr_…` keys can’t mint keys or change webhooks, so a leaked key can be revoked without it having created others.
 
@@ -71,9 +72,53 @@ curl -fsS -H "Authorization: Bearer tlr_…" \
   https://your-host/api/public/v1/transcripts/12345
 ```
 
-Optional query filters (when listing): `systemId` (system ref), `dateFrom` / `dateTo` (Unix milliseconds), `search` (text match), `limit` (max 200), `offset`.
+Optional query filters (when listing): `systemId` (system ref), `systemRefs` and `talkgroupRefs` (comma-separated lists of refs, e.g. `systemRefs=4076,21019&talkgroupRefs=101,102`), `dateFrom` / `dateTo` (Unix milliseconds, inclusive), `search` (text match), `order` (`desc` default, or `asc` to read a time window oldest-first), `limit` (max 200), `offset`.
 
-Each transcript includes `callId`, `systemId` / `talkgroupId` (internal IDs), `systemRef` / `talkgroupRef` (the IDs your radio system uses), their labels, and `units`: the unit IDs heard on the call, sorted and without duplicates (empty when the recorder sent none).
+Each transcript includes `callId`, `systemId` / `talkgroupId` (internal IDs), `systemRef` / `talkgroupRef` (the IDs your radio system uses), their labels, `units`: the unit IDs heard on the call, sorted and without duplicates (empty when the recorder sent none), and `toneSetIds`: the tone sets that fired on the call (see `/tonesets`).
+
+## Reference data
+
+These need the **Transcripts** grant and only return systems and talkgroups the key's user can access. All accept `systemRef` or `systemRefs=a,b`.
+
+```bash
+# Tone sets: id, label and tones, with the talkgroup they belong to.
+# Downstream URLs and API keys are never returned.
+curl -fsS -H "Authorization: Bearer tlr_…" \
+  "https://your-host/api/public/v1/tonesets?systemRefs=21019"
+
+# Unit labels set on each system: unitRef (or unitFrom–unitTo range) → label.
+curl -fsS -H "Authorization: Bearer tlr_…" \
+  "https://your-host/api/public/v1/units?systemRefs=4076"
+```
+
+## Single call lookup
+
+```bash
+curl -fsS -H "Authorization: Bearer tlr_…" \
+  https://your-host/api/public/v1/calls/12345
+```
+
+Returns the call's refs and labels, `timestamp`, `transcript` (empty if the call was never transcribed, unlike `/transcripts/{id}` which returns 404), `transcriptionStatus`, `units`, `hasTones`, `toneSets` (`[{id, label}]` that fired), the raw `toneSequence` when tones were detected, `hasAudio` and `duration` (seconds; `0` when unknown). No audio bytes. The same access and delay rules as transcripts apply.
+
+## Call audio
+
+Needs the **Audio** grant.
+
+```bash
+# The stored recording, as-is
+curl -fsS -OJ -H "Authorization: Bearer tlr_…" \
+  https://your-host/api/public/v1/calls/12345/audio
+
+# Converted to 16-bit mono WAV (original sample rate), through ffmpeg
+curl -fsS -OJ -H "Authorization: Bearer tlr_…" \
+  "https://your-host/api/public/v1/calls/12345/audio?format=wav"
+```
+
+Returns the audio with its `Content-Type` (for example `audio/mpeg`) and `Content-Disposition: attachment; filename="call-12345.mp3"`. `format` is `original` (the default) or `wav`.
+
+The same access and delay rules as transcripts apply: a call the key's user can't access, or one still inside the listener delay, returns `404`, the same as a call that doesn't exist. Each download is logged with the key and call ID.
+
+Audio downloads have their own limit of **30 per minute per key**, on top of the general limit; over it returns `429` with `Retry-After`.
 
 ## Alert webhooks (outbound)
 
@@ -123,7 +168,7 @@ Same as Slack with `destinationType=discord` and a Discord channel webhook URL.
 
 ## Rate limits
 
-About **120 requests per minute per key**. Excess returns `429`.
+About **120 requests per minute per key**. Excess returns `429`. Call audio downloads also count against a separate **30 per minute per key**.
 
 ## Admin tracking
 
