@@ -1,5 +1,38 @@
 # Change log
 
+## Version 26.12.24 - Released December 26, 2026
+
+### Added
+
+- **Tile board**
+  - The scanner page is a board of tiles instead of tabs. Settings is a button in the top bar, next to Sign out.
+  - Click a tile to open it, and click out to go back to the board. Incidents, Map, Alerts, Transcripts, and Stats can be added, removed, moved, and resized. The layout is saved in the browser.
+
+- **Public API (#401, #402)**
+  - Tools can read tone sets, unit labels, one call, and call audio, and can filter transcripts by radio ID. Audio downloads use the same access rules as transcripts and have their own rate limit.
+
+### Fixed
+
+- **Search archive play (#403)**
+  - Pressing play on a search result while the live feed is on now plays that call. Before, the first press turned the feed off and nothing played. Playback can move through the result list, then the live feed comes back.
+
+- **Import Units (#405)**
+  - After a unit list is imported, the admin stays on Import Units. A second list can be imported without the system menu taking over. Import Talkgroups stays on that tool the same way.
+
+- **Talkgroup checks in search (#408)**
+  - Checkmarks follow the talkgroups that are selected, including after the picker is closed and opened again.
+
+- **Continue free (#399, #400)**
+  - Switching to the free plan asks before a paid plan that still bills is canceled. If the last payment failed, the page offers Update payment method.
+
+- **Stripe webhooks (#397, #398)**
+  - A renewal invoice on a newer Stripe API version is matched to its subscription, so a failed renewal still gets the grace period.
+  - A paid invoice no longer marks a canceled subscription active.
+  - Another subscription on the same customer no longer overwrites the one the listener is on.
+
+- **Database driver (#406)**
+  - The PostgreSQL driver is updated to pgx v5.8.0.
+
 ## Version 26.12.23 - Released December 22, 2026
 
 ### Fixed

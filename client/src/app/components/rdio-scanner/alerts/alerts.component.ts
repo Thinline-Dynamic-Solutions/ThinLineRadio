@@ -17,7 +17,7 @@
  * ****************************************************************************
  */
 
-import { Component, EventEmitter, HostBinding, Input, OnDestroy, OnInit, Output, ChangeDetectionStrategy } from '@angular/core';
+import { Component, EventEmitter, HostBinding, Input, OnChanges, OnDestroy, OnInit, Output, SimpleChanges, ChangeDetectionStrategy } from '@angular/core';
 import { HttpClient, HttpHeaders } from '@angular/common/http';
 import { Subject, Subscription, firstValueFrom } from 'rxjs';
 import { debounceTime, distinctUntilChanged } from 'rxjs/operators';
@@ -121,11 +121,21 @@ interface StatsData {
     changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
-export class RdioScannerAlertsComponent implements OnDestroy, OnInit {
+export class RdioScannerAlertsComponent implements OnChanges, OnDestroy, OnInit {
+    /** Rows a collapsed Transcripts tile loads, and how often a collapsed tile refreshes. */
+    private static readonly PREVIEW_LIMIT = 15;
+    private static readonly PREVIEW_REFRESH_MS = 60000;
+
     /** Compact “recent alerts” rail for the Current tab (no tabs / transcript UI). */
     @Input() boardEmbed = false;
     @Input() boardEmbedMax = 12;
     @Output() openFullAlerts = new EventEmitter<void>();
+    /** Play the sound and show the browser notification for new alerts. One instance on a page should. */
+    @Input() announce = true;
+    /** Show the shared alerts list without loading it; another instance on the page does. */
+    @Input() passive = false;
+    /** Collapsed Transcripts / Stats tile: loads less, less often. */
+    @Input() preview = false;
 
     @HostBinding('class.alerts-host-embed')
     get alertsHostEmbed(): boolean {
@@ -187,6 +197,9 @@ export class RdioScannerAlertsComponent implements OnDestroy, OnInit {
 
     private searchSubject = new Subject<string>();
     private searchSubscription?: Subscription;
+    private readonly subscriptions = new Subscription();
+    private previewRefreshInterval: any;
+    private destroyed = false;
 
     // ── Admin transcript-edit mode ────────────────────────────────────────────
     get adminAuthenticated(): boolean {
@@ -248,6 +261,19 @@ export class RdioScannerAlertsComponent implements OnDestroy, OnInit {
         this.pin = this.rdioScannerService.readPin();
     }
 
+    ngOnChanges(changes: SimpleChanges): void {
+        const preview = changes['preview'];
+        if (!preview || preview.firstChange || this.preview) {
+            return;
+        }
+        // The tile was opened: catch up, and load the full page.
+        if (this.panelMode === 'stats') {
+            this.loadStats();
+        } else if (this.panelMode === 'transcripts' && this.editingCallId == null) {
+            this.loadTranscripts({ silent: true });
+        }
+    }
+
     ngOnInit(): void {
         this.searchSubscription = this.searchSubject.pipe(
             debounceTime(300),
@@ -281,11 +307,12 @@ export class RdioScannerAlertsComponent implements OnDestroy, OnInit {
         // Defer all remaining data-loading to a separate task so the tab paint is not blocked.
         // The browser can render the empty shell first, then data arrives in the next task.
         setTimeout(() => {
+            if (this.destroyed) return;
             if (!this.boardEmbed && (this.panelMode === 'alertsAndPreferences' || this.panelMode === 'transcripts')) {
                 this.loadSystemsAndTalkgroups();
             }
 
-            if (this.boardEmbed || this.panelMode !== 'stats') {
+            if (!this.passive && (this.boardEmbed || this.panelMode !== 'stats')) {
                 this.loadAlerts(true);
                 if (!this.boardEmbed && this.panelMode === 'alertsAndPreferences') {
                     this.loadSystemAlerts();
@@ -295,6 +322,9 @@ export class RdioScannerAlertsComponent implements OnDestroy, OnInit {
                 this.loadTranscripts();
                 void this.loadCollectorSettings();
                 void this.loadGlobalTrainingProgress();
+                this.previewRefreshInterval = setInterval(() => {
+                    if (this.preview && !document.hidden) this.onTranscriptsMayHaveChanged();
+                }, RdioScannerAlertsComponent.PREVIEW_REFRESH_MS);
             }
             if (!this.boardEmbed && this.panelMode === 'stats') {
                 this.loadStats();
@@ -307,28 +337,29 @@ export class RdioScannerAlertsComponent implements OnDestroy, OnInit {
         // Defer subscriptions that emit synchronously (BehaviorSubject) so the
         // initial tab paint is not blocked by grouping/sorting cached alert data.
         setTimeout(() => {
+            if (this.destroyed) return;
             // Subscribe to shared alerts service for updates
-            this.alertsService.alerts$.subscribe(alerts => {
+            this.subscriptions.add(this.alertsService.alerts$.subscribe(alerts => {
                 // All keeps its own list. The Mine cache must not replace it.
                 if (this.alertsViewMode === 'all') {
                     return;
                 }
                 this.alerts = alerts;
                 this.updateGroupedAlerts();
-            });
+            }));
 
             // Listen for real-time alerts via WebSocket
-            this.rdioScannerService.event.subscribe((event: any) => {
+            this.subscriptions.add(this.rdioScannerService.event.subscribe((event: any) => {
                 if (event.alert) {
-                    if (this.boardEmbed || this.panelMode !== 'stats') {
+                    if (!this.passive && (this.boardEmbed || this.panelMode !== 'stats')) {
                         // Full refresh — incremental since= can miss a just-persisted
                         // alerting-talkgroup / tone row (issue #229).
                         this.loadAlerts(true);
                     }
-                    if (!this.boardEmbed && this.panelMode === 'transcripts') {
+                    if (!this.boardEmbed && this.panelMode === 'transcripts' && !this.preview) {
                         this.onTranscriptsMayHaveChanged();
                     }
-                    if (this.boardEmbed || this.panelMode === 'alertsAndPreferences') {
+                    if (this.announce && (this.boardEmbed || this.panelMode === 'alertsAndPreferences')) {
                         this.showNotification(event.alert);
                         this.playAlertSound();
                     }
@@ -346,7 +377,7 @@ export class RdioScannerAlertsComponent implements OnDestroy, OnInit {
                 if (event.config && !this.boardEmbed && (this.panelMode === 'alertsAndPreferences' || this.panelMode === 'transcripts')) {
                     this.loadSystemsAndTalkgroups();
                 }
-            });
+            }));
         }, 0);
     }
 
@@ -577,6 +608,9 @@ export class RdioScannerAlertsComponent implements OnDestroy, OnInit {
         if (this.statsRefreshInterval) {
             clearInterval(this.statsRefreshInterval);
         }
+        clearInterval(this.previewRefreshInterval);
+        this.destroyed = true;
+        this.subscriptions.unsubscribe();
         this.searchSubscription?.unsubscribe();
         this.searchSubject.complete();
         this.revokeEditAudio();
@@ -904,11 +938,16 @@ export class RdioScannerAlertsComponent implements OnDestroy, OnInit {
         if (this.statsRefreshInterval) {
             clearInterval(this.statsRefreshInterval);
         }
+        let ticks = 0;
         this.statsRefreshInterval = setInterval(() => {
+            // A collapsed tile refreshes every other tick, and not in a hidden browser tab.
+            if (this.preview && (document.hidden || ++ticks % 2)) {
+                return;
+            }
             if (this.panelMode === 'stats') {
                 this.loadStats();
             }
-        }, 30000);
+        }, RdioScannerAlertsComponent.PREVIEW_REFRESH_MS / 2);
     }
 
     private statsCacheKey(): string {
@@ -1434,7 +1473,7 @@ export class RdioScannerAlertsComponent implements OnDestroy, OnInit {
         }
         
         this.alertsService.getTranscripts(
-            this.limit, 
+            this.preview ? RdioScannerAlertsComponent.PREVIEW_LIMIT : this.limit,
             this.transcriptOffset, 
             this.pin, 
             this.filterSystemId, 

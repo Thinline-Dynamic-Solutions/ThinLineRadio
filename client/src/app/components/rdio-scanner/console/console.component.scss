@@ -1,7 +1,8 @@
 /*
  * Console — scanner client.
- * Top bar · scanner device (left) · tabbed workspace (center) · alerts rail (right).
- * Below ~1280px the alerts rail hides; below ~900px the device stacks above the tabs.
+ * Top bar · scanner device (left) · tiles (center) · alerts rail (right).
+ * Below ~1280px the alerts rail hides; below ~900px the device stacks above the tiles
+ * and an open tile fills the screen.
  */
 
 $line: var(--tlr-line, rgba(255, 255, 255, 0.07));
@@ -329,6 +330,12 @@ kbd {
 .icon-btn {
   width: 36px;
   padding: 0;
+
+  &--on {
+    color: var(--tlr-accent);
+    border-color: rgba(var(--tlr-accent-rgb), 0.6);
+    background: rgba(var(--tlr-accent-rgb), 0.12);
+  }
 }
 
 .pill-btn {
@@ -1424,77 +1431,365 @@ kbd {
 }
 
 /* ──────────────────────────────────────────────────────────────────────────
- * TABS
+ * TILES
+ * A slot holds its place on the board. Opening a tile drops the slot's
+ * positioning, so the same tile stretches over .tiles and nothing reflows.
  * ──────────────────────────────────────────────────────────────────────── */
 
-.board-tabs {
+.tiles {
+  position: relative;
   flex: 1 1 auto;
   min-height: 0;
-  height: 100%;
   display: flex;
   flex-direction: column;
-  background: var(--tlr-board-surface);
-  border: 1px solid $line;
-  border-radius: $radius;
-  overflow: hidden;
 
-  ::ng-deep {
-    .mat-mdc-tab-header {
-      flex: 0 0 auto;
-      background: transparent !important;
+  &__scroll {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    overflow-y: auto;
+    scrollbar-width: none;
+
+    &::-webkit-scrollbar { display: none; }
+  }
+
+  &__backdrop {
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    border-radius: $radius;
+    background: rgba(6, 8, 12, 0.72);
+    cursor: pointer;
+    animation: tile-fade 0.2s $ease;
+  }
+}
+
+/* 12 columns; --rows rows fill the height and scroll once they get too short. */
+.tiles__grid {
+  flex: none;
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  grid-template-rows: repeat(var(--rows), minmax(0, 1fr));
+  gap: 12px;
+  height: calc((100% + 12px) * var(--rows) / 12 - 12px);
+  min-height: calc(var(--rows) * 44px);
+}
+
+.tile-slot {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+
+  &--open { position: static; }
+  /* Open without a place on the board: only the tile over it shows. */
+  &--off { display: contents; }
+
+  &--dragging {
+    z-index: 5;
+    pointer-events: none;
+
+    .tile {
+      border-color: var(--tlr-accent);
+      background: linear-gradient(var(--tlr-board-surface), var(--tlr-board-surface)), var(--tlr-bg, #121212);
+      box-shadow: 0 24px 60px -16px rgba(0, 0, 0, 0.85);
+      opacity: 0.92;
+    }
+  }
+}
+
+.tile-drop {
+  border: 2px dashed rgba(var(--tlr-accent-rgb), 0.7);
+  border-radius: $radius;
+  background: rgba(var(--tlr-accent-rgb), 0.08);
+}
+
+.tiles__empty {
+  margin: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  color: var(--tlr-text-secondary);
+  font-size: 13.5px;
+
+  p { margin: 0; }
+}
+
+.board-edit {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding: 8px 8px 8px 14px;
+  border: 1px solid rgba(var(--tlr-accent-rgb), 0.35);
+  border-radius: $radius;
+  background: rgba(var(--tlr-accent-rgb), 0.07);
+
+  &__hint {
+    margin-right: 6px;
+    font-size: 13px;
+    color: var(--tlr-text-soft);
+  }
+
+  &__label {
+    font-size: 13px;
+    color: var(--tlr-text-secondary);
+  }
+
+  &__hint--list { display: none; }
+
+  &__spacer { flex: 1 1 auto; }
+
+  &__add,
+  &__btn {
+    appearance: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 34px;
+    padding: 0 14px;
+    border: 1px solid $line-strong;
+    border-radius: 10px;
+    background: $surface-raised;
+    color: var(--tlr-text);
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+
+    mat-icon {
+      width: 17px;
+      height: 17px;
+      font-size: 17px;
+      color: var(--tlr-accent);
     }
 
-    .mat-mdc-tab-body-wrapper { flex: 1 1 auto; min-height: 0; overflow: hidden; }
+    &:hover { background: rgba(255, 255, 255, 0.1); }
 
-    .mat-mdc-tab-body.mat-mdc-tab-body-active { flex: 1 1 auto; min-height: 0; }
-
-    .mat-mdc-tab-body-content {
-      box-sizing: border-box;
-      display: flex;
-      flex-direction: column;
-      height: 100%;
-      overflow: hidden;
-      scrollbar-width: none;
-
-      &::-webkit-scrollbar { display: none; }
+    &:focus-visible {
+      outline: 2px solid var(--tlr-accent);
+      outline-offset: 2px;
     }
   }
 
-  .tab-label {
-    display: inline-flex;
+  &__add {
+    padding-left: 9px;
+    border-style: dashed;
+    border-color: rgba(var(--tlr-accent-rgb), 0.55);
+  }
+
+  &__btn--done {
+    border-color: transparent;
+    background: var(--tlr-accent);
+    color: #0b0d10;
+
+    &:hover { background: var(--tlr-accent); filter: brightness(1.08); }
+  }
+}
+
+.tile {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid $line;
+  border-radius: $radius;
+  background: var(--tlr-board-surface);
+  overflow: hidden;
+  transition: border-color 0.15s $ease;
+
+  &:not(.tile--open):hover {
+    border-color: rgba(var(--tlr-accent-rgb), 0.55);
+
+    .tile__grow { color: var(--tlr-accent); opacity: 1; }
+  }
+
+  &--open {
+    inset: 22px;
+    z-index: 3;
+    border-color: $line-strong;
+    /* The board surface can be see-through; the tiles behind must not show. */
+    background: linear-gradient(var(--tlr-board-surface), var(--tlr-board-surface)), var(--tlr-bg, #121212);
+    box-shadow: 0 30px 80px -20px rgba(0, 0, 0, 0.8);
+  }
+
+  &__head {
+    flex: 0 0 auto;
+    display: flex;
     align-items: center;
     gap: 8px;
+    height: 42px;
+    padding: 0 8px 0 14px;
+    border-bottom: 1px solid $line;
+
+    h2 {
+      margin: 0;
+      font-size: 13.5px;
+      font-weight: 650;
+      letter-spacing: -0.005em;
+      color: var(--tlr-text);
+    }
 
     mat-icon {
       width: 18px;
       height: 18px;
       font-size: 18px;
+      color: var(--tlr-accent);
     }
   }
 
-  .live-dot {
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-    background: var(--tlr-mint, #38e0a4);
-    box-shadow: 0 0 0 0 rgba(56, 224, 164, 0.6);
-    animation: pill-ping 2s ease-out infinite;
+  &__spacer { flex: 1 1 auto; }
+
+  .tile__grow {
+    width: 15px;
+    height: 15px;
+    margin-right: 6px;
+    font-size: 15px;
+    color: var(--tlr-text-secondary);
+    opacity: 0.6;
+    transition: color 0.15s $ease, opacity 0.15s $ease;
+  }
+
+  &__close {
+    appearance: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    border: none;
+    border-radius: 9px;
+    background: transparent;
+    cursor: pointer;
+
+    mat-icon { color: var(--tlr-text-soft); }
+
+    &:hover { background: rgba(255, 255, 255, 0.08); }
+
+    &:focus-visible {
+      outline: 2px solid var(--tlr-accent);
+      outline-offset: -2px;
+    }
+  }
+
+  /* Covers the whole tile: the preview under it is inert. */
+  &__open {
+    appearance: none;
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    padding: 0;
+    border: none;
+    border-radius: inherit;
+    background: transparent;
+    cursor: pointer;
+
+    &:focus-visible {
+      outline: 2px solid var(--tlr-accent);
+      outline-offset: -3px;
+    }
+  }
+
+  &__body {
+    position: relative;
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 14px 16px 16px;
+    box-sizing: border-box;
+    overflow: hidden;
   }
 }
 
-.tab-panel {
-  padding: 14px 16px 16px;
-  min-height: 0;
-  box-sizing: border-box;
-
-  &--fill {
-    display: flex;
-    flex-direction: column;
-    flex: 1 1 auto;
-    min-height: 0;
-    height: 100%;
-    overflow: hidden;
+/* Arranging: the whole tile drags, its edges resize, and its header buttons sit above both. */
+.tiles--edit {
+  .tile__drag {
+    cursor: grab;
+    touch-action: none;
   }
+
+  .tile__close {
+    position: relative;
+    z-index: 3;
+
+    &:disabled { opacity: 0.3; cursor: default; }
+  }
+
+  .tile__order { display: none; }
+}
+
+.tile__edge {
+  position: absolute;
+  z-index: 2;
+  touch-action: none;
+
+  &[data-dir='n'] { inset: 0 16px auto; height: 9px; cursor: ns-resize; }
+  &[data-dir='s'] { inset: auto 16px 0; height: 9px; cursor: ns-resize; }
+  &[data-dir='w'] { inset: 16px auto 16px 0; width: 9px; cursor: ew-resize; }
+  &[data-dir='e'] { inset: 16px 0 16px auto; width: 9px; cursor: ew-resize; }
+  &[data-dir='nw'] { inset: 0 auto auto 0; width: 16px; height: 16px; cursor: nwse-resize; }
+  &[data-dir='ne'] { inset: 0 0 auto auto; width: 16px; height: 16px; cursor: nesw-resize; }
+  &[data-dir='sw'] { inset: auto auto 0 0; width: 16px; height: 16px; cursor: nesw-resize; }
+
+  &[data-dir='se'] {
+    inset: auto 0 0 auto;
+    width: 24px;
+    height: 24px;
+    cursor: nwse-resize;
+
+    &::after {
+      content: '';
+      position: absolute;
+      right: 7px;
+      bottom: 7px;
+      width: 9px;
+      height: 9px;
+      border: solid var(--tlr-accent);
+      border-width: 0 2px 2px 0;
+      border-bottom-right-radius: 4px;
+    }
+  }
+}
+
+/* Previews drop the panel's own headings and controls and keep the content. */
+.tile__body--preview {
+  padding: 10px;
+
+  .locked-panel { min-height: 0; }
+
+  ::ng-deep {
+    .incident-map-toolbar,
+    .leaflet-control-container,
+    .feed-head,
+    .alerts-header,
+    .alerts-header-embed,
+    .transcripts-collector-bar,
+    .transcripts-stale-banner,
+    .transcript-filters,
+    .transcript-footer,
+    .pagination-controls,
+    .rdio-filters { display: none !important; }
+
+    .alerts-container { padding: 0 !important; }
+
+    .stats-content {
+      padding: 0;
+
+      > :not(.stats-counters, .stats-distribution-card, .stats-loading, .stats-error) { display: none; }
+    }
+
+    .stats-counters { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
+  }
+}
+
+@keyframes tile-fade {
+  from { opacity: 0; }
 }
 
 .embed-panel {
@@ -1509,13 +1804,8 @@ kbd {
 }
 
 /* ──────────────────────────────────────────────────────────────────────────
- * TRANSCRIPTS + ARCHIVE SEARCH (segmented view inside the Transcripts tab)
+ * TRANSCRIPTS + ARCHIVE SEARCH (segmented view inside the Transcripts tile)
  * ──────────────────────────────────────────────────────────────────────── */
-
-.calls-panel {
-  position: relative;
-  gap: 12px;
-}
 
 .calls-toolbar {
   flex: 0 0 auto;
@@ -2011,6 +2301,25 @@ kbd {
   .pill-btn span { display: none; }
 
   .pill-btn { width: 36px; padding: 0; }
+
+  /* A list in board order: two across, the last one full width. */
+  .tiles__grid {
+    display: flex;
+    flex-wrap: wrap;
+    height: auto;
+    min-height: 0;
+  }
+
+  .tiles--edit {
+    .tile__drag { cursor: default; touch-action: auto; }
+    .tile__order { display: inline-flex; }
+    .tile__edge { display: none; }
+  }
+
+  .board-edit__hint--grid { display: none; }
+  .board-edit__hint--list { display: inline; }
+
+  .tile-slot { flex: 1 1 calc(50% - 6px); height: 300px; }
 }
 
 @media (max-width: 900px) {
@@ -2039,7 +2348,17 @@ kbd {
   .channel-picker-overlay { padding: 0; }
   .channel-picker { width: 100%; height: 100%; border-radius: 0; }
 
-  .board-center { flex: 0 0 auto; height: 640px; }
+  .board-center { flex: 0 0 auto; overflow: visible; }
+  .tiles__scroll { overflow: visible; }
+  .tile-slot { flex-basis: 100%; height: 280px; }
+
+  .tile--open {
+    position: fixed;
+    inset: 0;
+    z-index: 1100;
+    border: none;
+    border-radius: 0;
+  }
 }
 
 @media (min-width: 600px) and (max-width: 900px) {

@@ -820,13 +820,13 @@
             <div class="cpm-chart">
               <div class="cpm-chart-inner">
                 <div class="chart-y-axis">
-                  @for (tick of statsYTicksCpm(); track tick) {
+                  @for (tick of statsYTicksCpm(); track $index) {
                     <span class="y-tick">{{ tick }}</span>
                   }
                 </div>
                 <div class="cpm-chart-area">
                   <div class="chart-grid">
-                    @for (tick of statsYTicksCpm(); track tick) {
+                    @for (tick of statsYTicksCpm(); track $index) {
                       <div class="grid-line"></div>
                     }
                   </div>
@@ -864,13 +864,13 @@
           </div>
           <div class="hour-chart-outer">
             <div class="chart-y-axis">
-              @for (tick of statsYTicks(stats.callsByHour); track tick) {
+              @for (tick of statsYTicks(stats.callsByHour); track $index) {
                 <span class="y-tick">{{ tick }}</span>
               }
             </div>
             <div class="hour-chart-area">
               <div class="chart-grid">
-                @for (tick of statsYTicks(stats.callsByHour); track tick) {
+                @for (tick of statsYTicks(stats.callsByHour); track $index) {
                   <div class="grid-line"></div>
                 }
               </div>

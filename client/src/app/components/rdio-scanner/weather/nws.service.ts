@@ -372,6 +372,7 @@ export class NwsService implements OnDestroy {
         }
         const payload = {
             ...this.settingsSnapshot,
+            ...this.settingsService.getSettingsValue(),
             weatherZipCode: zip,
         };
         this.settingsService.saveSettings(payload).subscribe({
@@ -393,6 +394,7 @@ export class NwsService implements OnDestroy {
         }
         const payload = {
             ...this.settingsSnapshot,
+            ...this.settingsService.getSettingsValue(),
             weatherLayers: layers,
         };
         this.settingsService.saveSettings(payload).subscribe({

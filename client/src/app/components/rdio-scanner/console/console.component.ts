@@ -4,19 +4,24 @@
  *
  * Licensed under the GNU GPL v3 (or later). See LICENSE.
  *
- * Console scanner view — hybrid Thinline skin layout with board tabs:
- * Incidents · Map · Alerts · Transcripts (+ archive search) · Stats · Settings;
+ * Console scanner view — hybrid Thinline skin layout with board tiles:
+ * Incidents · Map · Alerts · Transcripts (+ archive search) · Stats. A tile opens
+ * over the board and closes back to it. Settings opens from the top bar;
  * recent calls sit under the scanner face, SELECT TG opens a channel pop-over.
  *
- * Wires scanner business behaviour (auth, live feed, playback, board tabs).
+ * Wires scanner business behaviour (auth, live feed, playback, board tiles).
  * ****************************************************************************
  */
 
 import {
+  afterNextRender,
   ChangeDetectorRef,
   Component,
+  ElementRef,
   EventEmitter,
   HostListener,
+  Injector,
+  NgZone,
   Input,
   OnChanges,
   OnDestroy,
@@ -54,15 +59,21 @@ import { RdioScannerSupportComponent } from '../main/support/support.component';
 import { SettingsService } from '../settings/settings.service';
 import { TagColorService } from '../tag-color.service';
 import { TranscriptAnnotation, renderAnnotatedTranscript } from '../transcript-utils';
+import {
+    addTile, BOARD_TILES, BoardTile, COLS, layoutRows, moveTile, parseLayout, PlacedTile, readingOrder,
+    Rect, removeTile, resizeTile, resolveLayout, SavedLayout, stepTile, swapTiles,
+} from './board-layout';
 import { formatCallUnitDisplay, formatUnitDisplay, resolveUnitLabelForSrc as resolveUnitLabel } from '../unit-utils';
 
-/**
- * Board tabs by name. `boardTabs` lists the ones shown, in the template's
- * `<mat-tab>` order; a tab's index is its position there.
- */
-type BoardTab = 'incidents' | 'map' | 'alerts' | 'transcripts' | 'archive' | 'stats' | 'settings';
+/** A tile as the template draws it; no area means it is open without being on the board. */
+interface BoardSlot { id: BoardTile; area: string | null; order: number; }
 
-/** Sub-view inside the Transcripts tab. */
+/** This browser's copy of the layout: used until the account's arrives, and by listeners without one. */
+const BOARD_LAYOUT_KEY = 'tlr-board-layout';
+/** Gap between tiles in px, as in `.tiles__grid`. */
+const TILE_GAP = 12;
+
+/** Sub-view inside the Transcripts tile. */
 type TranscriptsPanelMode = 'transcripts' | 'archive';
 
 /** One enabled talkgroup in the scan sweep, matching the mobile channel readout. */
@@ -101,7 +112,7 @@ export class RdioScannerConsoleComponent implements OnChanges, OnDestroy, OnInit
     /** Skips user-visible side effects when this view is not active. */
     @Input() viewActive = true;
 
-    /** Fullscreen map overlay; destroys the inline Map-tab instance while open. */
+    /** Fullscreen map overlay; destroys the inline Map-tile instance while open. */
     mapPopoutOpen = false;
 
     @ViewChild('password', { read: MatInput }) private authPassword: MatInput | undefined;
@@ -198,17 +209,41 @@ export class RdioScannerConsoleComponent implements OnChanges, OnDestroy, OnInit
     private subscriptionCheckInProgress = false;
 
     // ────────────────────────────────────────────────────────────────────────
-    // TAB / CONFIG
+    // TILES / CONFIG
     // ────────────────────────────────────────────────────────────────────────
 
-    /** The tab the listener picked; null (or a tab now hidden) shows the first tab. */
-    private selectedBoardTab: BoardTab | null = null;
-    /** Transcripts vs archive search within the Transcripts tab. */
+    readonly tileInfo: Record<BoardTile, { label: string; icon: string }> = {
+        incidents: { label: 'Incidents', icon: 'local_fire_department' },
+        map: { label: 'Map', icon: 'map' },
+        alerts: { label: 'Alerts', icon: 'notifications_none' },
+        transcripts: { label: 'Transcripts', icon: 'subject' },
+        archive: { label: 'Archive', icon: 'search' },
+        stats: { label: 'Stats', icon: 'insights' },
+    };
+
+    /** The tile the listener opened; read `expandedTile`, which drops one the config now hides. */
+    private selectedTile: BoardTile | null = null;
+    /** The layout this user saved; undefined uses the standard one. */
+    private savedLayout: SavedLayout | undefined;
+    private savingLayout = false;
+    private boardCache: { saved: SavedLayout | undefined; available: string; tiles: PlacedTile[] } | undefined;
+    /** Layout being arranged; undefined outside edit mode. */
+    private boardDraft: PlacedTile[] | undefined;
+    /** Reset was the last thing done, so Done goes back to following the standard layout. */
+    private draftIsDefault = false;
+    /** The tile being dragged, where it started. It stays in that cell and follows the pointer. */
+    dragFrom: PlacedTile | undefined;
+    private cancelDrag: (() => void) | undefined;
+    private settingsSub: Subscription | undefined;
+    readonly resizeDirs = ['n', 'e', 's', 'w', 'ne', 'nw', 'se', 'sw'];
+    /** Transcripts vs archive search within the open Transcripts tile. */
     transcriptsPanelMode: TranscriptsPanelMode = 'transcripts';
+    /** Settings pop-over, opened from the top bar. */
+    settingsOpen = false;
     /** SELECT TG pop-over. */
     channelPickerOpen = false;
     private openIncidentSub: Subscription | undefined;
-    /** ?incident=ID from a shared link, opened once the Incidents tab exists. */
+    /** ?incident=ID from a shared link, opened once the Incidents tile exists. */
     private linkedIncidentId = 0;
     config: RdioScannerConfig | undefined;
     map: RdioScannerLivefeedMap = {};
@@ -248,6 +283,9 @@ export class RdioScannerConsoleComponent implements OnChanges, OnDestroy, OnInit
         private titleService: Title,
         private incidentMapBridge: IncidentMapBridgeService,
         private incidentsService: IncidentsService,
+        private host: ElementRef<HTMLElement>,
+        private injector: Injector,
+        private zone: NgZone,
     ) {
         this.authForm = this.fb.group<{ password: string | null }>({ password: null });
 
@@ -289,7 +327,7 @@ export class RdioScannerConsoleComponent implements OnChanges, OnDestroy, OnInit
         this.openLinkedIncident();
     }
 
-    /** Open the linked incident as soon as the Incidents tab is available. */
+    /** Open the linked incident as soon as the Incidents tile is available. */
     private openLinkedIncident(): void {
         if (!this.linkedIncidentId || !this.showIncidentsTab) return;
         const id = this.linkedIncidentId;
@@ -299,14 +337,16 @@ export class RdioScannerConsoleComponent implements OnChanges, OnDestroy, OnInit
     }
 
     ngOnInit(): void {
-        // A map pin opens its incident on the Incidents tab.
+        // A map pin opens its incident in the Incidents tile.
         this.openIncidentSub = this.incidentMapBridge.openIncident$.subscribe(() => {
             if (!this.showIncidentsTab) return;
             if (this.mapPopoutOpen) this.closeMapPopout();
             this.channelPickerOpen = false;
-            this.applyBoardTab('incidents', false);
+            this.settingsOpen = false;
+            this.openTile('incidents');
             this.cdr.markForCheck();
         });
+        this.loadBoardLayout();
         this.takeIncidentLink();
         this.syncClock();
 
@@ -338,6 +378,8 @@ export class RdioScannerConsoleComponent implements OnChanges, OnDestroy, OnInit
         this.stopScanningAnimation();
         this.eventSubscription.unsubscribe();
         this.openIncidentSub?.unsubscribe();
+        this.settingsSub?.unsubscribe();
+        this.cancelDrag?.();
         // Strip document-scroll overrides when the view is destroyed so body
         // classes don't linger and relax the viewport-locked layout.
         try {
@@ -427,7 +469,8 @@ export class RdioScannerConsoleComponent implements OnChanges, OnDestroy, OnInit
         if (this.freeListening) {
             this.requestSubscribe.emit();
         } else if (!this.settingsLocked) {
-            this.applyBoardTab('settings', false);
+            this.channelPickerOpen = false;
+            this.settingsOpen = true;
         }
     }
 
@@ -451,27 +494,82 @@ export class RdioScannerConsoleComponent implements OnChanges, OnDestroy, OnInit
         return this.config?.delayModerator === true;
     }
 
-    /** Tabs shown, in template order. Incidents leads when grouping is on. */
-    get boardTabs(): BoardTab[] {
-        const tabs: BoardTab[] = [];
-        if (this.showIncidentsTab) tabs.push('incidents');
-        if (this.showIncidentMapTab) tabs.push('map');
-        if (this.isTranscriptionEnabled) {
-            tabs.push('alerts', 'transcripts', 'stats');
-        } else {
-            tabs.push('archive');
+    /** Tiles this user can have, going by the server's switches. */
+    private get availableTiles(): BoardTile[] {
+        if (!this.config) return [];
+        return BOARD_TILES.filter((tile) => {
+            switch (tile) {
+                case 'incidents': return this.showIncidentsTab;
+                case 'map': return this.showIncidentMapTab;
+                case 'archive': return !this.isTranscriptionEnabled;
+                default: return this.isTranscriptionEnabled;
+            }
+        });
+    }
+
+    /** Tiles on the board and where they sit. */
+    get boardTiles(): PlacedTile[] {
+        const list = this.availableTiles;
+        if (this.boardDraft) return this.boardDraft;
+        const available = list.join();
+        if (!this.boardCache || this.boardCache.saved !== this.savedLayout || this.boardCache.available !== available) {
+            this.boardCache = { saved: this.savedLayout, available, tiles: resolveLayout(this.savedLayout, list) };
         }
-        tabs.push('settings');
-        return tabs;
+        return this.boardCache.tiles;
     }
 
-    get activeBoardTab(): BoardTab {
-        const tabs = this.boardTabs;
-        return this.selectedBoardTab && tabs.includes(this.selectedBoardTab) ? this.selectedBoardTab : tabs[0];
+    get boardRows(): number {
+        return layoutRows(this.boardTiles);
     }
 
-    get boardTabIndex(): number {
-        return Math.max(0, this.boardTabs.indexOf(this.activeBoardTab));
+    /**
+     * Drawn in a fixed order and placed by CSS, so moving a tile never re-creates its panel.
+     * A tile opened by a link or shortcut while off the board is drawn just for that.
+     */
+    get boardSlots(): BoardSlot[] {
+        const tiles = this.boardTiles;
+        const order = readingOrder(tiles).map((t) => t.id);
+        return BOARD_TILES
+            .filter((id) => order.includes(id) || id === this.expandedTile)
+            .map((id) => {
+                const at = this.dragFrom?.id === id ? this.dragFrom : tiles.find((t) => t.id === id);
+                return { id, area: at ? this.gridArea(at) : null, order: order.indexOf(id) };
+            });
+    }
+
+    get removedTiles(): BoardTile[] {
+        return this.availableTiles.filter((id) => !this.boardTiles.some((t) => t.id === id));
+    }
+
+    get editingBoard(): boolean {
+        return !!this.boardDraft;
+    }
+
+    /** Where the dragged tile will land. */
+    get dragArea(): string | null {
+        const to = this.dragFrom && this.boardTiles.find((t) => t.id === this.dragFrom?.id);
+        return to ? this.gridArea(to) : null;
+    }
+
+    private gridArea(r: Rect): string {
+        return `${r.y + 1} / ${r.x + 1} / span ${r.h} / span ${r.w}`;
+    }
+
+    /** The tile open over the board, or null while all of them show. */
+    get expandedTile(): BoardTile | null {
+        const tile = this.selectedTile;
+        return tile && this.availableTiles.includes(tile) ? tile : null;
+    }
+
+    tileLocked(tile: BoardTile): boolean {
+        switch (tile) {
+            case 'incidents':
+            case 'map': return this.mapLocked;
+            case 'alerts': return this.alertsLocked;
+            case 'transcripts': return this.transcriptsLocked;
+            case 'archive': return this.replayLocked;
+            case 'stats': return this.statsLocked;
+        }
     }
 
     /** Grouped incident feed; needs the map plus the server's incident grouping switch. */
@@ -479,25 +577,25 @@ export class RdioScannerConsoleComponent implements OnChanges, OnDestroy, OnInit
         return this.showIncidentMapTab && !!this.config?.options?.incidentGroupingEnabled;
     }
 
-    get mapTabActive(): boolean {
-        return this.activeBoardTab === 'map';
-    }
-
-    get statsTabActive(): boolean {
-        return this.activeBoardTab === 'stats';
-    }
-
-    /** Archive search is on screen: the Archive tab, or Transcripts in archive mode. */
+    /** Archive search is open: the Archive tile, or Transcripts in archive mode. */
     get archiveViewActive(): boolean {
-        const tab = this.activeBoardTab;
-        return tab === 'archive' || (tab === 'transcripts' && this.transcriptsPanelMode === 'archive');
+        const tile = this.expandedTile;
+        return tile === 'archive' || (tile === 'transcripts' && this.transcriptsPanelMode === 'archive');
     }
 
-    /** Recent-alerts rail rides along the Incidents feed (or Transcripts without it); other tabs use the width. */
+    /** The rail stays mounted while hidden: it loads alerts and plays their sound for the page. */
+    get alertsRailMounted(): boolean {
+        return this.isTranscriptionEnabled && this.alertsSideRailEnabled;
+    }
+
+    /**
+     * Recent-alerts rail rides along the open Incidents feed (or Transcripts without it).
+     * The board has its own Alerts tile, and the other tiles use the width.
+     */
     get alertsSidebarVisible(): boolean {
-        if (!this.isTranscriptionEnabled || !this.alertsSideRailEnabled) return false;
-        const tab = this.activeBoardTab;
-        return tab === 'incidents' || (!this.showIncidentsTab && tab === 'transcripts');
+        if (!this.alertsRailMounted) return false;
+        const tile = this.expandedTile;
+        return tile === 'incidents' || (!this.showIncidentsTab && tile === 'transcripts');
     }
 
     get showScanningAnimation(): boolean {
@@ -560,6 +658,7 @@ export class RdioScannerConsoleComponent implements OnChanges, OnDestroy, OnInit
         { label: 'Mute / unmute', keys: 'M' },
         { label: 'Volume down / up', keys: '- +' },
         { label: 'Search archive', keys: '/' },
+        { label: 'Back to tiles', keys: 'Esc' },
         { label: 'Show shortcuts', keys: '?' },
     ];
 
@@ -855,7 +954,12 @@ export class RdioScannerConsoleComponent implements OnChanges, OnDestroy, OnInit
             case '=': case '+': this.nudgeVolume(5); break;
             case '/': this.showSearchPanel(); break;
             case 'Escape':
-                if (this.channelPickerOpen) this.closeChannelPicker();
+                if (this.settingsOpen) this.closeSettings();
+                else if (this.channelPickerOpen) this.closeChannelPicker();
+                else if (this.mapPopoutOpen) this.closeMapPopout();
+                else if (this.cancelDrag) this.cancelDrag();
+                else if (this.editingBoard) this.finishBoardEdit();
+                else if (this.expandedTile) this.closeTile();
                 else handled = false;
                 break;
             case '?': this.shortcutsTrigger?.toggleMenu(); break;
@@ -865,20 +969,29 @@ export class RdioScannerConsoleComponent implements OnChanges, OnDestroy, OnInit
     }
 
     // ────────────────────────────────────────────────────────────────────────
-    // TAB NAVIGATION
+    // TILE NAVIGATION
     // ────────────────────────────────────────────────────────────────────────
 
-    onBoardIndexChange(index: number): void {
-        const tab = this.boardTabs[index];
-        if (tab) this.applyBoardTab(tab, true);
+    onTileClick(tile: BoardTile, event: MouseEvent): void {
+        this.openTile(tile, true);
+        // Opened from the keyboard (no click count): keep focus inside the tile. After a
+        // mouse click it stays on the page, so Space still pauses the scanner.
+        if (event.detail === 0) this.focusInTile(tile, '.tile__close');
+    }
+
+    closeTile(event?: MouseEvent): void {
+        const tile = this.expandedTile;
+        if (!tile) return;
+        this.showTile(null, false);
+        if (event?.detail === 0) this.focusInTile(tile, '.tile__open');
     }
 
     showSearchPanel(): void {
         if (this.isTranscriptionEnabled) {
             this.transcriptsPanelMode = 'archive';
-            this.beepThenTab('transcripts', true);
+            this.beepThenOpen('transcripts', true);
         } else {
-            this.beepThenTab('archive', true);
+            this.beepThenOpen('archive', true);
         }
     }
 
@@ -896,7 +1009,26 @@ export class RdioScannerConsoleComponent implements OnChanges, OnDestroy, OnInit
         this.cdr.markForCheck();
     }
 
-    showSettingsPanel(): void { this.beepThenTab('settings', false); }
+    showSettingsPanel(): void {
+        if (!this.config) return;
+        if (this.auth) { this.authFocus(); return; }
+        this.rdioScannerService.beep();
+        this.settingsOpen = true;
+        this.cdr.markForCheck();
+    }
+
+    closeSettings(): void {
+        this.settingsOpen = false;
+        this.cdr.markForCheck();
+    }
+
+    /** Esc inside a pop-over closes only that pop-over, not the tile under it. */
+    onOverlayEscape(event: Event): void {
+        if (event.defaultPrevented) return;
+        event.stopPropagation();
+        if (this.settingsOpen) this.closeSettings();
+        else this.closeChannelPicker();
+    }
 
     showAlertsPanel(): void {
         if (!this.config || this.auth) {
@@ -908,7 +1040,7 @@ export class RdioScannerConsoleComponent implements OnChanges, OnDestroy, OnInit
             return;
         }
         this.rdioScannerService.beep();
-        this.applyBoardTab('alerts', false);
+        this.openTile('alerts');
     }
 
     openArchiveSearch(): void { this.showSearchPanel(); }
@@ -926,37 +1058,303 @@ export class RdioScannerConsoleComponent implements OnChanges, OnDestroy, OnInit
         }
     }
 
-    private beepThenTab(tab: BoardTab, refreshArchiveSearch: boolean): void {
+    private beepThenOpen(tile: BoardTile, refreshArchiveSearch: boolean): void {
         if (!this.config) return;
         if (this.auth) { this.authFocus(); return; }
         this.rdioScannerService.beep();
-        this.applyBoardTab(tab, refreshArchiveSearch);
+        this.openTile(tile, refreshArchiveSearch);
     }
 
-    private applyBoardTab(tab: BoardTab, refreshArchiveSearch: boolean): void {
+    // ────────────────────────────────────────────────────────────────────────
+    // ARRANGING TILES
+    // ────────────────────────────────────────────────────────────────────────
+
+    private loadBoardLayout(): void {
+        try {
+            this.savedLayout = parseLayout(JSON.parse(localStorage.getItem(BOARD_LAYOUT_KEY) || 'null'));
+        } catch { /* storage blocked or damaged: standard layout */ }
+        // The account's settings are loaded at sign-in by several panels; take the layout from those.
+        this.settingsSub = this.settingsService.watchSettings().subscribe((settings) => {
+            if (this.savingLayout || !Object.keys(settings).length) return;
+            const next = parseLayout(settings['boardLayout']);
+            if (JSON.stringify(next) === JSON.stringify(this.savedLayout)) return;
+            this.savedLayout = next;
+            this.storeLayoutHere(next);
+            this.refreshMapSize();
+            this.cdr.markForCheck();
+        });
+    }
+
+    private storeLayoutHere(layout: SavedLayout | undefined): void {
+        try {
+            if (layout) localStorage.setItem(BOARD_LAYOUT_KEY, JSON.stringify(layout));
+            else localStorage.removeItem(BOARD_LAYOUT_KEY);
+        } catch { /* storage blocked: the account still has it */ }
+    }
+
+    toggleBoardEdit(): void {
+        if (this.editingBoard) {
+            this.finishBoardEdit();
+            return;
+        }
+        if (!this.config) return;
+        if (this.auth) { this.authFocus(); return; }
+        if (this.expandedTile) this.showTile(null, false);
+        this.draftIsDefault = !this.savedLayout;
+        this.boardDraft = this.boardTiles;
+        this.refreshMapSize();
+    }
+
+    cancelBoardEdit(): void {
+        this.cancelDrag?.();
+        this.boardDraft = undefined;
+        this.refreshMapSize();
+    }
+
+    finishBoardEdit(): void {
+        this.cancelDrag?.();
+        const tiles = this.boardDraft;
+        if (!tiles) return;
+        const available = this.availableTiles;
+        const layout: SavedLayout | undefined = this.draftIsDefault ? undefined : {
+            v: 1,
+            tiles,
+            // A tile the server has switched off for now stays removed if it was.
+            hidden: BOARD_TILES.filter((id) => (available.includes(id)
+                ? !tiles.some((t) => t.id === id)
+                : !!this.savedLayout?.hidden.includes(id))),
+        };
+        this.boardDraft = undefined;
+        this.refreshMapSize();
+        if (JSON.stringify(layout) === JSON.stringify(this.savedLayout)) return;
+        this.savedLayout = layout;
+        this.storeLayoutHere(layout);
+        if (this.isUserAuthenticated) this.saveLayoutToAccount(layout);
+    }
+
+    private saveLayoutToAccount(layout: SavedLayout | undefined): void {
+        const failed = () => {
+            this.savingLayout = false;
+            this.matSnackBar.open('Your layout is saved in this browser only. The server could not be reached.', 'OK', { duration: 5000 });
+        };
+        this.savingLayout = true;
+        // The settings are saved as one record, so start from the server's current copy.
+        this.settingsService.getSettings().subscribe({
+            next: (settings) => {
+                this.settingsService.saveSettings({ ...settings, boardLayout: layout ?? null }).subscribe({
+                    next: () => { this.savingLayout = false; },
+                    error: failed,
+                });
+            },
+            error: failed,
+        });
+    }
+
+    resetBoard(): void {
+        this.setDraft(resolveLayout(undefined, this.availableTiles));
+        this.draftIsDefault = true;
+        this.refreshMapSize();
+    }
+
+    addBoardTile(tile: BoardTile): void {
+        this.setDraft(addTile(this.boardTiles, tile));
+        this.refreshMapSize();
+    }
+
+    removeBoardTile(tile: BoardTile): void {
+        this.setDraft(removeTile(this.boardTiles, tile));
+        this.refreshMapSize();
+    }
+
+    /** Narrow screens list the tiles, so there a tile trades places with the one before or after it. */
+    shiftTile(tile: BoardTile, by: number): void {
+        const order = readingOrder(this.boardTiles).map((t) => t.id);
+        const other = order[order.indexOf(tile) + by];
+        if (!other) return;
+        this.setDraft(swapTiles(this.boardTiles, tile, other));
+        this.refreshMapSize();
+    }
+
+    onTileEditKey(tile: BoardTile, event: KeyboardEvent): void {
+        const step = ({ ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] } as Record<string, [number, number]>)[event.key];
+        if (!step) return;
+        event.preventDefault();
+        const at = this.boardTiles.find((t) => t.id === tile);
+        if (!at) return;
+        // Resize from the right or bottom edge, or the opposite one where that is the board's own.
+        const edge = step[0] ? (at.x + at.w === COLS ? 'w' : 'e') : (at.y + at.h === this.boardRows ? 'n' : 's');
+        this.setDraft(event.shiftKey
+            ? resizeTile(this.boardTiles, tile, edge, step[0], step[1])
+            : stepTile(this.boardTiles, tile, step[0], step[1]));
+        this.refreshMapSize();
+    }
+
+    /** Drag a tile (no `dir`) or one of its edges. */
+    startTileDrag(tile: BoardTile, dir: string, event: PointerEvent): void {
+        const handle = event.currentTarget as HTMLElement;
+        const slot = handle.closest<HTMLElement>('.tile-slot');
+        const grid = slot?.parentElement;
+        const scroller = grid?.parentElement;
+        const base = this.boardDraft;
+        const from = base?.find((t) => t.id === tile);
+        // On narrow screens the tiles are a list, not a grid.
+        if (!slot || !grid || !scroller || !base || !from || this.cancelDrag || event.button !== 0 || getComputedStyle(grid).display !== 'grid') return;
+
+        const box = grid.getBoundingClientRect();
+        const colStep = (box.width + TILE_GAP) / COLS;
+        const rowStep = (box.height + TILE_GAP) / layoutRows(base);
+        const startScroll = scroller.scrollTop;
+        const wasDefault = this.draftIsDefault;
+        const listeners = new AbortController();
+        let shown = JSON.stringify(base);
+
+        const move = (e: PointerEvent) => {
+            const view = scroller.getBoundingClientRect();
+            if (e.clientY > view.bottom - 30) scroller.scrollTop += 12;
+            else if (e.clientY < view.top + 30) scroller.scrollTop -= 12;
+
+            const dx = e.clientX - event.clientX;
+            const dy = e.clientY - event.clientY + scroller.scrollTop - startScroll;
+            let next: PlacedTile[];
+            if (dir) {
+                next = resizeTile(base, tile, dir, Math.round(dx / colStep), Math.round(dy / rowStep));
+            } else {
+                slot.style.transform = `translate(${dx}px, ${dy}px)`;
+                const col = (e.clientX - box.left) / colStep;
+                const row = (e.clientY - box.top + scroller.scrollTop - startScroll) / rowStep;
+                const over = base.find((t) => t.id !== tile && col >= t.x && col < t.x + t.w && row >= t.y && row < t.y + t.h);
+                next = over
+                    ? swapTiles(base, tile, over.id)
+                    : moveTile(base, tile, from.x + Math.round(dx / colStep), from.y + Math.round(dy / rowStep));
+            }
+            const key = JSON.stringify(next);
+            if (key === shown) return;
+            shown = key;
+            this.zone.run(() => this.setDraft(next));
+        };
+        const end = (keep: boolean) => {
+            listeners.abort();
+            this.cancelDrag = undefined;
+            this.zone.run(() => {
+                const before = this.slotRects();
+                slot.style.transform = '';
+                this.dragFrom = undefined;
+                if (!keep) {
+                    this.boardDraft = base;
+                    this.draftIsDefault = wasDefault;
+                }
+                this.slideSlots(before);
+                this.refreshMapSize();
+                this.cdr.markForCheck();
+            });
+        };
+
+        // Keeps the drag going outside the browser window; the listeners below work without it.
+        try { handle.setPointerCapture(event.pointerId); } catch { /* pointer already gone */ }
+        this.cancelDrag = () => end(false);
+        if (!dir) this.dragFrom = from;
+        // Outside Angular: the page only needs redrawing when a tile changes cells.
+        this.zone.runOutsideAngular(() => {
+            const on = (type: 'pointermove' | 'pointerup' | 'pointercancel', run: (e: PointerEvent) => void) =>
+                window.addEventListener(type, (e) => { if (e.pointerId === event.pointerId) run(e); }, { signal: listeners.signal });
+            on('pointermove', move);
+            on('pointerup', () => end(true));
+            on('pointercancel', () => end(false));
+        });
+    }
+
+    private setDraft(next: PlacedTile[]): void {
+        const before = this.slotRects();
+        this.boardDraft = next;
+        this.draftIsDefault = false;
+        this.slideSlots(before);
+        this.cdr.markForCheck();
+    }
+
+    private slotRects(): Map<string, DOMRect> {
+        const slots = this.host.nativeElement.querySelectorAll<HTMLElement>('[data-slot]');
+        return new Map(Array.from(slots, (el) => [el.dataset['slot'] as string, el.getBoundingClientRect()]));
+    }
+
+    /** Slide tiles from where they were to where they are now. */
+    private slideSlots(before: Map<string, DOMRect>): void {
+        if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+        afterNextRender(() => {
+            this.host.nativeElement.querySelectorAll<HTMLElement>('[data-slot]').forEach((el) => {
+                const from = before.get(el.dataset['slot'] as string);
+                if (!from || el.dataset['slot'] === this.dragFrom?.id) return;
+                const to = el.getBoundingClientRect();
+                const dx = from.left - to.left;
+                const dy = from.top - to.top;
+                if (Math.abs(dx) < 1 && Math.abs(dy) < 1) return;
+                el.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }],
+                    { duration: 180, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
+            });
+        }, { injector: this.injector });
+    }
+
+    /** Leaflet has to be told when its tile changes size. */
+    private refreshMapSize(): void {
+        if (!this.showIncidentMapTab) return;
+        setTimeout(() => this.incidentMapBridge.getMap()?.invalidateMapSize(), 80);
+        setTimeout(() => this.incidentMapBridge.getMap()?.invalidateMapSize(), 280);
+    }
+
+    private openTile(tile: BoardTile, refreshArchiveSearch = false): void {
+        if (this.editingBoard) this.finishBoardEdit();
+        this.showTile(tile, refreshArchiveSearch);
+    }
+
+    /** Open a tile over the board, or go back to all of them with null. */
+    private showTile(tile: BoardTile | null, refreshArchiveSearch: boolean): void {
+        const previous = this.expandedTile;
         const wasArchive = this.archiveViewActive;
-        this.selectedBoardTab = tab;
+        const from = tile && tile !== previous ? this.tileElement(tile)?.getBoundingClientRect() : undefined;
+
+        this.selectedTile = tile;
+        // The tile previews transcripts, so it opens on them next time too.
+        if (tile !== 'transcripts') this.transcriptsPanelMode = 'transcripts';
+
         if (wasArchive && !this.archiveViewActive) {
             this.rdioScannerService.stopPlaybackMode();
         }
         if (refreshArchiveSearch && this.archiveViewActive) {
             setTimeout(() => this.archiveSearch?.searchCalls(), 0);
         }
-        if (tab === 'map') {
-            // Wait for the alerts rail to collapse so Leaflet measures the wider pane.
-            setTimeout(() => {
-                this.cdr.detectChanges();
-                this.incidentMapBridge.getMap()?.invalidateMapSize();
-            }, 80);
-            setTimeout(() => this.incidentMapBridge.getMap()?.invalidateMapSize(), 250);
-        }
+        // The map's own tile or the alerts rail beside it changed size.
+        if (tile !== previous) this.refreshMapSize();
         this.syncPageScrollMode();
+        this.cdr.markForCheck();
+        if (tile && from) this.growTile(tile, from);
+    }
+
+    private tileElement(tile: BoardTile): HTMLElement | null {
+        return this.host.nativeElement.querySelector<HTMLElement>(`[data-tile="${tile}"]`);
+    }
+
+    private focusInTile(tile: BoardTile, selector: string): void {
+        afterNextRender(() => this.tileElement(tile)?.querySelector<HTMLElement>(selector)?.focus(), { injector: this.injector });
+    }
+
+    /** Uncover the opened tile outward from where it sat on the board. */
+    private growTile(tile: BoardTile, from: DOMRect): void {
+        if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+        afterNextRender(() => {
+            const el = this.tileElement(tile);
+            if (!el?.animate) return;
+            const to = el.getBoundingClientRect();
+            const edge = (px: number) => `${Math.max(0, Math.round(px))}px`;
+            const start = [from.top - to.top, to.right - from.right, to.bottom - from.bottom, from.left - to.left].map(edge).join(' ');
+            el.animate(
+                [{ clipPath: `inset(${start} round 16px)` }, { clipPath: 'inset(0px 0px 0px 0px round 16px)' }],
+                { duration: 220, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' },
+            );
+        }, { injector: this.injector });
     }
 
     /**
-     * Board tabs use the fitted tab viewport: panels stretch to
-     * fill the tab body (see `.tab-panel--fill` in console.component.scss).
-     * Other tabs keep the same viewport-locked layout.
+     * The board fits the viewport and panels scroll inside their tile
+     * (see `.tile__body` in console.component.scss), so the page never scrolls.
      */
     private syncPageScrollMode(): void {
         if (typeof document === 'undefined') return;
@@ -1705,7 +2103,7 @@ export class RdioScannerConsoleComponent implements OnChanges, OnDestroy, OnInit
             this.timeFormat = this.config?.time12hFormat ? 'h:mm a' : 'HH:mm';
             this.userRegistrationEnabled = this.config?.options?.userRegistrationEnabled ?? false;
 
-            // A tab the new config hides falls back to the first tab (activeBoardTab).
+            // An open tile the new config hides falls back to the board (expandedTile).
             if (this.showIncidentMapTab) {
                 this.incidentsService.prefetchDefault24h(this.rdioScannerService.readPin() || undefined);
             }

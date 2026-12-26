@@ -153,6 +153,21 @@
             <span>Admin</span>
           </button>
         }
+        <button type="button" class="icon-btn"
+          [class.icon-btn--on]="editingBoard"
+          (click)="toggleBoardEdit()"
+          matTooltip="Arrange tiles"
+          aria-label="Arrange tiles"
+          [attr.aria-pressed]="editingBoard">
+          <mat-icon>dashboard_customize</mat-icon>
+        </button>
+        <button type="button" class="pill-btn"
+          (click)="showSettingsPanel()"
+          matTooltip="Settings"
+          aria-label="Settings">
+          <mat-icon>{{ settingsLocked ? 'lock' : 'settings' }}</mat-icon>
+          <span>Settings</span>
+        </button>
         <button type="button" class="pill-btn pill-btn--quiet"
           (click)="onSignOut()"
           matTooltip="Sign out">
@@ -210,6 +225,21 @@
           aria-label="Fullscreen">
           <mat-icon>fullscreen</mat-icon>
         </button>
+        <button type="button" class="icon-btn"
+          [class.icon-btn--on]="editingBoard"
+          (click)="toggleBoardEdit()"
+          matTooltip="Arrange tiles"
+          aria-label="Arrange tiles"
+          [attr.aria-pressed]="editingBoard">
+          <mat-icon>dashboard_customize</mat-icon>
+        </button>
+        <button type="button" class="pill-btn"
+          (click)="showSettingsPanel()"
+          matTooltip="Settings"
+          aria-label="Settings">
+          <mat-icon>{{ settingsLocked ? 'lock' : 'settings' }}</mat-icon>
+          <span>Settings</span>
+        </button>
         <button type="button" class="pill-btn pill-btn--quiet"
           (click)="onLogIn()"
           matTooltip="Log in to your account">
@@ -227,7 +257,7 @@
   }
 
   <!-- ═══════════════════════════════════════════════════════════════════
-  BOARD — scanner device · tabs · alerts rail
+  BOARD — scanner device · tiles · alerts rail
   ════════════════════════════════════════════════════════════════════ -->
   <div class="board" [class.disabled]="!subscriptionActive && subscriptionChecked">
 
@@ -483,199 +513,184 @@
       </aside>
 
       <main class="board-center">
-        <mat-tab-group class="board-tabs" animationDuration="0ms"
-          mat-stretch-tabs="false" mat-align-tabs="start"
-          [selectedIndex]="boardTabIndex"
-          (selectedIndexChange)="onBoardIndexChange($event)">
-
-          <!-- ─── INCIDENTS ─── -->
-          @if (showIncidentsTab) {
-            <mat-tab>
-              <ng-template mat-tab-label>
-                <span class="tab-label"><mat-icon>local_fire_department</mat-icon>Incidents
-                  @if (mapLocked) {
-                    <mat-icon class="tab-lock" aria-label="Locked">lock</mat-icon>
-                  }
-                </span>
-              </ng-template>
-              <ng-template matTabContent>
-                <div class="tab-panel tab-panel--fill embed-panel">
-                  @if (mapLocked) {
-                    <ng-container *ngTemplateOutlet="lockedPanel; context: { $implicit: 'map' }"></ng-container>
-                  } @else {
-                    <rdio-scanner-incidents></rdio-scanner-incidents>
-                  }
-                </div>
-              </ng-template>
-            </mat-tab>
-          }
-
-          <!-- ─── MAP ─── -->
-          @if (showIncidentMapTab) {
-            <mat-tab>
-              <ng-template mat-tab-label>
-                <span class="tab-label"><mat-icon>map</mat-icon>Map
-                  @if (mapLocked) {
-                    <mat-icon class="tab-lock" aria-label="Locked">lock</mat-icon>
-                  }
-                </span>
-              </ng-template>
-              <ng-template matTabContent>
-                <div class="tab-panel tab-panel--fill embed-panel">
-                  @if (mapLocked) {
-                    <ng-container *ngTemplateOutlet="lockedPanel; context: { $implicit: 'map' }"></ng-container>
-                  } @else if (mapPopoutOpen) {
-                    <div class="map-inline-blank">
-                      <mat-icon>open_in_full</mat-icon>
-                      <p>Map is open fullscreen. Close it to restore this panel.</p>
-                      <button mat-stroked-button type="button" (click)="closeMapPopout()">
-                        Exit fullscreen map
-                      </button>
-                    </div>
-                  } @else {
-                    <rdio-scanner-incident-map
-                      (requestPopout)="openMapPopout()">
-                    </rdio-scanner-incident-map>
-                  }
-                </div>
-              </ng-template>
-            </mat-tab>
-          }
-
-          <!-- ─── ALERTS ─── -->
-          @if (isTranscriptionEnabled) {
-            <mat-tab>
-              <ng-template mat-tab-label>
-                <span class="tab-label"><mat-icon>notifications_none</mat-icon>Alerts
-                  @if (alertsLocked) {
-                    <mat-icon class="tab-lock" aria-label="Locked">lock</mat-icon>
-                  }
-                </span>
-              </ng-template>
-              <ng-template matTabContent>
-                <div class="tab-panel tab-panel--fill embed-panel">
-                  @if (alertsLocked) {
-                    <ng-container *ngTemplateOutlet="lockedPanel; context: { $implicit: 'alerts' }"></ng-container>
-                  } @else {
-                    <rdio-scanner-alerts panelMode="alertsAndPreferences"></rdio-scanner-alerts>
-                  }
-                </div>
-              </ng-template>
-            </mat-tab>
-          }
-
-          <!-- ─── TRANSCRIPTS ─── -->
-          @if (isTranscriptionEnabled) {
-            <mat-tab>
-              <ng-template mat-tab-label>
-                <span class="tab-label"><mat-icon>subject</mat-icon>Transcripts
-                  @if (transcriptsLocked) {
-                    <mat-icon class="tab-lock" aria-label="Locked">lock</mat-icon>
-                  }
-                </span>
-              </ng-template>
-              <ng-template matTabContent>
-                <div class="tab-panel tab-panel--fill embed-panel calls-panel">
-                  <div class="calls-toolbar">
-                    <div class="segmented" role="tablist" aria-label="Transcripts view">
-                      <button type="button" class="segmented__btn"
-                        role="tab"
-                        [attr.aria-selected]="transcriptsPanelMode === 'transcripts'"
-                        [class.active]="transcriptsPanelMode === 'transcripts'"
-                        (click)="setTranscriptsPanelMode('transcripts')">
-                        <mat-icon>subject</mat-icon>
-                        Transcripts
-                      </button>
-                      <button type="button" class="segmented__btn"
-                        role="tab"
-                        [attr.aria-selected]="transcriptsPanelMode === 'archive'"
-                        [class.active]="transcriptsPanelMode === 'archive'"
-                        (click)="setTranscriptsPanelMode('archive')">
-                        <mat-icon>search</mat-icon>
-                        Search archive
-                        @if (replayLocked) {
+        <!-- Tiles show their panel live but untouchable; opening one grows that same
+             panel over the board. Close button, Esc, or a click beside it goes back. -->
+        @if (editingBoard) {
+          <div class="board-edit" role="toolbar" aria-label="Arrange tiles">
+            <span class="board-edit__hint board-edit__hint--grid">Drag a tile to move it. Drag an edge to resize it.</span>
+            <span class="board-edit__hint board-edit__hint--list">Use the arrows to change the order.</span>
+            <span class="board-edit__label">{{ removedTiles.length ? 'Add:' : 'All tiles are on the board. Remove one with its X to add it back later.' }}</span>
+            @for (tile of removedTiles; track tile) {
+              <button type="button" class="board-edit__add" (click)="addBoardTile(tile)" [attr.aria-label]="'Add ' + tileInfo[tile].label">
+                <mat-icon>add</mat-icon>{{ tileInfo[tile].label }}
+              </button>
+            }
+            <span class="board-edit__spacer"></span>
+            <button type="button" class="board-edit__btn" (click)="resetBoard()">Reset</button>
+            <button type="button" class="board-edit__btn" (click)="cancelBoardEdit()">Cancel</button>
+            <button type="button" class="board-edit__btn board-edit__btn--done" (click)="finishBoardEdit()">Done</button>
+          </div>
+        }
+        <div class="tiles" [class.tiles--edit]="editingBoard">
+          <div class="tiles__scroll">
+              <div class="tiles__grid" [style.--rows]="boardRows">
+                @for (slot of boardSlots; track slot.id) {
+                  @let tile = slot.id;
+                  @let open = expandedTile === tile;
+                  @let info = tileInfo[tile];
+                  <div class="tile-slot" [class.tile-slot--open]="open" [class.tile-slot--off]="!slot.area"
+                    [class.tile-slot--dragging]="dragFrom?.id === tile"
+                    [attr.data-slot]="tile"
+                    [style.grid-area]="slot.area" [style.order]="slot.order">
+                    <section class="tile" [class.tile--open]="open" [attr.data-tile]="tile" [attr.aria-label]="info.label">
+                      <header class="tile__head">
+                        <mat-icon>{{ info.icon }}</mat-icon>
+                        <h2>{{ info.label }}</h2>
+                        @if (tileLocked(tile)) {
                           <mat-icon class="tab-lock" aria-label="Locked">lock</mat-icon>
                         }
-                      </button>
-                    </div>
-                    @if (transcriptsPanelMode === 'archive') {
-                      <span class="calls-toolbar__hint">New calls appear automatically · scroll for more</span>
-                    }
+                        <span class="tile__spacer"></span>
+                        @if (open) {
+                          <button type="button" class="tile__close" (click)="closeTile($event)" matTooltip="Back to tiles (Esc)" aria-label="Back to tiles">
+                            <mat-icon>close</mat-icon>
+                          </button>
+                        } @else if (editingBoard) {
+                          <button type="button" class="tile__close tile__order" (click)="shiftTile(tile, -1)" [disabled]="slot.order === 0" matTooltip="Move earlier" [attr.aria-label]="'Move ' + info.label + ' earlier'">
+                            <mat-icon>arrow_upward</mat-icon>
+                          </button>
+                          <button type="button" class="tile__close tile__order" (click)="shiftTile(tile, 1)" [disabled]="slot.order === boardTiles.length - 1" matTooltip="Move later" [attr.aria-label]="'Move ' + info.label + ' later'">
+                            <mat-icon>arrow_downward</mat-icon>
+                          </button>
+                          <button type="button" class="tile__close" (click)="removeBoardTile(tile)" matTooltip="Remove tile" [attr.aria-label]="'Remove ' + info.label">
+                            <mat-icon>close</mat-icon>
+                          </button>
+                        } @else {
+                          <mat-icon class="tile__grow" aria-hidden="true">open_in_full</mat-icon>
+                        }
+                      </header>
+
+                      <div class="tile__body embed-panel" [class.tile__body--preview]="!open" [attr.inert]="open ? null : ''">
+                        @switch (tile) {
+                          @case ('incidents') {
+                            @if (mapLocked) {
+                              <ng-container *ngTemplateOutlet="lockedPanel; context: { $implicit: 'map', compact: !open }"></ng-container>
+                            } @else {
+                              <rdio-scanner-incidents></rdio-scanner-incidents>
+                            }
+                          }
+                          @case ('map') {
+                            @if (mapLocked) {
+                              <ng-container *ngTemplateOutlet="lockedPanel; context: { $implicit: 'map', compact: !open }"></ng-container>
+                            } @else if (mapPopoutOpen) {
+                              <div class="map-inline-blank">
+                                <mat-icon>open_in_full</mat-icon>
+                                <p>Map is open fullscreen. Close it to restore this panel.</p>
+                                <button mat-stroked-button type="button" (click)="closeMapPopout()">
+                                  Exit fullscreen map
+                                </button>
+                              </div>
+                            } @else {
+                              <rdio-scanner-incident-map
+                                (requestPopout)="openMapPopout()">
+                              </rdio-scanner-incident-map>
+                            }
+                          }
+                          @case ('alerts') {
+                            @if (alertsLocked) {
+                              <ng-container *ngTemplateOutlet="lockedPanel; context: { $implicit: 'alerts', compact: !open }"></ng-container>
+                            } @else if (open) {
+                              <rdio-scanner-alerts panelMode="alertsAndPreferences" [announce]="!alertsRailMounted"></rdio-scanner-alerts>
+                            } @else {
+                              <rdio-scanner-alerts [boardEmbed]="true" [announce]="false" [passive]="alertsRailMounted"></rdio-scanner-alerts>
+                            }
+                          }
+                          @case ('transcripts') {
+                            @if (open) {
+                              <div class="calls-toolbar">
+                                <div class="segmented" role="tablist" aria-label="Transcripts view">
+                                  <button type="button" class="segmented__btn"
+                                    role="tab"
+                                    [attr.aria-selected]="transcriptsPanelMode === 'transcripts'"
+                                    [class.active]="transcriptsPanelMode === 'transcripts'"
+                                    (click)="setTranscriptsPanelMode('transcripts')">
+                                    <mat-icon>subject</mat-icon>
+                                    Transcripts
+                                  </button>
+                                  <button type="button" class="segmented__btn"
+                                    role="tab"
+                                    [attr.aria-selected]="transcriptsPanelMode === 'archive'"
+                                    [class.active]="transcriptsPanelMode === 'archive'"
+                                    (click)="setTranscriptsPanelMode('archive')">
+                                    <mat-icon>search</mat-icon>
+                                    Search archive
+                                    @if (replayLocked) {
+                                      <mat-icon class="tab-lock" aria-label="Locked">lock</mat-icon>
+                                    }
+                                  </button>
+                                </div>
+                                @if (transcriptsPanelMode === 'archive') {
+                                  <span class="calls-toolbar__hint">New calls appear automatically · scroll for more</span>
+                                }
+                              </div>
+                            }
+                            @if (transcriptsPanelMode === 'transcripts') {
+                              @if (transcriptsLocked) {
+                                <ng-container *ngTemplateOutlet="lockedPanel; context: { $implicit: 'transcripts', compact: !open }"></ng-container>
+                              } @else {
+                                <rdio-scanner-alerts panelMode="transcripts" [passive]="true" [preview]="!open"></rdio-scanner-alerts>
+                              }
+                            } @else {
+                              <ng-container *ngTemplateOutlet="archivePanel"></ng-container>
+                            }
+                          }
+                          @case ('archive') {
+                            <!-- Transcription off: no Transcripts tile to hold the search. -->
+                            <ng-container *ngTemplateOutlet="archivePanel"></ng-container>
+                          }
+                          @case ('stats') {
+                            @if (statsLocked) {
+                              <ng-container *ngTemplateOutlet="lockedPanel; context: { $implicit: 'stats', compact: !open }"></ng-container>
+                            } @else {
+                              <rdio-scanner-alerts panelMode="stats" [preview]="!open"></rdio-scanner-alerts>
+                            }
+                          }
+                        }
+                      </div>
+
+                      @if (editingBoard) {
+                        <button type="button" class="tile__open tile__drag"
+                          (pointerdown)="startTileDrag(slot.id, '', $event)"
+                          (keydown)="onTileEditKey(slot.id, $event)"
+                          [attr.aria-label]="info.label + ': arrow keys move, Shift and arrow keys resize'"></button>
+                        @for (dir of resizeDirs; track dir) {
+                          <span class="tile__edge" [attr.data-dir]="dir" (pointerdown)="startTileDrag(slot.id, dir, $event)"></span>
+                        }
+                      } @else if (!open) {
+                        <button type="button" class="tile__open" (click)="onTileClick(tile, $event)" [attr.aria-label]="'Open ' + info.label"></button>
+                      }
+                    </section>
                   </div>
-                  @if (transcriptsPanelMode === 'transcripts') {
-                    @if (transcriptsLocked) {
-                      <ng-container *ngTemplateOutlet="lockedPanel; context: { $implicit: 'transcripts' }"></ng-container>
-                    } @else {
-                      <rdio-scanner-alerts panelMode="transcripts"></rdio-scanner-alerts>
-                    }
-                  } @else {
-                    <ng-container *ngTemplateOutlet="archivePanel"></ng-container>
-                  }
-                </div>
-              </ng-template>
-            </mat-tab>
-          }
-
-          <!-- ─── ARCHIVE (transcription off: no Transcripts tab to hold it) ─── -->
-          @if (!isTranscriptionEnabled) {
-            <mat-tab>
-              <ng-template mat-tab-label>
-                <span class="tab-label"><mat-icon>search</mat-icon>Archive
-                  @if (replayLocked) {
-                    <mat-icon class="tab-lock" aria-label="Locked">lock</mat-icon>
-                  }
-                </span>
-              </ng-template>
-              <ng-template matTabContent>
-                <div class="tab-panel tab-panel--fill embed-panel calls-panel">
-                  <ng-container *ngTemplateOutlet="archivePanel"></ng-container>
-                </div>
-              </ng-template>
-            </mat-tab>
-          }
-
-          <!-- ─── STATS ─── -->
-          @if (isTranscriptionEnabled) {
-            <mat-tab>
-              <ng-template mat-tab-label>
-                <span class="tab-label"><mat-icon>insights</mat-icon>Stats
-                  @if (statsLocked) {
-                    <mat-icon class="tab-lock" aria-label="Locked">lock</mat-icon>
-                  }
-                </span>
-              </ng-template>
-              <ng-template matTabContent>
-                <div class="tab-panel tab-panel--fill embed-panel">
-                  @if (statsLocked) {
-                    <ng-container *ngTemplateOutlet="lockedPanel; context: { $implicit: 'stats' }"></ng-container>
-                  } @else {
-                    <rdio-scanner-alerts panelMode="stats"></rdio-scanner-alerts>
-                  }
-                </div>
-              </ng-template>
-            </mat-tab>
-          }
-
-          <!-- ─── SETTINGS ─── -->
-          <mat-tab>
-            <ng-template mat-tab-label>
-              <span class="tab-label"><mat-icon>settings</mat-icon>Settings
-                @if (settingsLocked) {
-                  <mat-icon class="tab-lock" aria-label="Locked">lock</mat-icon>
                 }
-              </span>
-            </ng-template>
-            <ng-template matTabContent>
-              <div class="tab-panel tab-panel--fill embed-panel">
-                @if (settingsLocked) {
-                  <ng-container *ngTemplateOutlet="lockedPanel; context: { $implicit: 'settings' }"></ng-container>
-                } @else {
-                  <rdio-scanner-settings></rdio-scanner-settings>
+                @if (dragArea) {
+                  <div class="tile-drop" [style.grid-area]="dragArea"></div>
                 }
               </div>
-            </ng-template>
-          </mat-tab>
-        </mat-tab-group>
+            @if (!boardTiles.length && config && !expandedTile) {
+              <div class="tiles__empty">
+                <mat-icon>dashboard_customize</mat-icon>
+                @if (editingBoard) {
+                  <p>Add a tile from the bar above.</p>
+                } @else {
+                  <p>There are no tiles here.</p>
+                  <button type="button" class="board-edit__btn" (click)="toggleBoardEdit()">Add tiles</button>
+                }
+              </div>
+            }
+          </div>
+          @if (expandedTile) {
+            <div class="tiles__backdrop" (click)="closeTile()"></div>
+          }
+        </div>
 
         <!-- Inline auth overlay (legacy unlock-code only) -->
         <div class="legacy-auth" [class.visible]="auth">
@@ -701,7 +716,7 @@
         </div>
       </main>
 
-      @if (isTranscriptionEnabled && alertsSideRailEnabled) {
+      @if (alertsRailMounted) {
         <aside class="alerts-sidebar"
           [class.is-hidden]="!alertsSidebarVisible"
           [attr.aria-hidden]="!alertsSidebarVisible">
@@ -807,7 +822,7 @@
 
   <!-- SELECT TG: the channel picker as a pop-over. -->
   @if (channelPickerOpen) {
-    <div class="channel-picker-overlay" (click)="closeChannelPicker()" (keydown.escape)="closeChannelPicker()">
+    <div class="channel-picker-overlay" (click)="closeChannelPicker()" (keydown.escape)="onOverlayEscape($event)">
       <div class="channel-picker" role="dialog" aria-label="Choose talkgroups" (click)="$event.stopPropagation()">
         <div class="channel-picker__head">
           <mat-icon>tune</mat-icon>
@@ -822,6 +837,29 @@
             <ng-container *ngTemplateOutlet="lockedPanel; context: { $implicit: 'channels' }"></ng-container>
           } @else {
             <rdio-scanner-select></rdio-scanner-select>
+          }
+        </div>
+      </div>
+    </div>
+  }
+
+  <!-- SETTINGS: opened from the top bar. -->
+  @if (settingsOpen) {
+    <div class="channel-picker-overlay" (click)="closeSettings()" (keydown.escape)="onOverlayEscape($event)">
+      <div class="channel-picker" role="dialog" aria-label="Settings" (click)="$event.stopPropagation()">
+        <div class="channel-picker__head">
+          <mat-icon>settings</mat-icon>
+          <h2>Settings</h2>
+          <span class="channel-picker__spacer"></span>
+          <button type="button" class="channel-picker__close" (click)="closeSettings()" aria-label="Close" matTooltip="Close (Esc)">
+            <mat-icon>close</mat-icon>
+          </button>
+        </div>
+        <div class="channel-picker__body embed-panel">
+          @if (settingsLocked) {
+            <ng-container *ngTemplateOutlet="lockedPanel; context: { $implicit: 'settings' }"></ng-container>
+          } @else {
+            <rdio-scanner-settings></rdio-scanner-settings>
           }
         </div>
       </div>
