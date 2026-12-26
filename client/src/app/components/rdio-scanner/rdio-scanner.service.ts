@@ -652,10 +652,13 @@ export class RdioScannerService implements OnDestroy {
                 this.emitEvent({ livefeedMode: this.livefeedMode, playbackPending: id, queue: queueEventValue });
             } else {
                 // Search playback: enter Playback mode so skip/auto-advance walks the result list.
+                // Do not call stopLivefeed(). That sets Offline, and queue() drops the call
+                // that comes back, so the first play does nothing and the feed shows off.
                 this.livefeedModePriorToPlayback = this.livefeedMode;
                 this.livefeedMode = RdioScannerLivefeedMode.Playback;
-                this.stopLivefeed();
-                this.emitEvent({ livefeedMode: this.livefeedMode, playbackPending: id, queue: queueEventValue });
+                this.clearQueue();
+                this.sendtoWebsocket(WebsocketCommand.LivefeedMap, null);
+                this.emitEvent({ livefeedMode: this.livefeedMode, playbackPending: id, queue: 0 });
             }
 
         } else if (this.livefeedMode === RdioScannerLivefeedMode.Playback) {

@@ -28,7 +28,7 @@ import { Config, RdioScannerAdminService, System } from '../../admin.service';
     standalone: false
 })
 export class RdioScannerAdminImportUnitsComponent implements OnInit{
-    @Output() config = new EventEmitter<Config>();
+    @Output() configSaved = new EventEmitter<Config>();
 
     baseConfig: Config = {};
 
@@ -75,7 +75,16 @@ export class RdioScannerAdminImportUnitsComponent implements OnInit{
         delete payload.deviceTokens;
         await this.adminService.saveConfig(payload);
 
-        this.config.emit(this.baseConfig);
+        const systemId = this.system?.id;
+        const systemRef = this.system?.systemRef;
+        this.baseConfig = await this.adminService.getConfig();
+        const systems = this.baseConfig.systems || [];
+        this.system = systems.find((item) =>
+            (systemId != null && item.id === systemId) ||
+            (systemRef != null && item.systemRef === systemRef)
+        ) ?? systems[0];
+
+        this.configSaved.emit(this.baseConfig);
     }
 
     async read(event: Event): Promise<void> {

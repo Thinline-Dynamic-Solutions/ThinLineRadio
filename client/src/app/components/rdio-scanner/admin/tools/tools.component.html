@@ -43,12 +43,12 @@
     @switch (activeSection) {
       @case ('import-talkgroups') {
         <rdio-scanner-admin-import-talkgroups
-          (config)="config.emit($event)">
+          (configSaved)="configSaved.emit($event)">
         </rdio-scanner-admin-import-talkgroups>
       }
       @case ('import-units') {
         <rdio-scanner-admin-import-units
-          (config)="config.emit($event)">
+          (configSaved)="configSaved.emit($event)">
         </rdio-scanner-admin-import-units>
       }
       @case ('radio-reference') {
