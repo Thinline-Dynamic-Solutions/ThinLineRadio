@@ -2192,6 +2192,11 @@ func (api *Api) handleSubscriptionEvent(rawData []byte, status string) {
 
 	log.Printf("Found user: %s (ID: %d)", user.Email, user.Id)
 
+	if skip, why := ignoreSubscriptionEvent(user, subData.ID, status); skip {
+		log.Printf("Ignoring %s event for subscription %s of user %s: %s", status, subData.ID, user.Email, why)
+		return
+	}
+
 	// Update user subscription status
 	user.StripeSubscriptionId = subData.ID
 	user.SubscriptionStatus = status
@@ -2338,9 +2343,9 @@ func (api *Api) handleInvoicePaymentSucceeded(rawData []byte) {
 
 	log.Printf("Processing invoice payment succeeded for customer: %s", invoice.Customer.ID)
 
-	invoiceSubscriptionID := ""
-	if invoice.Subscription != nil {
-		invoiceSubscriptionID = invoice.Subscription.ID
+	invoiceSubscriptionID := invoiceSubscriptionID(rawData, &invoice)
+	if invoiceSubscriptionID != "" {
+		invoice.Subscription = &stripe.Subscription{ID: invoiceSubscriptionID}
 	}
 	user := api.findUserForStripeCustomer(invoice.Customer.ID, invoiceSubscriptionID)
 	if user == nil {
@@ -2350,11 +2355,14 @@ func (api *Api) handleInvoicePaymentSucceeded(rawData []byte) {
 
 	log.Printf("Found user: %s (ID: %d)", user.Email, user.Id)
 
-	// A paid plan-change invoice (an upgrade billed mid-cycle) doesn't settle
-	// the subscription's standing: a past_due renewal is still past_due. Take
-	// the status from the subscription below instead of forcing active.
-	planChange := isPlanChangeInvoice(&invoice)
-	if !planChange {
+	if ignoreInvoiceEvent(user, invoiceSubscriptionID) {
+		log.Printf("Ignoring paid invoice %s for subscription %s: user %s's current subscription %s is still %s", invoice.ID, invoiceSubscriptionID, user.Email, user.StripeSubscriptionId, user.SubscriptionStatus)
+		return
+	}
+
+	// Without a subscription to read, a paid invoice is taken as a paid
+	// renewal. With one, the status comes from the subscription below.
+	if invoiceSubscriptionID == "" && !isPlanChangeInvoice(&invoice) {
 		user.SubscriptionStatus = "active"
 	}
 
@@ -2365,9 +2373,16 @@ func (api *Api) handleInvoicePaymentSucceeded(rawData []byte) {
 		if stripe.Key != "" {
 			sub, err := subscription.Get(invoice.Subscription.ID, nil)
 			if err == nil {
-				if planChange {
-					user.SubscriptionStatus = string(sub.Status)
+				// The status comes from the subscription: a trial's $0 invoice
+				// keeps "trialing", a paid plan change leaves a past_due
+				// renewal past_due, and paying an invoice of a subscription
+				// that already ended restores nothing.
+				status, ok := statusAfterPaidInvoice(sub)
+				if !ok {
+					log.Printf("Invoice %s was paid but subscription %s is %s: access for user %s is unchanged", invoice.ID, sub.ID, status, user.Email)
+					return
 				}
+				user.SubscriptionStatus = status
 				user.PinExpiresAt = api.calculatePinExpiration(sub, false)
 				if user.PinExpiresAt > 0 {
 					log.Printf("Set PIN expiration to %d (Unix timestamp) from successful invoice payment", user.PinExpiresAt)
@@ -2408,8 +2423,9 @@ func (api *Api) handleInvoicePaymentFailed(rawData []byte) {
 	log.Printf("DEBUG: Invoice ID: %s", invoice.ID)
 	log.Printf("DEBUG: Customer ID: %s", invoice.Customer.ID)
 	log.Printf("DEBUG: Customer Email: %s", invoice.Customer.Email)
-	if invoice.Subscription != nil {
-		log.Printf("DEBUG: Subscription ID: %s", invoice.Subscription.ID)
+	if id := invoiceSubscriptionID(rawData, &invoice); id != "" {
+		invoice.Subscription = &stripe.Subscription{ID: id}
+		log.Printf("DEBUG: Subscription ID: %s", id)
 	} else {
 		log.Printf("DEBUG: No subscription in invoice")
 	}
@@ -2425,6 +2441,14 @@ func (api *Api) handleInvoicePaymentFailed(rawData []byte) {
 		return
 	}
 
+	// The first payment of a new subscription failed: Checkout shows the
+	// error and nothing was granted yet, so the account is left as it is. The
+	// subscription itself stays incomplete and expires after a day.
+	if invoice.BillingReason == stripe.InvoiceBillingReasonSubscriptionCreate {
+		log.Printf("Ignoring failed first payment on invoice %s: the new subscription never started, so the account is unchanged", invoice.ID)
+		return
+	}
+
 	invoiceSubscriptionID := ""
 	if invoice.Subscription != nil {
 		invoiceSubscriptionID = invoice.Subscription.ID
@@ -2436,10 +2460,30 @@ func (api *Api) handleInvoicePaymentFailed(rawData []byte) {
 	}
 
 	log.Printf("DEBUG: Found user: %s (ID: %d)", user.Email, user.Id)
+	if ignoreInvoiceEvent(user, invoiceSubscriptionID) {
+		log.Printf("Ignoring failed invoice %s for subscription %s: user %s's current subscription %s is still %s", invoice.ID, invoiceSubscriptionID, user.Email, user.StripeSubscriptionId, user.SubscriptionStatus)
+		return
+	}
 	log.Printf("DEBUG: User current subscription status: %s", user.SubscriptionStatus)
 	log.Printf("DEBUG: User current PIN expiration: %d", user.PinExpiresAt)
 	log.Printf("DEBUG: User Stripe customer ID: %s", user.StripeCustomerId)
 	log.Printf("DEBUG: User Stripe subscription ID: %s", user.StripeSubscriptionId)
+
+	// Read the subscription before touching the user: this may have been the
+	// last retry, in which case Stripe has already canceled the subscription.
+	var failedSub *stripe.Subscription
+	var failedSubErr error
+	if invoiceSubscriptionID != "" && api.Controller.Options.StripeSecretKey != "" {
+		stripe.Key = api.Controller.Options.StripeSecretKey
+		failedSub, failedSubErr = subscription.Get(invoiceSubscriptionID, nil)
+		if failedSubErr != nil {
+			failedSub = nil
+		}
+	}
+	if failedInvoiceOfEndedSubscription(user, invoiceSubscriptionID, failedSub) {
+		log.Printf("Ignoring failed invoice %s: subscription %s of user %s has already ended, and its cancellation event sets the status", invoice.ID, invoiceSubscriptionID, user.Email)
+		return
+	}
 
 	// Update subscription status to past_due
 	user.SubscriptionStatus = "past_due"
@@ -2451,7 +2495,7 @@ func (api *Api) handleInvoicePaymentFailed(rawData []byte) {
 		// Set Stripe API key
 		stripe.Key = api.Controller.Options.StripeSecretKey
 		if stripe.Key != "" {
-			sub, err := subscription.Get(invoice.Subscription.ID, nil)
+			sub, err := failedSub, failedSubErr
 			if err == nil {
 				log.Printf("=== DEBUG: Fetched subscription from Stripe ===")
 				log.Printf("DEBUG: Subscription ID: %s", sub.ID)
