@@ -21,8 +21,7 @@
     <button type="button" class="picker-row" [class.picker-row--active]="isAllSelected"
       (click)="selectAll()">
       @if (mode === 'multi') {
-        <mat-checkbox [checked]="isAllSelected" [disableRipple]="true"
-          (click)="$event.preventDefault()"></mat-checkbox>
+        <mat-icon class="picker-radio">{{ isAllSelected ? 'check_box' : 'check_box_outline_blank' }}</mat-icon>
       } @else {
         <mat-icon class="picker-radio">{{ isAllSelected ? 'radio_button_checked' : 'radio_button_unchecked' }}</mat-icon>
       }
@@ -34,8 +33,7 @@
         [class.picker-row--active]="isSelected(item.index)"
         (click)="mode === 'multi' ? toggleMulti(item.index) : pickSingle(item.index)">
         @if (mode === 'multi') {
-          <mat-checkbox [checked]="isSelected(item.index)" [disableRipple]="true"
-            (click)="$event.preventDefault()"></mat-checkbox>
+          <mat-icon class="picker-radio">{{ isSelected(item.index) ? 'check_box' : 'check_box_outline_blank' }}</mat-icon>
         } @else {
           <mat-icon class="picker-radio">{{ isSelected(item.index) ? 'radio_button_checked' : 'radio_button_unchecked' }}</mat-icon>
         }

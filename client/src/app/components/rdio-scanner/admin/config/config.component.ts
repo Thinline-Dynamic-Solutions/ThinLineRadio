@@ -454,6 +454,13 @@ export class RdioScannerAdminConfigComponent implements OnDestroy, OnInit {
 
     onConfigSavedFromTools(config: Config): void {
         this.reset(config, { dirty: false, isImport: false });
+        // Unit and talkgroup imports already saved. Stay on the tool so a second
+        // list can be imported without the system menu taking over.
+        const tool = this.toolsComponent?.activeSection;
+        if (this.activeSection === 'tools' && (tool === 'import-units' || tool === 'import-talkgroups')) {
+            this.ngChangeDetectorRef.markForCheck();
+            return;
+        }
         this.setSection('systems');
     }
 
